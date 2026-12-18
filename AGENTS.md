@@ -5,17 +5,17 @@ This file is an index: must-know facts and pointers. Details live in skills and 
 
 ## Commands
 
-| Command                                                                         | Use                                                                                                  |
-| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `npm ci`                                                                        | Install                                                                                              |
-| `npm run check`                                                                 | All gates CI runs: format, lint, typecheck, tests, context budgets                                   |
-| `npm run format`                                                                | Prettier, write                                                                                      |
-| `npm run lint` / `npm run typecheck` / `npm test`                               | Single gates                                                                                         |
-| `npm run context:check -- --verbose`                                            | Token budget per context file                                                                        |
-| `npm run factory -- decide <card.json>`                                         | Send a decision card to the owner, wait, log the answer in `docs/decisions/`                         |
-| Rebuild the bundled CLI after changing `scripts/` or `src/` it uses (CI checks) | `npm run build:bin` → `factory/bin/factory.mjs` (agents call it as `node factory/bin/factory.mjs …`) |
-| Evals: validate tasks / run / score / ablate                                    | `npm run eval -- validate` · `run [prefix] --name <run>` · `score <run>` · `ablate <piece>`          |
-| Cache-break check on a usage log (FYI to the owner)                             | `npm run factory -- usage-check <task>.usage.jsonl`                                                  |
+| Command                                                                         | Use                                                                                                          |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `npm ci`                                                                        | Install                                                                                                      |
+| `npm run check`                                                                 | All gates CI runs: format, lint, typecheck, tests, context budgets                                           |
+| `npm run format`                                                                | Prettier, write                                                                                              |
+| `npm run lint` / `npm run typecheck` / `npm test`                               | Single gates                                                                                                 |
+| `npm run context:check -- --verbose`                                            | Token budget per context file                                                                                |
+| `npm run factory -- decide <card.json>`                                         | Send a decision card to the owner, wait, log the answer in `docs/decisions/`                                 |
+| Rebuild the bundled CLI after changing `scripts/` or `src/` it uses (CI checks) | `npm run build:bin` → `factory/bin/factory.mjs` (agents call it as `node factory/bin/factory.mjs …`)         |
+| Evals: validate / run / score / ablate / role trial                             | `npm run eval -- validate` · `run [prefix] --name <run>` · `score <run>` · `ablate <piece>` · `trial <role>` |
+| Cache-break check on a usage log (FYI to the owner)                             | `npm run factory -- usage-check <task>.usage.jsonl`                                                          |
 
 Run `npm run check` before every pull request. Never open a PR on red.
 
@@ -26,11 +26,11 @@ Run `npm run check` before every pull request. Never open a PR on red.
 - `.claude/agents/`: roles `lead` (run as main session: `claude --agent lead`), `implementer`, `reviewer`, `clerk`.
 - `.claude/skills/decision-card/`: the only local skill (it calls this repo's CLI). `testing-strategy`, `security-baseline`,
   `stack-typescript` come from the owner's `faruk-agent-skills` marketplace (plugin `engineering-standards`); change them there.
-- `factory/`: `activation.yml` (roles per job type, caps, escalation), `context-budgets.yml`, `templates/` (spec, plan, review, failure triage), `golden-examples/`. Validated by tests.
+- `factory/`: `activation.yml` (roles per job type, roles on `trials`, caps, escalation), `context-budgets.yml`, `templates/` (spec, plan, review, failure triage), `golden-examples/`. Validated by tests.
 - Plugin: `.claude-plugin/` (manifest + marketplace `ai-factory`), `plugin/` (commands `/factory:init`, `/factory:start`; `hooks.json`, kept equal to `.claude/settings.json` hooks by a test). `factory/bin/factory.mjs` is generated: never edit it.
 - `.factory/jobs/<job>/`: a job's spec, plan and reviews, committed with its PR.
 - `.claude/settings.json` + `.claude/hooks/`: hooks (below).
-- `docs/`: plan, ADRs (`docs/adr/`), branch protection.
+- `docs/`: plan, ADRs (`docs/adr/`), branch protection, adding a role (`adding-roles.md`: trial before keep).
 - `.github/workflows/`: `ci.yml`, `security.yml`, `pr-guardrail.yml`.
 
 ## Workflow

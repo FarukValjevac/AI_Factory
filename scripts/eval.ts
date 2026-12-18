@@ -7,11 +7,16 @@
 //       scorecard for a run, compared with the previous (or named) run
 //   npm run eval -- ablate <path|file#Section> [task-prefix...] [--reps 3] [--baseline run1,run2]
 //       remove one piece of factory context, re-run, verdict keep / delete / was-hurting
+//   npm run eval -- trial <role> [task-prefix...] [--reps 3] [--baseline run1,run2] [--dry-run]
+//       run with and without a role on trial (factory/activation.yml `trials`), verdict keep / drop,
+//       and a decision card for the owner. --dry-run skips the model (wiring check, no usage)
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { isProtected, loadAblationConfig, parsePiece, stats, verdict } from "../src/evals/ablate.js";
-import { runTask, type TaskResult } from "../src/evals/run.js";
+import { loadActivation, missingRoleFiles } from "../src/config/activation.js";
+import { defaultExec, runTask, type Exec, type TaskResult } from "../src/evals/run.js";
+import { armRun, trialCard, trialVerdict } from "../src/evals/trial.js";
 import { loadRun, renderMarkdown, score } from "../src/evals/scorecard.js";
 import { applySolution, loadTasks, prepareWorkdir, runChecks } from "../src/evals/task.js";
 
@@ -46,7 +51,9 @@ interface SetOptions {
   model?: string;
   exclude?: string[];
   removeSections?: string[];
+  trialRole?: string;
   keep?: boolean;
+  exec?: Exec;
 }
 
 /** Runs the factory on a set of tasks and stores every result under evals/results/<name>/. */
@@ -55,13 +62,19 @@ function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
   mkdirSync(out, { recursive: true });
   const results: TaskResult[] = [];
   for (const task of loadTasks(evalsRoot, prefixes)) {
-    const r = runTask(evalsRoot, task, {
-      factoryRoot: process.cwd(),
-      exclude: o.exclude,
-      removeSections: o.removeSections,
-      model: o.model,
-      keepWorkdir: o.keep,
-    });
+    const r = runTask(
+      evalsRoot,
+      task,
+      {
+        factoryRoot: process.cwd(),
+        exclude: o.exclude,
+        removeSections: o.removeSections,
+        trialRole: o.trialRole,
+        model: o.model,
+        keepWorkdir: o.keep,
+      },
+      o.exec,
+    );
     results.push(r);
     const { calls = [], ...rest } = r;
     writeFileSync(join(out, `${task.id}.json`), `${JSON.stringify(rest, null, 2)}\n`);
@@ -78,6 +91,7 @@ function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
     model: o.model ?? "agent default",
     exclude: o.exclude ?? [],
     removeSections: o.removeSections ?? [],
+    trialRole: o.trialRole ?? null,
     prefixes,
   };
   writeFileSync(join(out, "run.json"), `${JSON.stringify(meta, null, 2)}\n`);
@@ -117,6 +131,7 @@ function previousRun(name: string): string | undefined {
         d.isDirectory() &&
         d.name !== name &&
         d.name !== "ablations" &&
+        d.name !== "trials" &&
         existsSync(join(root, d.name, "run.json")),
     )
     .map((d) => ({ name: d.name, t: statSync(join(root, d.name, "run.json")).mtimeMs }))
@@ -206,10 +221,86 @@ function ablateCommand(argv: string[]): number {
   return 0;
 }
 
+/** Dry runs prepare every workdir and run every check, but never start Claude. */
+const dryExec: Exec = (cmd, args, cwd, timeoutMs) =>
+  cmd === "claude"
+    ? { pid: 0, output: [], stdout: "", stderr: "", status: 0, signal: null }
+    : defaultExec(cmd, args, cwd, timeoutMs);
+
+function trialCommand(argv: string[]): number {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      reps: { type: "string", default: "3" },
+      model: { type: "string" },
+      baseline: { type: "string" },
+      "dry-run": { type: "boolean", default: false },
+    },
+  });
+  const [role, ...prefixes] = positionals;
+  if (!role) {
+    console.error(
+      "usage: npm run eval -- trial <role> [task-prefix...] [--reps 3] [--baseline run1,run2] [--dry-run]",
+    );
+    return 2;
+  }
+  const activation = loadActivation(process.cwd());
+  const trial = activation.trials[role];
+  if (!trial) {
+    console.error(`"${role}" is not on trial: add it under \`trials\` in factory/activation.yml first`);
+    return 2;
+  }
+  if (missingRoleFiles(activation, process.cwd()).includes(role)) {
+    console.error(`trial role "${role}" needs .claude/agents/${role}.md`);
+    return 2;
+  }
+  const reps = Number(values.reps);
+  if (!Number.isInteger(reps) || reps < 1) {
+    console.error("--reps must be a positive integer");
+    return 2;
+  }
+  const exec = values["dry-run"] ? dryExec : undefined;
+  const id = `${values["dry-run"] ? "dry-" : ""}${role}-${stamp()}`;
+  const set = { model: values.model, exec };
+  const without = values.baseline
+    ? values.baseline.split(",").map((n) => armRun(loadRun(join(evalsRoot, "results", n))))
+    : Array.from({ length: reps }, (_, i) =>
+        armRun(
+          runSet(`trials/${id}/without-${i + 1}`, prefixes, {
+            ...set,
+            exclude: [`.claude/agents/${role}.md`],
+          }),
+        ),
+      );
+  const withRole = Array.from({ length: reps }, (_, i) =>
+    armRun(runSet(`trials/${id}/with-${i + 1}`, prefixes, { ...set, trialRole: role })),
+  );
+  const report = trialVerdict(role, without, withRole, loadAblationConfig(process.cwd()));
+  const card = trialCard(report, reps);
+  const dir = join(evalsRoot, "results", "trials", id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "verdict.json"),
+    `${JSON.stringify({ ...report, issue: trial.issue, hypothesis: trial.hypothesis, without, with: withRole, dryRun: values["dry-run"] }, null, 2)}\n`,
+  );
+  writeFileSync(join(dir, "card.json"), `${JSON.stringify(card, null, 2)}\n`);
+  const p = report.passRate;
+  console.log(
+    `${role}: ${report.verdict}. Pass rate without ${p.without.mean.toFixed(2)} ± ${p.without.spread.toFixed(2)}, ` +
+      `with ${p.with.mean.toFixed(2)} ± ${p.with.spread.toFixed(2)}. ${report.reasons.join("; ")}.`,
+  );
+  console.log(
+    `Owner decision: npm run factory -- decide ${join("evals", "results", "trials", id, "card.json")}`,
+  );
+  return 0;
+}
+
 if (command === "validate") process.exit(validate(rest));
 else if (command === "run") process.exit(run(rest));
 else if (command === "score") process.exit(scoreCommand(rest));
 else if (command === "ablate") process.exit(ablateCommand(rest));
+else if (command === "trial") process.exit(trialCommand(rest));
 else {
   console.error("usage: npm run eval -- validate|run [task-prefix...] (see scripts/eval.ts)");
   process.exit(2);

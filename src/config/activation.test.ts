@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { readFileSync } from "node:fs";
-import { ActivationSchema, loadActivation, missingRoleFiles, rolesFor } from "./activation.js";
+import { ActivationSchema, loadActivation, missingRoleFiles, rolesFor, withTrialRole } from "./activation.js";
 
 const raw = () => parse(readFileSync("factory/activation.yml", "utf8"));
 
@@ -48,5 +48,71 @@ describe("missingRoleFiles", () => {
   it("reports roles without an agent file", () => {
     const cfg = loadActivation(process.cwd());
     expect(missingRoleFiles(cfg, "/nonexistent")).toEqual(Object.keys(cfg.roles));
+  });
+});
+
+describe("trials", () => {
+  const withTrial = () => {
+    const cfg = raw();
+    cfg.trials = {
+      scout: {
+        level: "L1",
+        job_types: ["feature"],
+        issue: 45,
+        hypothesis: "Cuts lead context cost per task",
+      },
+    };
+    return cfg;
+  };
+
+  it("accepts a trial role that no job type uses", () => {
+    expect(ActivationSchema.safeParse(withTrial()).success).toBe(true);
+  });
+
+  it("rejects a job type that uses a trial role outside a trial", () => {
+    const cfg = withTrial();
+    cfg.job_types.feature.roles.push("scout");
+    const r = ActivationSchema.safeParse(cfg);
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(r.error?.issues)).toMatch(/on trial/);
+  });
+
+  it("rejects a trial for a core role, an unknown job type, or without a hypothesis", () => {
+    const core = withTrial();
+    core.trials.reviewer = {
+      level: "L3",
+      job_types: ["feature"],
+      issue: 1,
+      hypothesis: "already exists here",
+    };
+    expect(ActivationSchema.safeParse(core).success).toBe(false);
+    const job = withTrial();
+    job.trials.scout.job_types = ["moon_landing"];
+    expect(ActivationSchema.safeParse(job).success).toBe(false);
+    const hyp = withTrial();
+    delete hyp.trials.scout.hypothesis;
+    expect(ActivationSchema.safeParse(hyp).success).toBe(false);
+  });
+
+  it("withTrialRole makes the role core in its job types only", () => {
+    const cfg = withTrialRole(ActivationSchema.parse(withTrial()), "scout");
+    expect(cfg.roles.scout).toBe("L1");
+    expect(cfg.trials).toEqual({});
+    expect(cfg.job_types.feature?.roles).toContain("scout");
+    expect(cfg.job_types.bug_fix?.roles).not.toContain("scout");
+    expect(rolesFor(cfg, "feature")).toContainEqual({
+      role: "scout",
+      level: "L1",
+      model: "haiku",
+      effort: "low",
+    });
+  });
+
+  it("withTrialRole refuses a role that is not on trial", () => {
+    expect(() => withTrialRole(loadActivation(process.cwd()), "reviewer")).toThrow(/not on trial/);
+  });
+
+  it("reports a trial role without an agent file", () => {
+    expect(missingRoleFiles(ActivationSchema.parse(withTrial()), process.cwd())).toEqual(["scout"]);
   });
 });

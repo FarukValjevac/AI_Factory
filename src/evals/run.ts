@@ -1,8 +1,10 @@
 // Runs one eval task headless with the factory and records what happened.
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { existsSync, globSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, globSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse, stringify } from "yaml";
 import { z } from "zod";
+import { ActivationSchema, withTrialRole } from "../config/activation.js";
 import {
   findCacheBreaks,
   parseStream,
@@ -43,6 +45,8 @@ export interface RunOptions {
   exclude?: string[];
   /** Markdown sections to remove before the run (ablation), e.g. `.claude/agents/lead.md#Flow`. */
   removeSections?: string[];
+  /** Role trial, "with" arm: the trial role becomes a core role in the workdir's factory/activation.yml. */
+  trialRole?: string;
   model?: string;
   agent?: string;
   allowedTools?: string[];
@@ -178,9 +182,9 @@ export function readDecisions(text: string): string[] {
     .filter((l) => l && !l.startsWith("#"));
 }
 
-type Exec = (cmd: string, args: string[], cwd: string, timeoutMs: number) => SpawnSyncReturns<string>;
+export type Exec = (cmd: string, args: string[], cwd: string, timeoutMs: number) => SpawnSyncReturns<string>;
 
-const defaultExec: Exec = (cmd, args, cwd, timeoutMs) =>
+export const defaultExec: Exec = (cmd, args, cwd, timeoutMs) =>
   spawnSync(cmd, args, {
     cwd,
     encoding: "utf8",
@@ -201,6 +205,15 @@ export function agentEfforts(work: string): Record<string, string> {
   return out;
 }
 
+/** Rewrites the workdir's activation so the trial role is used like a core role (comments are dropped). */
+export function activateTrialRole(work: string, role: string): void {
+  const path = join(work, "factory", "activation.yml");
+  const cfg = withTrialRole(ActivationSchema.parse(parse(readFileSync(path, "utf8"))), role);
+  if (!existsSync(join(work, ".claude", "agents", `${role}.md`)))
+    throw new Error(`trial role "${role}" has no .claude/agents/${role}.md`);
+  writeFileSync(path, stringify(cfg));
+}
+
 export function runTask(
   evalsRoot: string,
   task: Task,
@@ -212,6 +225,7 @@ export function runTask(
     exclude: opts.exclude,
     beforeCommit: (w) => {
       for (const piece of opts.removeSections ?? []) applySectionPiece(w, piece);
+      if (opts.trialRole) activateTrialRole(w, opts.trialRole);
     },
   });
   try {

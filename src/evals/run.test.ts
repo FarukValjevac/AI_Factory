@@ -1,7 +1,10 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
+import { ActivationSchema } from "../config/activation.js";
 import { buildClaudeArgs, parseClaudeOutput, readDecisions, runTask } from "./run.js";
 import { loadTasks } from "./task.js";
 
@@ -93,5 +96,61 @@ describe("runTask", () => {
     const result = runTask(evalsRoot, task, { factoryRoot: process.cwd() }, fake);
     expect(result.passed).toBe(false);
     expect(result.interventions).toBe(0);
+  }, 120_000);
+});
+
+describe("role trial arms (dry run with a dummy role)", () => {
+  /** A copy of this factory with a dummy role on trial. */
+  function factoryWithDummyRole(): string {
+    const root = mkdtempSync(join(tmpdir(), "factory-trial-"));
+    for (const part of [".claude", "factory"]) cpSync(part, join(root, part), { recursive: true });
+    writeFileSync(
+      join(root, ".claude/agents/dummy.md"),
+      "---\nname: dummy\ndescription: Dummy role for the trial dry run.\n---\n\nDo nothing.\n",
+    );
+    const path = join(root, "factory/activation.yml");
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8").replace(
+        "trials: {}",
+        'trials:\n  dummy: { level: L1, job_types: [bug_fix], issue: 41, hypothesis: "dry run of the protocol" }',
+      ),
+    );
+    return root;
+  }
+
+  /** Runs one arm and returns what the agent would have seen: its activation and whether the role file exists. */
+  function seen(factoryRoot: string, opts: { exclude?: string[]; trialRole?: string }) {
+    let activation: unknown;
+    let roleFile = false;
+    const fake = (cmd: string, args: string[], cwd: string) => {
+      if (cmd === "claude") {
+        activation = ActivationSchema.parse(parse(readFileSync(join(cwd, "factory/activation.yml"), "utf8")));
+        roleFile = existsSync(join(cwd, ".claude/agents/dummy.md"));
+        return ok(claudeJson);
+      }
+      return spawnSync(cmd, args, { cwd, encoding: "utf8" });
+    };
+    if (!task) throw new Error("task b01 missing");
+    runTask(evalsRoot, task, { factoryRoot, ...opts }, fake);
+    return { activation: activation as ReturnType<typeof ActivationSchema.parse>, roleFile };
+  }
+
+  it("the with arm makes the trial role core in its job types; the without arm hides it", () => {
+    const root = factoryWithDummyRole();
+    try {
+      const withArm = seen(root, { trialRole: "dummy" });
+      expect(withArm.roleFile).toBe(true);
+      expect(withArm.activation.roles.dummy).toBe("L1");
+      expect(withArm.activation.job_types.bug_fix?.roles).toContain("dummy");
+      expect(withArm.activation.trials).toEqual({});
+
+      const without = seen(root, { exclude: [".claude/agents/dummy.md"] });
+      expect(without.roleFile).toBe(false);
+      expect(without.activation.roles.dummy).toBeUndefined();
+      expect(without.activation.job_types.bug_fix?.roles).not.toContain("dummy");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   }, 120_000);
 });
