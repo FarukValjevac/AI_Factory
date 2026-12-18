@@ -29,7 +29,7 @@ Run `npm run check` before every pull request. Never open a PR on red.
 - Every change starts as a GitHub issue, lives on branch `<issue>-<slug>`, lands via PR with `Closes #<n>`.
 - PR titles and commits use a prefix: `feat:` `fix:` `test:` `docs:` `refactor:` `ci:` `chore:`.
 - One concern per PR. Unrelated fixes become new issues.
-- A PR that adds or changes something a user runs also updates the README `Usage` section.
+- A PR that delivers a step in the README owner guide (`Usage`) flips it from 🚧 to ✅ and updates the instructions.
 - Squash-merge only on green CI. `main` has no server-side protection yet (free plan): see `docs/branch-protection.md`.
 
 ## Hooks (enforced, not optional)
