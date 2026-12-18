@@ -28,23 +28,23 @@ This is the owner's guide. ✅ = works today · 🚧 = planned, with the issue t
 
 ### Step 1: One-time setup
 
-|     | What you do                                                                                                                                |                                                                 |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| a   | Install [Claude Code](https://code.claude.com) and log in with your claude.ai account                                                      | ✅                                                              |
-| b   | Install the factory into the project you want built: `/plugin marketplace add FarukValjevac/AI_Factory`, then `/plugin install ai-factory` | 🚧 [#75](https://github.com/FarukValjevac/AI_Factory/issues/75) |
-| c   | Connect Telegram: create a bot with @BotFather and follow `docs/telegram.md` (you enter the token yourself, never in chat)                 | 🚧 [#21](https://github.com/FarukValjevac/AI_Factory/issues/21) |
-| d   | Set `ANTHROPIC_API_KEY` as a repository secret if you want headless runs and evals                                                         | 🚧 [#36](https://github.com/FarukValjevac/AI_Factory/issues/36) |
+|     | What you do                                                                                                                                                        |                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| a   | Install [Claude Code](https://code.claude.com) and log in with your claude.ai account                                                                              | ✅                                                              |
+| b   | Install the factory into the project you want built: `/plugin marketplace add FarukValjevac/AI_Factory`, then `/plugin install ai-factory`                         | 🚧 [#75](https://github.com/FarukValjevac/AI_Factory/issues/75) |
+| c   | Connect Telegram: create two bots with @BotFather and follow [docs/telegram.md](docs/telegram.md) (about 10 minutes; you enter the tokens yourself, never in chat) | ✅                                                              |
+| d   | Set `ANTHROPIC_API_KEY` as a repository secret if you want headless runs and evals                                                                                 | 🚧 [#36](https://github.com/FarukValjevac/AI_Factory/issues/36) |
 
 ### Step 2: Give the factory a job
 
 Pick one of two ways:
 
-- **From your laptop or phone (interactive):** start Claude Code in your project with the Telegram channel on, then write the request in Telegram or the terminal, e.g. _"Add CSV export to the invoices page"_. The Lead turns it into a spec and a plan. 🚧 [#9](https://github.com/FarukValjevac/AI_Factory/issues/9), [#75](https://github.com/FarukValjevac/AI_Factory/issues/75)
+- **From your laptop or phone (interactive):** in your project, run `claude --agent lead --channels plugin:telegram@claude-plugins-official`, then write the request in Telegram or the terminal, e.g. _"Add CSV export to the invoices page"_. The Lead writes a spec and a plan, then delegates. ✅ inside this repo · 🚧 other projects need the plugin [#75](https://github.com/FarukValjevac/AI_Factory/issues/75)
 - **From GitHub (hands-off):** open an issue in your project describing what you want and add the `factory` label. The factory picks it up and works without an open terminal. 🚧 [#36](https://github.com/FarukValjevac/AI_Factory/issues/36)
 
 ### Step 3: Answer decisions on your phone
 
-The factory sends a Telegram card only when `factory/decisions.yml` says the decision is yours (scope, architecture, new dependencies, spending, merging, deploying). Each card has options, a recommendation and often a diagram. Tap an option, or _Discuss_ to reply in text. No answer means the work pauses; it never picks for you. Every answer is logged in `docs/decisions/`. 🚧 [#20](https://github.com/FarukValjevac/AI_Factory/issues/20)
+The factory sends a Telegram card only when `factory/decisions.yml` says the decision is yours (scope, architecture, new dependencies, spending, merging, deploying). Each card has options, a recommendation and often a diagram. Tap an option, or _Discuss_ to reply in text. No answer means the work pauses; it never picks for you. Every answer is logged in `docs/decisions/`. ✅ (after Step 1c; without Telegram the Lead asks in the terminal instead)
 
 ### Step 4: Review and merge
 
