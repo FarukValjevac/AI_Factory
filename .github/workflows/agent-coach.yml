@@ -1,0 +1,78 @@
+name: Agent Coach
+
+# Weekly: turn the week's failures (failed evals, red CI, review blockers, owner overrides) into fix PRs.
+# The coach opens pull requests labelled `coach` and never merges; the owner gets a Telegram digest.
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Mondays, 05:00 UTC
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Look back this many days
+        default: "7"
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+
+concurrency:
+  group: agent-coach
+  cancel-in-progress: false
+
+jobs:
+  coach:
+    name: Coach the factory
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      # Either the owner's subscription (claude setup-token) or an API key.
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # A fine-grained token so CI runs on the coach's pull requests (see factory-job.yml).
+      GH_TOKEN: ${{ secrets.FACTORY_GH_TOKEN || github.token }}
+      FACTORY_TELEGRAM_BOT_TOKEN: ${{ secrets.FACTORY_TELEGRAM_BOT_TOKEN }}
+      FACTORY_TELEGRAM_OWNER_ID: ${{ secrets.FACTORY_TELEGRAM_OWNER_ID }}
+    steps:
+      - name: Require Claude credentials
+        if: env.CLAUDE_CODE_OAUTH_TOKEN == '' && env.ANTHROPIC_API_KEY == ''
+        run: |
+          echo "::error::Add the CLAUDE_CODE_OAUTH_TOKEN repository secret (from claude setup-token; README, Step 1d)."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.FACTORY_GH_TOKEN || github.token }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Claude Code and the owner's skills
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude plugin marketplace add FarukValjevac/agent-skills
+          for p in engineering-standards github-story-to-merge; do
+            claude plugin install "$p@faruk-agent-skills"
+          done
+
+      - name: Git identity and label
+        run: |
+          git config user.name "ai-factory[bot]"
+          git config user.email "ai-factory@users.noreply.github.com"
+          gh label create coach --color 5319e7 --description "Opened by the weekly Agent Coach" --force
+
+      - name: Run the coach
+        run: npm run -s factory -- coach --days "${{ inputs.days || '7' }}"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-coach
+          path: .factory/runs/weekly/
+          retention-days: 14

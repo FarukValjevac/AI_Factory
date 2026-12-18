@@ -23,8 +23,9 @@ describe(TEMPLATE, () => {
       expect(template).toMatch(new RegExp(`^- ${field}: `, "m"));
   });
 
-  it("is used by the Reviewer", () => {
+  it("is used by the Reviewer and the Coach", () => {
     expect(readFileSync(".claude/agents/reviewer.md", "utf8")).toContain(TEMPLATE);
+    expect(readFileSync(".claude/agents/coach.md", "utf8")).toContain(TEMPLATE);
     expect(readFileSync("factory/templates/review.md", "utf8")).toContain(TEMPLATE);
   });
 });

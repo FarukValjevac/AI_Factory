@@ -76,6 +76,7 @@ Results and `scorecard.md` land in `evals/results/<run>/`, with a per-call usage
 Once a week the Agent Coach turns failures into fixes and the Context Gardener trims stale context. Both open pull requests; changes to agents and skills need passing evals and your approval. 🚧 [#46](https://github.com/FarukValjevac/AI_Factory/issues/46)
 
 - Every failure (failed eval task, red CI, review blocker, your override) is classified as knowledge, skill, overload or judgment with [`factory/templates/failure-triage.md`](factory/templates/failure-triage.md), which also says where the fix belongs. The Reviewer tags each blocker with its category. ✅
+- **Agent Coach**, every Monday (workflow `Agent Coach`, or run it now from the Actions tab): collects the week's failed eval tasks, red CI runs, review blockers and decisions where you overrode the recommendation, then opens one pull request per fix, labelled `coach`, each citing the failures it fixes (`Failure: <id>`). It never merges. You get a Telegram digest with the PR links. Needs the same secrets as Step 2's hands-off runs. Locally: `npm run factory -- coach --dry-run` lists the failures it would work on. ✅ code and workflow · 🚧 first scheduled run not yet observed
 
 ## Developing the factory
 

@@ -5,25 +5,25 @@ This file is an index: must-know facts and pointers. Details live in skills and 
 
 ## Commands
 
-| Command                                                                         | Use                                                                                                          |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `npm ci`                                                                        | Install                                                                                                      |
-| `npm run check`                                                                 | All gates CI runs: format, lint, typecheck, tests, context budgets                                           |
-| `npm run format`                                                                | Prettier, write                                                                                              |
-| `npm run lint` / `npm run typecheck` / `npm test`                               | Single gates                                                                                                 |
-| `npm run context:check -- --verbose`                                            | Token budget per context file                                                                                |
-| `npm run factory -- decide <card.json>`                                         | Send a decision card to the owner, wait, log the answer in `docs/decisions/`                                 |
-| Rebuild the bundled CLI after changing `scripts/` or `src/` it uses (CI checks) | `npm run build:bin` → `factory/bin/factory.mjs` (agents call it as `node factory/bin/factory.mjs …`)         |
-| Evals: validate / run / score / ablate / role trial                             | `npm run eval -- validate` · `run [prefix] --name <run>` · `score <run>` · `ablate <piece>` · `trial <role>` |
-| Cache-break check on a usage log (FYI to the owner)                             | `npm run factory -- usage-check <task>.usage.jsonl`                                                          |
+| Command                                             | Use                                                                                                          |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `npm ci`                                            | Install                                                                                                      |
+| `npm run check`                                     | All gates CI runs: format, lint, typecheck, tests, context budgets                                           |
+| `npm run format`                                    | Prettier, write                                                                                              |
+| `npm run lint` / `npm run typecheck` / `npm test`   | Single gates                                                                                                 |
+| `npm run context:check -- --verbose`                | Token budget per context file                                                                                |
+| `npm run factory -- decide <card.json>`             | Send a decision card to the owner, wait, log the answer in `docs/decisions/`                                 |
+| Evals: validate / run / score / ablate / role trial | `npm run eval -- validate` · `run [prefix] --name <run>` · `score <run>` · `ablate <piece>` · `trial <role>` |
+| Cache-break check on a usage log (FYI to the owner) | `npm run factory -- usage-check <task>.usage.jsonl`                                                          |
 
 Run `npm run check` before every pull request. Never open a PR on red.
+Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `factory/bin/factory.mjs` (agents call it as `node factory/bin/factory.mjs …`).
 
 ## Layout
 
-- `src/`: factory code (`context/`: token budgets, `config/`: config schemas, `decisions/`: policy, cards, diagrams, `telegram/`: Bot API client). Tests next to code as `*.test.ts`; hook tests in `tests/`.
+- `src/`: factory code (`context/`: token budgets, `config/`: config schemas, `decisions/`: policy, cards, diagrams, `telegram/`: Bot API client, `learning/`: Coach). Tests next to code as `*.test.ts`; hook tests in `tests/`.
 - `scripts/`: CLI entry points run with `tsx`.
-- `.claude/agents/`: roles `lead` (run as main session: `claude --agent lead`), `implementer`, `reviewer`, `clerk`.
+- `.claude/agents/`: roles `lead` (run as main session: `claude --agent lead`), `implementer`, `reviewer`, `clerk`; `coach` (weekly: `npm run factory -- coach`).
 - `.claude/skills/decision-card/`: the only local skill (it calls this repo's CLI). `testing-strategy`, `security-baseline`,
   `stack-typescript` come from the owner's `faruk-agent-skills` marketplace (plugin `engineering-standards`); change them there.
 - `factory/`: `activation.yml` (roles per job type, roles on `trials`, caps, escalation), `context-budgets.yml`, `templates/` (spec, plan, review, failure triage), `golden-examples/`. Validated by tests.
@@ -31,7 +31,7 @@ Run `npm run check` before every pull request. Never open a PR on red.
 - `.factory/jobs/<job>/`: a job's spec, plan and reviews, committed with its PR.
 - `.claude/settings.json` + `.claude/hooks/`: hooks (below).
 - `docs/`: plan, ADRs (`docs/adr/`), branch protection, adding a role (`adding-roles.md`: trial before keep).
-- `.github/workflows/`: `ci.yml`, `security.yml`, `pr-guardrail.yml`.
+- `.github/workflows/`: `ci.yml`, `security.yml`, `pr-guardrail.yml`, `factory-job.yml`, `agent-coach.yml` (weekly).
 
 ## Workflow
 
@@ -58,7 +58,6 @@ Run `npm run check` before every pull request. Never open a PR on red.
 ## Pitfalls
 
 - Shell scripts: use `set -eo pipefail`; `cmd | tail` hides a failing `cmd`.
-- TypeScript majors are held in Dependabot until typescript-eslint supports them.
 - Proving a gate: open a throwaway PR that must fail, check it fails for the right reason, close it.
 - `a && b` does not trip `set -e`: gate on exit codes with `if cmd; then`.
 - Eval runs copy `.claude/` and `factory/` from the checkout per task: during a run, work in a git worktree.
