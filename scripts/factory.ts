@@ -4,6 +4,7 @@
 //   npm run factory -- notify <event> <text>  send an FYI (or skip if the policy says never)
 //   npm run factory -- usage-check <usage.jsonl>  FYI on a cache break; exit 4 when broken
 //   npm run factory -- run-issue <n>          headless job: issue → PR within budgets; exit 0 done, 5 paused, 1 otherwise
+//   npm run factory -- coach [--days 7] [--dry-run]  weekly Agent Coach: failures → PRs (never merged) + digest
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
@@ -23,6 +24,15 @@ import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
 import type { PermissionRequest } from "../src/decisions/permission.js";
 import { factorySource, initProject } from "../src/plugin/init.js";
+import { parseArgs } from "node:util";
+import {
+  ciFailures,
+  evalFailures,
+  overrideFailures,
+  reviewFailures,
+  type WorkflowRun,
+} from "../src/learning/failures.js";
+import { runCoach, type PullRequest } from "../src/learning/weekly.js";
 
 const envFile = join(homedir(), ".config", "ai-factory", ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -30,6 +40,34 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 const [command, ...args] = process.argv.slice(2);
 const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const out = (o: unknown) => console.log(JSON.stringify(o));
+
+function ghApi(...a: string[]): string {
+  const r = spawnSync("gh", ["api", ...a], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`gh api ${a[0]} failed: ${r.stderr.trim()}`);
+  return r.stdout;
+}
+
+/** Repo paths changed in commits of the last `days` days. */
+function changedInLastDays(days: number): Set<string> {
+  const r = spawnSync("git", ["log", `--since=${days} days ago`, "--name-only", "--pretty=format:"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  if (r.status !== 0) throw new Error(`git log failed: ${r.stderr.trim()}`);
+  return new Set(r.stdout.split("\n").filter(Boolean));
+}
+
+function claudeHeadless(a: string[], env: Record<string, string>): string {
+  return (
+    spawnSync("claude", a, {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, ...env },
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "inherit"],
+    }).stdout ?? ""
+  );
+}
 
 function client() {
   const cfg = telegramConfigFromEnv();
@@ -184,6 +222,57 @@ switch (command) {
     out({ status: "ok", ...initProject(factorySource(dirname(fileURLToPath(import.meta.url))), root) });
     break;
   }
+  case "coach": {
+    // Weekly Agent Coach: collect the week's failures, let the coach open fix PRs, check them, send a digest.
+    const { values } = parseArgs({
+      args,
+      options: { days: { type: "string", default: "7" }, "dry-run": { type: "boolean", default: false } },
+    });
+    const days = Number(values.days);
+    const since = new Date(Date.now() - days * 86_400_000).toISOString();
+    const changed = changedInLastDays(days);
+    const recent = (p: string) => changed.has(p);
+    const runs = (
+      JSON.parse(ghApi(`repos/{owner}/{repo}/actions/runs?created=>=${since.slice(0, 10)}&per_page=100`)) as {
+        workflow_runs: WorkflowRun[];
+      }
+    ).workflow_runs;
+    const failures = [
+      ...evalFailures(root, recent),
+      ...ciFailures(runs),
+      ...reviewFailures(root, recent),
+      ...overrideFailures(root, recent),
+    ];
+    if (values["dry-run"]) {
+      out({ since, failures });
+      break;
+    }
+    const tgConfig = telegramConfigFromEnv();
+    const tg = tgConfig ? telegram(tgConfig) : undefined;
+    const pending: Promise<unknown>[] = [];
+    const result = runCoach(root, failures, loadActivation(root).budgets.job_max_usd, {
+      claude: claudeHeadless,
+      pullRequests: (label, from) =>
+        (
+          JSON.parse(
+            ghApi("repos/{owner}/{repo}/pulls?state=all&sort=created&direction=desc&per_page=50"),
+          ) as (PullRequest & {
+            created_at: string;
+            labels: { name: string }[];
+          })[]
+        ).filter((p) => p.created_at >= from.slice(0, 19) && p.labels.some((l) => l.name === label)),
+      notify: (event, text) => {
+        console.error(text);
+        if (tg && classify(loadDecisionPolicy(root), event).class !== "never")
+          pending.push(notifyOwner(tg, event, text));
+      },
+      now: () => new Date(),
+    });
+    await Promise.allSettled(pending);
+    out(result);
+    process.exit(result.status === "done" ? 0 : 1);
+    break;
+  }
   case "telegram-whoami": {
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;
     if (!token) {
@@ -204,7 +293,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | permission | init | lead-prompt | telegram-whoami",
+      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | permission | init | lead-prompt | telegram-whoami",
     );
     process.exit(2);
 }
