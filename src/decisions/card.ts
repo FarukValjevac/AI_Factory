@@ -25,11 +25,19 @@ export const CardSchema = z
   });
 export type Card = z.infer<typeof CardSchema>;
 
-export type DecisionResult =
-  | { status: "answered"; option: string; index: number; by: number; at: string }
-  | { status: "discuss"; text: string; by: number; at: string }
-  | { status: "later"; by: number; at: string }
-  | { status: "paused"; reason: "timeout"; at: string };
+export const ResultSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("answered"),
+    option: z.string(),
+    index: z.number().int().min(0),
+    by: z.number(),
+    at: z.string(),
+  }),
+  z.object({ status: z.literal("discuss"), text: z.string(), by: z.number(), at: z.string() }),
+  z.object({ status: z.literal("later"), by: z.number(), at: z.string() }),
+  z.object({ status: z.literal("paused"), reason: z.literal("timeout"), at: z.string() }),
+]);
+export type DecisionResult = z.infer<typeof ResultSchema>;
 
 const LETTERS = ["A", "B", "C", "D"];
 
