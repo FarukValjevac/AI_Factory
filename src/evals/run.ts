@@ -177,6 +177,15 @@ export function parseClaudeOutput(stdout: string): RunUsage {
   };
 }
 
+/**
+ * A run the model never worked on: Claude Code reported a result but no usage. That happens when the plan's usage
+ * limit is reached or the login fails; scoring it as a failed task would look like a regression. Dry runs (no
+ * output at all) are not invalid in this sense.
+ */
+export function invalidRun(u: RunUsage): boolean {
+  return u.subtype !== "no_output" && u.costUsd === 0;
+}
+
 /** Each non-empty line of EVAL_DECISIONS.md is one decision the owner would have been asked. */
 export function readDecisions(text: string): string[] {
   return text

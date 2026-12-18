@@ -8,6 +8,7 @@ import { ActivationSchema } from "../config/activation.js";
 import {
   applyRoleOverrides,
   buildClaudeArgs,
+  invalidRun,
   parseClaudeOutput,
   parseRoleOverrides,
   readDecisions,
@@ -48,6 +49,22 @@ describe("buildClaudeArgs", () => {
     expect(buildClaudeArgs(task, { factoryRoot: "/f", model: "haiku" })).toEqual(
       expect.arrayContaining(["--model", "haiku"]),
     );
+  });
+});
+
+describe("invalidRun", () => {
+  const out = (o: object) => parseClaudeOutput(JSON.stringify({ type: "result", ...o }));
+  it("flags a run that reports success with no usage (plan limit reached, not logged in)", () => {
+    expect(invalidRun(out({ subtype: "success", is_error: false, num_turns: 1, total_cost_usd: 0 }))).toBe(
+      true,
+    );
+  });
+  it("keeps real runs, failed ones included, and dry runs", () => {
+    expect(invalidRun(out({ subtype: "success", num_turns: 16, total_cost_usd: 0.88 }))).toBe(false);
+    expect(invalidRun(out({ subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 5 }))).toBe(
+      false,
+    );
+    expect(invalidRun(parseClaudeOutput(""))).toBe(false); // dry run: no output at all
   });
 });
 
