@@ -47,7 +47,10 @@ describe("missingRoleFiles", () => {
 
   it("reports roles without an agent file", () => {
     const cfg = loadActivation(process.cwd());
-    expect(missingRoleFiles(cfg, "/nonexistent")).toEqual(Object.keys(cfg.roles));
+    expect(missingRoleFiles(cfg, "/nonexistent")).toEqual([
+      ...Object.keys(cfg.roles),
+      ...Object.keys(cfg.trials),
+    ]);
   });
 });
 

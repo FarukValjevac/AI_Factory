@@ -1,5 +1,6 @@
 import { globSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { loadActivation } from "../src/config/activation.js";
 
 const plugin = JSON.parse(readFileSync(".claude-plugin/plugin.json", "utf8")) as {
   agents: string[];
@@ -11,10 +12,12 @@ const settings = JSON.parse(readFileSync(".claude/settings.json", "utf8")) as {
 const pluginHooks = JSON.parse(readFileSync(plugin.hooks, "utf8")) as { hooks: Record<string, unknown> };
 
 describe("plugin manifest", () => {
-  it("ships every role", () => {
+  it("ships every core role and no role on trial", () => {
+    const onTrial = Object.keys(loadActivation(process.cwd()).trials).map((r) => `./.claude/agents/${r}.md`);
     expect([...plugin.agents].sort()).toEqual(
       globSync(".claude/agents/*.md")
         .map((f) => `./${f}`)
+        .filter((f) => !onTrial.includes(f))
         .sort(),
     );
   });
