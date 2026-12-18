@@ -1,0 +1,20 @@
+# Token budgets for every context file agents load.
+# Measured with the token-counting API when ANTHROPIC_API_KEY is set, otherwise with a
+# conservative estimate (characters / 3.2, rounded up). Check: npm run context:check
+# One in, one out: raising a budget needs a reason in the PR description.
+budgets:
+  - files: AGENTS.md
+    max_tokens: 2000
+  - files: CLAUDE.md
+    max_tokens: 200
+  - files: .claude/agents/*.md
+    max_tokens: 1000
+  - files: .claude/skills/*/SKILL.md
+    max_tokens: 3000
+  - files: factory/golden-examples/*.md
+    max_tokens: 1500
+roles:
+  files: .claude/agents/*.md
+  # Bullets under this heading are the role's must-do instructions.
+  section: "## Must"
+  max_must_dos: 7
