@@ -9,6 +9,15 @@ export const AblationConfigSchema = z.object({
   min_effect: z.number().min(0).max(1),
   /** Pieces the evals cannot judge (security, data deletion). Never proposed for deletion. */
   protected: z.array(z.string()),
+  /** Role trials (npm run eval -- trial): what a new role must show to be kept. */
+  trial: z
+    .object({
+      /** Change in owner decisions per task that counts as real when it exceeds the runs' spread. */
+      min_intervention_effect: z.number().min(0),
+      /** Largest allowed rise in cost per task, as a fraction (0.2 = 20 % more). */
+      max_cost_increase: z.number().min(0),
+    })
+    .default({ min_intervention_effect: 0.1, max_cost_increase: 0.2 }),
 });
 export type AblationConfig = z.infer<typeof AblationConfigSchema>;
 
@@ -24,7 +33,7 @@ export function parsePiece(piece: string): { file: string; section?: string } {
   return i < 0 ? { file: piece } : { file: piece.slice(0, i), section: piece.slice(i + 1) };
 }
 
-export function isProtected(piece: string, config: AblationConfig): boolean {
+export function isProtected(piece: string, config: Pick<AblationConfig, "protected">): boolean {
   const { file } = parsePiece(piece);
   return config.protected.some((p) => p === piece || p === file || file.startsWith(`${p}/`));
 }
@@ -66,6 +75,19 @@ export function stats(values: number[]): Stats {
   return { mean, spread: Math.sqrt(variance) };
 }
 
+/**
+ * Compares two sets of repeated runs: 1 if `other` is higher than `base` beyond noise, -1 if lower, 0 if within it.
+ * Noise is the larger of `minEffect` and the two spreads added.
+ */
+export function compareBeyondNoise(base: number[], other: number[], minEffect: number): -1 | 0 | 1 {
+  const b = stats(base);
+  const o = stats(other);
+  const noise = Math.max(minEffect, b.spread + o.spread);
+  if (o.mean > b.mean + noise) return 1;
+  if (o.mean < b.mean - noise) return -1;
+  return 0;
+}
+
 export type Verdict = "keep" | "delete" | "was-hurting" | "keep (protected)";
 
 /**
@@ -75,14 +97,10 @@ export type Verdict = "keep" | "delete" | "was-hurting" | "keep (protected)";
 export function verdict(
   baseline: number[],
   ablated: number[],
-  config: AblationConfig,
+  config: Pick<AblationConfig, "min_effect" | "protected">,
   piece: string,
 ): Verdict {
   if (isProtected(piece, config)) return "keep (protected)";
-  const b = stats(baseline);
-  const a = stats(ablated);
-  const noise = Math.max(config.min_effect, b.spread + a.spread);
-  if (a.mean < b.mean - noise) return "keep";
-  if (a.mean > b.mean + noise) return "was-hurting";
-  return "delete";
+  const effect = compareBeyondNoise(baseline, ablated, config.min_effect);
+  return effect < 0 ? "keep" : effect > 0 ? "was-hurting" : "delete";
 }

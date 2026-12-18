@@ -31,6 +31,23 @@ export const ActivationSchema = z
       }),
     ),
     roles: z.record(z.string(), Level),
+    /**
+     * Roles on trial (docs/role-trials.md). Never part of a job type: only `npm run eval -- trial <role>`
+     * adds one to its job types, in the eval copy. Kept or dropped by the owner after the trial.
+     */
+    trials: z
+      .record(
+        z.string().regex(/^[a-z][a-z0-9-]*$/),
+        z.object({
+          level: Level,
+          job_types: z.array(z.string()).min(1),
+          /** Issue that runs the trial. */
+          issue: z.number().int().positive(),
+          /** What the role should improve, and on which scorecard metric. */
+          hypothesis: z.string().min(10),
+        }),
+      )
+      .default({}),
     job_types: z.record(
       z.string(),
       z.object({
@@ -47,6 +64,22 @@ export const ActivationSchema = z
     }),
   })
   .superRefine((cfg, ctx) => {
+    for (const [role, trial] of Object.entries(cfg.trials)) {
+      if (role in cfg.roles || BUILT_IN_ROLES.has(role)) {
+        ctx.addIssue({ code: "custom", path: ["trials", role], message: `"${role}" is already a core role` });
+      }
+      for (const jt of trial.job_types) {
+        if (!(jt in cfg.job_types)) {
+          ctx.addIssue({ code: "custom", path: ["trials", role], message: `unknown job type "${jt}"` });
+        } else if ((cfg.job_types[jt]?.roles.length ?? 0) + 1 > cfg.caps.max_active_agents) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["trials", role],
+            message: `adding it to "${jt}" exceeds caps.max_active_agents`,
+          });
+        }
+      }
+    }
     for (const [name, job] of Object.entries(cfg.job_types)) {
       if (job.max_implementers > cfg.caps.max_parallel_implementers) {
         ctx.addIssue({
@@ -63,7 +96,13 @@ export const ActivationSchema = z
         });
       }
       for (const role of job.roles) {
-        if (!(role in cfg.roles) && !BUILT_IN_ROLES.has(role)) {
+        if (role in cfg.trials) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["job_types", name, "roles"],
+            message: `"${role}" is on trial; only an eval trial may use it`,
+          });
+        } else if (!(role in cfg.roles) && !BUILT_IN_ROLES.has(role)) {
           ctx.addIssue({
             code: "custom",
             path: ["job_types", name, "roles"],
@@ -89,7 +128,29 @@ export function rolesFor(cfg: Activation, jobType: string) {
   });
 }
 
-/** Roles referenced in the config that have no agent file. */
+/** Roles referenced in the config (core and on trial) that have no agent file. */
 export function missingRoleFiles(cfg: Activation, root: string): string[] {
-  return Object.keys(cfg.roles).filter((r) => !existsSync(join(root, ".claude/agents", `${r}.md`)));
+  return [...Object.keys(cfg.roles), ...Object.keys(cfg.trials)].filter(
+    (r) => !existsSync(join(root, ".claude/agents", `${r}.md`)),
+  );
+}
+
+/**
+ * The config an eval trial runs with: the trial role becomes a core role in its job types.
+ * Used only for the eval copy of the factory, never written back to the repo.
+ */
+export function withTrialRole(cfg: Activation, role: string): Activation {
+  const trial = cfg.trials[role];
+  if (!trial) {
+    const known = Object.keys(cfg.trials);
+    throw new Error(`"${role}" is not on trial; trials: ${known.length ? known.join(", ") : "none"}`);
+  }
+  const job_types = Object.fromEntries(
+    Object.entries(cfg.job_types).map(([name, job]) => [
+      name,
+      trial.job_types.includes(name) ? { ...job, roles: [...job.roles, role] } : job,
+    ]),
+  );
+  const trials = Object.fromEntries(Object.entries(cfg.trials).filter(([r]) => r !== role));
+  return ActivationSchema.parse({ ...cfg, roles: { ...cfg.roles, [role]: trial.level }, job_types, trials });
 }

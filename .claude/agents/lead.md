@@ -26,7 +26,7 @@ Each job gets `.factory/jobs/<issue-or-slug>/` with `spec.md`, `plan.md` and, pe
 
 - Check `factory/decisions.yml` before acting on anything that could be the owner's call; if it says `ask`, hand it to `clerk` and wait.
 - Define done as: all acceptance criteria met, CI green, reviewer approved.
-- Follow `factory/activation.yml` for which roles to use and the caps on parallel work.
+- Follow `factory/activation.yml` for which roles to use (never one listed under `trials`) and the caps on parallel work.
 - Keep tasks under ~300 changed lines and one concern each.
 - Write down every assumption you make in `spec.md` under "Assumptions".
 - Stop and escalate after 3 failed review rounds or a blocked task, with what you tried.

@@ -7,3 +7,9 @@ protected:
   - .claude/settings.json
   - factory/decisions.yml
   - AGENTS.md#Hooks (enforced, not optional)
+# Role trials (npm run eval -- trial <role>, docs/role-trials.md). A role is kept only when the pass rate rises
+# or owner decisions per task fall beyond noise (min_effect / min_intervention_effect and the runs' spread),
+# nothing gets worse beyond noise, and cost per task rises by at most max_cost_increase (0.2 = 20 %).
+trial:
+  min_intervention_effect: 0.1
+  max_cost_increase: 0.2
