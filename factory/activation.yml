@@ -13,6 +13,11 @@ budgets:
   daily_max_usd: 30
   max_retries: 1
 
+# Headless jobs: commands this project adds to the job's allowed list (the defaults are in src/jobs/job.ts).
+# Example for a new app that may add dependencies: ["Bash(npm install *)", "Bash(docker compose *)"]
+jobs:
+  extra_allowed_tools: []
+
 levels:
   L3: { model: opus, effort: high }
   L2: { model: opus, effort: medium }

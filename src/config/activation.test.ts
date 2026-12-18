@@ -21,6 +21,14 @@ describe("factory/activation.yml", () => {
 });
 
 describe("ActivationSchema", () => {
+  it("defaults extra job tools to none and rejects malformed ones", () => {
+    expect(ActivationSchema.parse(raw()).jobs.extra_allowed_tools).toEqual([]);
+    const ok = { ...raw(), jobs: { extra_allowed_tools: ["Bash(npm install *)", "WebFetch"] } };
+    expect(ActivationSchema.parse(ok).jobs.extra_allowed_tools).toHaveLength(2);
+    const bad = { ...raw(), jobs: { extra_allowed_tools: ["npm install"] } };
+    expect(ActivationSchema.safeParse(bad).success).toBe(false);
+  });
+
   it("rejects a job with more implementers than the cap", () => {
     const cfg = raw();
     cfg.job_types.feature.max_implementers = 9;

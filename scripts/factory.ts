@@ -14,7 +14,7 @@
 //   npm run factory -- projects set <name> [--status s] [--milestone m]
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
@@ -24,7 +24,7 @@ import { classify, loadDecisionPolicy, policyRoot } from "../src/decisions/polic
 import { telegram, telegramConfigFromEnv } from "../src/telegram/client.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadActivation } from "../src/config/activation.js";
-import { runJob } from "../src/jobs/job.js";
+import { pauseMarker, runJob } from "../src/jobs/job.js";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
@@ -154,6 +154,15 @@ switch (command) {
       out({ status: "not_needed", class: c.class, event: card.event });
       break;
     }
+    if (!telegramConfigFromEnv() && process.env.FACTORY_HEADLESS === "1") {
+      // Nobody can answer this run: mark it paused, so the job reports `paused`, not `done`.
+      mkdirSync(dirname(pauseMarker(root)), { recursive: true });
+      writeFileSync(
+        pauseMarker(root),
+        JSON.stringify({ reason: `Decision needs the owner and Telegram is not configured: ${card.title}` }) +
+          "\n",
+      );
+    }
     const result = await askOwner(client(), card, { timeoutMinutes: c.timeoutMinutes });
     const log = logDecision(root, card, result, "telegram");
     out({ ...result, event: card.event, title: card.title, log });
@@ -236,13 +245,14 @@ switch (command) {
       body: string | null;
       html_url: string;
     };
+    const activation = loadActivation(root);
     const tgConfig = telegramConfigFromEnv();
     const tg = tgConfig ? telegram(tgConfig) : undefined;
     const pending: Promise<unknown>[] = [];
     const result = runJob(
       root,
       { number: raw.number, title: raw.title, body: raw.body ?? "", url: raw.html_url },
-      loadActivation(root).budgets,
+      activation.budgets,
       {
         claude: (a, env) =>
           spawnSync("claude", a, {
@@ -269,6 +279,7 @@ switch (command) {
         },
         now: () => new Date(),
       },
+      activation.jobs.extra_allowed_tools,
     );
     await Promise.allSettled(pending);
     out(result);

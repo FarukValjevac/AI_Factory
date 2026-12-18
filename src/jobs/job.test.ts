@@ -47,6 +47,9 @@ describe("job prompt and args", () => {
     const args = buildJobArgs(issue, "2026-12-18", 3.5);
     expect(args).toEqual(expect.arrayContaining(["--agent", "lead", "--max-budget-usd", "3.50"]));
     expect(args).not.toContain("--dangerously-skip-permissions");
+    const extra = buildJobArgs(issue, "2026-12-18", 3.5, "lead", ["Bash(npm install *)", "Read"]);
+    expect(extra).toContain("Bash(npm install *)");
+    expect(extra.filter((a) => a === "Read")).toHaveLength(1);
     expect(buildJobArgs(issue, "2026-12-18", 3.5, "factory:lead")).toEqual(
       expect.arrayContaining(["--agent", "factory:lead"]),
     );
@@ -73,6 +76,8 @@ describe("classifyRun", () => {
     });
     const paused = `{"type":"user","message":"Paused: the owner has not approved this yet."}\n${result({ subtype: "error_during_execution", is_error: true })}`;
     expect(classifyRun(parseClaudeOutput(paused), true)).toEqual({ status: "paused", retry: false });
+    // A decision that could not reach the owner pauses the job even when the Lead ends its turn cleanly.
+    expect(classifyRun(parseClaudeOutput(ok), true)).toEqual({ status: "paused", retry: false });
     const crash = result({ subtype: "error_during_execution", is_error: true });
     expect(classifyRun(parseClaudeOutput(crash), false)).toEqual({ status: "failed", retry: true });
     // Quoting the pause text (e.g. reading the README) is not a pause; only the bridge's marker is.
