@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { join } from "node:path";
 import { findCacheBreaks, parseStream, type CallUsage } from "../usage/stream.js";
 import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
+import { guardFingerprint, pinGuards } from "./pin.js";
 
 export interface Budgets {
   job_max_usd: number;
@@ -181,11 +182,18 @@ export function runJob(root: string, issue: Issue, budgets: Budgets, deps: JobDe
   let status: JobStatus = "failed";
   let summary = "";
   const calls: CallUsage[] = [];
+  // Every attempt runs the guards the job started with, whatever branch the job switches to.
+  const pinned = pinGuards(root, dir);
 
   while (attempts <= budgets.max_retries) {
     const cap = Math.min(budgets.job_max_usd - cost, remainingToday - cost);
     if (cap <= 0.01) {
       status = "budget_exceeded";
+      break;
+    }
+    if (attempts > 0 && guardFingerprint(root) !== pinned.fingerprint) {
+      // A new claude process would load the changed hook settings: fail closed instead of retrying.
+      summary = "The job changed .claude/settings.json or settings.local.json, so it was not retried.";
       break;
     }
     attempts++;
@@ -196,6 +204,7 @@ export function runJob(root: string, issue: Issue, budgets: Budgets, deps: JobDe
       // without this, Bash cuts the wait off after 2 minutes. The job's budget and the runner's timeout still bound it.
       BASH_DEFAULT_TIMEOUT_MS: String(DECISION_WAIT_MS),
       BASH_MAX_TIMEOUT_MS: String(DECISION_WAIT_MS),
+      ...pinned.env,
     });
     writeFileSync(join(dir, `attempt-${attempts}.jsonl`), stdout);
     const usage = parseClaudeOutput(stdout);

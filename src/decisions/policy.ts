@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
@@ -44,6 +44,12 @@ export interface Classification {
   timeoutMinutes: number;
   why?: string;
   limitUsd?: number;
+}
+
+/** Where to read the policy: the copy a headless job pinned at its start (src/jobs/pin.ts), else the project. */
+export function policyRoot(root: string): string {
+  const pinned = process.env.FACTORY_POLICY_ROOT;
+  return pinned && existsSync(join(pinned, "factory", "decisions.yml")) ? pinned : root;
 }
 
 export function loadDecisionPolicy(root: string, path = "factory/decisions.yml"): DecisionPolicy {

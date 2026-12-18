@@ -12,7 +12,7 @@ import {
   type HookDecision,
   type PermissionRequest,
 } from "./permission.js";
-import { classify, loadDecisionPolicy } from "./policy.js";
+import { classify, loadDecisionPolicy, policyRoot } from "./policy.js";
 import type { Telegram } from "../telegram/client.js";
 
 const ALLOW: HookDecision = {
@@ -47,7 +47,7 @@ async function decidePermission(
 ): Promise<HookDecision> {
   const event = eventFor(req);
   if (event === "tool_permission") return NOT_ALLOWLISTED;
-  const c = classify(loadDecisionPolicy(root), event);
+  const c = classify(loadDecisionPolicy(policyRoot(root)), event);
   if (c.class === "never") return ALLOW;
   if (!tg) return UNREACHABLE;
   if (c.class === "fyi") {

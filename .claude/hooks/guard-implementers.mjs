@@ -22,9 +22,9 @@ const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
 const dir = join(root, ".factory", "state", "implementers");
 const event = input.hook_event_name;
 
-/** The project's cap (factory/activation.yml), else the installed plugin's, else 4. */
+/** The cap pinned at job start (src/jobs/pin.ts), else the project's (factory/activation.yml), else the installed plugin's, else 4. */
 function cap() {
-  for (const base of [root, process.env.CLAUDE_PLUGIN_ROOT]) {
+  for (const base of [process.env.FACTORY_POLICY_ROOT, root, process.env.CLAUDE_PLUGIN_ROOT]) {
     if (!base) continue;
     try {
       const m = readFileSync(join(base, "factory", "activation.yml"), "utf8").match(

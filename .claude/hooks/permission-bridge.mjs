@@ -9,6 +9,8 @@ import { join } from "node:path";
 if (process.env.FACTORY_HEADLESS !== "1") process.exit(0);
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const cli = [
+  // A headless job pins the CLI it started with (src/jobs/pin.ts), so a branch switch cannot change it.
+  process.env.FACTORY_CLI || "",
   join(root, "factory", "bin", "factory.mjs"),
   join(process.env.CLAUDE_PLUGIN_ROOT || "", "factory", "bin", "factory.mjs"),
 ].find((p) => existsSync(p));
