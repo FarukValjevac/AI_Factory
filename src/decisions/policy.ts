@@ -1,0 +1,69 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse } from "yaml";
+import { z } from "zod";
+
+const EventName = z.string().regex(/^[a-z][a-z0-9_]*$/, "events are snake_case");
+
+export const DecisionPolicySchema = z
+  .object({
+    defaults: z.object({
+      unknown_event: z.literal("ask"),
+      timeout_minutes: z.number().int().positive(),
+      on_timeout: z.literal("pause"),
+    }),
+    ask: z.array(
+      z.object({
+        event: EventName,
+        why: z.string().min(1),
+        timeout_minutes: z.number().int().positive().optional(),
+        limit_usd: z.number().positive().optional(),
+      }),
+    ),
+    fyi: z.array(z.object({ event: EventName })),
+    never: z.array(z.object({ event: EventName })),
+  })
+  .superRefine((p, ctx) => {
+    const seen = new Map<string, string>();
+    for (const cls of ["ask", "fyi", "never"] as const) {
+      for (const { event } of p[cls]) {
+        const prev = seen.get(event);
+        if (prev)
+          ctx.addIssue({ code: "custom", path: [cls], message: `"${event}" is in both ${prev} and ${cls}` });
+        seen.set(event, cls);
+      }
+    }
+  });
+export type DecisionPolicy = z.infer<typeof DecisionPolicySchema>;
+
+export type DecisionClass = "ask" | "fyi" | "never";
+
+export interface Classification {
+  event: string;
+  class: DecisionClass;
+  timeoutMinutes: number;
+  why?: string;
+  limitUsd?: number;
+}
+
+export function loadDecisionPolicy(root: string, path = "factory/decisions.yml"): DecisionPolicy {
+  return DecisionPolicySchema.parse(parse(readFileSync(join(root, path), "utf8")));
+}
+
+/** Classifies an event. Unknown events are `ask`: when in doubt, the owner decides. */
+export function classify(policy: DecisionPolicy, event: string): Classification {
+  const timeout = policy.defaults.timeout_minutes;
+  const ask = policy.ask.find((e) => e.event === event);
+  if (ask) {
+    return {
+      event,
+      class: "ask",
+      timeoutMinutes: ask.timeout_minutes ?? timeout,
+      why: ask.why,
+      ...(ask.limit_usd ? { limitUsd: ask.limit_usd } : {}),
+    };
+  }
+  if (policy.fyi.some((e) => e.event === event)) return { event, class: "fyi", timeoutMinutes: 0 };
+  if (policy.never.some((e) => e.event === event)) return { event, class: "never", timeoutMinutes: 0 };
+  return { event, class: policy.defaults.unknown_event, timeoutMinutes: timeout, why: "Unknown event" };
+}
