@@ -104,6 +104,14 @@ Once a week the Agent Coach turns failures into fixes and the Context Gardener t
 
   Any PR that makes the always-loaded context bigger also needs `Budget: <why>` (one in, one out). CI never runs the paid evals; it checks the evidence. Without paid branch protection the red check does not lock the merge button: the factory's merge flow refuses red CI. ✅
 
+### Step 7: Keep track of your projects
+
+[`factory/projects.yml`](factory/projects.yml) lists every project the factory works on: repo, local checkout, status (`planned`, `in_progress`, `paused`, `done`), current milestone and start date. ✅
+
+- `npm run factory -- projects` (here, in this repo) shows each one with live numbers: jobs run, API-equivalent cost and the last job's result from the project's `.factory/runs/ledger.jsonl`, and open issues and pull requests on GitHub. `--json` for scripts. A project without a local checkout, or with GitHub unreachable, is still listed and says so.
+- `npm run factory -- projects add <owner/repo> [--name n] [--path ../../app] [--status s] [--milestone m]` adds one (`--path` is relative to `factory/projects.yml`); `projects set <name> --status done --milestone "…"` updates it. Both keep the file's comments; commit the change.
+- `factory init` registers the project itself when `FACTORY_REGISTER` points at this file, e.g. `FACTORY_REGISTER=~/…/AI_Factory/factory/projects.yml` before `/factory:init`. Without it, init says how to register.
+
 ## Developing the factory
 
 Requires Node.js ≥ 22.

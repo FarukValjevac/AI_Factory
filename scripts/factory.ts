@@ -7,6 +7,9 @@
 //   npm run factory -- coach [--days 7] [--dry-run]  weekly Agent Coach: failures → PRs (never merged) + digest
 //   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
+//   npm run factory -- projects [--json]      every registered project: status, milestone, jobs, cost, open work
+//   npm run factory -- projects add <owner/repo> [--name n] [--path p] [--status s] [--milestone m]
+//   npm run factory -- projects set <name> [--status s] [--milestone m]
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
 import { existsSync, readFileSync } from "node:fs";
@@ -24,7 +27,16 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
 import type { PermissionRequest } from "../src/decisions/permission.js";
-import { factorySource, initProject } from "../src/plugin/init.js";
+import { factorySource, initProject, repoFromRemote } from "../src/plugin/init.js";
+import {
+  addProject,
+  jobStats,
+  loadRegister,
+  registerFile,
+  setProject,
+  STATUSES,
+  type Project,
+} from "../src/projects/register.js";
 import { parseArgs } from "node:util";
 import {
   ciFailures,
@@ -260,7 +272,112 @@ switch (command) {
     break;
   }
   case "init": {
-    out({ status: "ok", ...initProject(factorySource(dirname(fileURLToPath(import.meta.url))), root) });
+    const remote = spawnSync("git", ["remote", "get-url", "origin"], { cwd: root, encoding: "utf8" });
+    out({
+      status: "ok",
+      ...initProject(factorySource(dirname(fileURLToPath(import.meta.url))), root, {
+        file: process.env.FACTORY_REGISTER,
+        repo: remote.status === 0 ? repoFromRemote(remote.stdout) : undefined,
+        today: new Date().toISOString().slice(0, 10),
+      }),
+    });
+    break;
+  }
+  case "projects": {
+    const file = registerFile(root);
+    const [sub, ...rest] = args;
+    const { values, positionals } = parseArgs({
+      args: sub === "add" || sub === "set" ? rest : args,
+      allowPositionals: true,
+      options: {
+        json: { type: "boolean", default: false },
+        name: { type: "string" },
+        path: { type: "string" },
+        status: { type: "string" },
+        milestone: { type: "string" },
+      },
+    });
+    if (sub === "add") {
+      const repo = positionals[0];
+      if (!repo) {
+        console.error(
+          "usage: factory projects add <owner/repo> [--name n] [--path p] [--status s] [--milestone m]",
+        );
+        process.exit(2);
+      }
+      const project = {
+        name: values.name ?? repo.split("/")[1] ?? repo,
+        repo,
+        path: values.path,
+        status: (values.status ?? "planned") as Project["status"],
+        milestone: values.milestone,
+        started: new Date().toISOString().slice(0, 10),
+      };
+      if (!(STATUSES as readonly string[]).includes(project.status)) {
+        console.error(`status must be one of ${STATUSES.join(", ")}`);
+        process.exit(2);
+      }
+      try {
+        addProject(file, project);
+      } catch (e) {
+        console.error((e as Error).message);
+        process.exit(2);
+      }
+      out({ status: "added", project: project.name, file });
+      break;
+    }
+    if (sub === "set") {
+      const name = positionals[0];
+      if (!name || (values.status === undefined && values.milestone === undefined)) {
+        console.error("usage: factory projects set <name> [--status s] [--milestone m]");
+        process.exit(2);
+      }
+      try {
+        out({ status: "updated", project: setProject(file, name, values) });
+      } catch (e) {
+        console.error((e as Error).message);
+        process.exit(2);
+      }
+      break;
+    }
+    const rows = loadRegister(file).map((p) => {
+      const gh = spawnSync("gh", ["api", `repos/${p.repo}/pulls?state=open&per_page=100`, "--jq", "length"], {
+        encoding: "utf8",
+        timeout: 20_000,
+      });
+      const issues = spawnSync("gh", ["api", `repos/${p.repo}`, "--jq", ".open_issues_count"], {
+        encoding: "utf8",
+        timeout: 20_000,
+      });
+      const pulls = gh.status === 0 ? Number(gh.stdout.trim()) : undefined;
+      const openItems = issues.status === 0 ? Number(issues.stdout.trim()) : undefined;
+      return {
+        ...p,
+        jobs: jobStats(file, p),
+        github:
+          pulls !== undefined && openItems !== undefined
+            ? { openIssues: openItems - pulls, openPullRequests: pulls }
+            : "unreachable",
+      };
+    });
+    if (values.json) {
+      out({ file, projects: rows });
+      break;
+    }
+    if (!rows.length) console.log(`No projects in ${file}. Add one with: factory projects add <owner/repo>`);
+    for (const r of rows) {
+      const jobs = r.jobs
+        ? `${r.jobs.jobs} job(s), $${r.jobs.costUsd.toFixed(2)}` +
+          (r.jobs.last ? `, last #${r.jobs.last.issue} ${r.jobs.last.status} on ${r.jobs.last.day}` : "")
+        : "no local checkout";
+      const gh =
+        typeof r.github === "string"
+          ? "GitHub unreachable"
+          : `${r.github.openIssues} open issue(s), ${r.github.openPullRequests} open PR(s)`;
+      console.log(
+        `${r.name} (${r.repo}) · ${r.status}${r.milestone ? ` · ${r.milestone}` : ""}\n  ${jobs} · ${gh}`,
+      );
+    }
     break;
   }
   case "coach":
@@ -323,7 +440,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | lead-prompt | telegram-whoami",
+      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | lead-prompt | telegram-whoami | projects [add|set]",
     );
     process.exit(2);
 }

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { factorySource, INIT_ITEMS, initProject } from "./init.js";
+import { factorySource, INIT_ITEMS, initProject, repoFromRemote } from "./init.js";
 
 const source = resolve("factory");
 
@@ -34,5 +34,36 @@ describe("factorySource", () => {
   it("finds factory/ from the bundled CLI and from the dev script", () => {
     expect(factorySource(resolve("factory", "bin"))).toBe(resolve("factory"));
     expect(factorySource(resolve("scripts"))).toBe(resolve("factory"));
+  });
+});
+
+describe("registerTarget (via initProject)", () => {
+  it("registers once when FACTORY_REGISTER is set, with a path relative to the register", () => {
+    const dir = mkdtempSync(join(tmpdir(), "init-reg-"));
+    const target = join(dir, "app");
+    mkdirSync(target);
+    const file = join(dir, "factory", "projects.yml");
+    mkdirSync(join(dir, "factory"));
+    const reg = { file, repo: "me/app", today: "2026-12-18" };
+    expect(initProject(source, target, reg).register).toMatch(/^registered as app/);
+    expect(readFileSync(file, "utf8")).toContain("path: ../app");
+    expect(initProject(source, target, reg).register).toBe("already registered as app");
+  });
+
+  it("says how to register when it cannot", () => {
+    const target = mkdtempSync(join(tmpdir(), "init-"));
+    expect(initProject(source, target).register).toMatch(/FACTORY_REGISTER/);
+    expect(initProject(source, target, { file: "/x.yml", today: "2026-12-18" }).register).toMatch(
+      /no GitHub remote/,
+    );
+  });
+});
+
+describe("repoFromRemote", () => {
+  it("reads owner/name from https and ssh GitHub remotes", () => {
+    expect(repoFromRemote("https://github.com/me/app.git\n")).toBe("me/app");
+    expect(repoFromRemote("git@github.com:me/my.app.git")).toBe("me/my.app");
+    expect(repoFromRemote("https://github.com/me/app")).toBe("me/app");
+    expect(repoFromRemote("https://gitlab.com/me/app.git")).toBeUndefined();
   });
 });

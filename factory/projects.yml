@@ -1,0 +1,9 @@
+# Every project the factory works on. `factory projects` adds live numbers (jobs, cost, last result,
+# open issues and pull requests). Status: planned | in_progress | paused | done.
+projects:
+  - name: sharexp
+    repo: FarukValjevac/sharexp
+    path: ../../sharexp
+    status: in_progress
+    milestone: M0 kickoff and stack skill
+    started: 2026-12-18
