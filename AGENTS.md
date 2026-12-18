@@ -1,0 +1,50 @@
+# AGENTS.md
+
+AI Factory: a multi-agent software factory. TypeScript (strict) on Node ≥ 22. Plan: `docs/PLAN.md`.
+This file is an index: must-know facts and pointers. Details live in skills and docs. Keep it within its token budget.
+
+## Commands
+
+| Command                                           | Use                                                                |
+| ------------------------------------------------- | ------------------------------------------------------------------ |
+| `npm ci`                                          | Install                                                            |
+| `npm run check`                                   | All gates CI runs: format, lint, typecheck, tests, context budgets |
+| `npm run format`                                  | Prettier, write                                                    |
+| `npm run lint` / `npm run typecheck` / `npm test` | Single gates                                                       |
+| `npm run context:check -- --verbose`              | Token budget per context file                                      |
+
+Run `npm run check` before every pull request. Never open a PR on red.
+
+## Layout
+
+- `src/`: factory code (`context/`: token budgets). Tests next to code as `*.test.ts`; hook tests in `tests/`.
+- `scripts/`: CLI entry points run with `tsx`.
+- `factory/`: factory config (`context-budgets.yml`). Validated by tests.
+- `.claude/settings.json` + `.claude/hooks/`: hooks (below).
+- `docs/`: plan, ADRs (`docs/adr/`), branch protection.
+- `.github/workflows/`: `ci.yml`, `security.yml`, `pr-guardrail.yml`.
+
+## Workflow
+
+- Every change starts as a GitHub issue, lives on branch `<issue>-<slug>`, lands via PR with `Closes #<n>`.
+- PR titles and commits use a prefix: `feat:` `fix:` `test:` `docs:` `refactor:` `ci:` `chore:`.
+- One concern per PR. Unrelated fixes become new issues.
+- Squash-merge only on green CI. `main` has no server-side protection yet (free plan): see `docs/branch-protection.md`.
+
+## Hooks (enforced, not optional)
+
+- After Edit/Write: Prettier on the file; `tsc --noEmit` for `.ts` (errors come back to you).
+- Blocked: `git commit`/`git push` on `main`, pushes to `main`, reading or editing `.env*` (except `.env.example`) and key files.
+
+## Context rules
+
+- Budgets in `factory/context-budgets.yml`; CI fails when exceeded. Role files: at most 7 bullets under `## Must`.
+- One in, one out: a PR that adds context removes something or justifies a higher budget.
+- Where a rule belongs: **hook or CI** if code can enforce it, **skill** if it is know-how, **Reviewer** if it needs judgment. Do not add enforceable rules to markdown.
+- Stable content first, volatile last. No timestamps, run IDs or dates in agent context files.
+
+## Pitfalls
+
+- Shell scripts: use `set -eo pipefail`; `cmd | tail` hides a failing `cmd`.
+- TypeScript majors are held in Dependabot until typescript-eslint supports them.
+- Proving a gate: open a throwaway PR that must fail, check it fails for the right reason, close it.
