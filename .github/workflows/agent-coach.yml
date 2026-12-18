@@ -70,7 +70,7 @@ jobs:
       - name: Run the coach
         run: npm run -s factory -- coach --days "${{ inputs.days || '7' }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: agent-coach
