@@ -21,9 +21,9 @@ Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `
 
 ## Layout
 
-- `src/`: factory code (`context/`: token budgets, `config/`: config schemas, `decisions/`: policy, cards, diagrams, `telegram/`: Bot API client, `learning/`: Coach). Tests next to code as `*.test.ts`; hook tests in `tests/`.
+- `src/`: factory code (`context/`: token budgets, `config/`: config schemas, `decisions/`: policy, cards, diagrams, `telegram/`: Bot API client, `learning/`: Coach, Gardener). Tests next to code as `*.test.ts`; hook tests in `tests/`.
 - `scripts/`: CLI entry points run with `tsx`.
-- `.claude/agents/`: roles `lead` (run as main session: `claude --agent lead`), `implementer`, `reviewer`, `clerk`; `coach` (weekly: `npm run factory -- coach`).
+- `.claude/agents/`: roles `lead` (run as main session: `claude --agent lead`), `implementer`, `reviewer`, `clerk`; weekly `coach` and `gardener` (`npm run factory -- coach|garden`).
 - `.claude/skills/decision-card/`: the only local skill (it calls this repo's CLI). `testing-strategy`, `security-baseline`,
   `stack-typescript` come from the owner's `faruk-agent-skills` marketplace (plugin `engineering-standards`); change them there.
 - `factory/`: `activation.yml` (roles per job type, roles on `trials`, caps, escalation), `context-budgets.yml`, `templates/` (spec, plan, review, failure triage), `golden-examples/`. Validated by tests.
@@ -31,7 +31,7 @@ Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `
 - `.factory/jobs/<job>/`: a job's spec, plan and reviews, committed with its PR.
 - `.claude/settings.json` + `.claude/hooks/`: hooks (below).
 - `docs/`: plan, ADRs (`docs/adr/`), branch protection, adding a role (`adding-roles.md`: trial before keep).
-- `.github/workflows/`: `ci.yml`, `security.yml`, `pr-guardrail.yml`, `factory-job.yml`, `agent-coach.yml` (weekly).
+- `.github/workflows/`: `ci.yml`, `security.yml`, `pr-guardrail.yml`, `factory-job.yml`, `agent-coach.yml`, `context-gardener.yml` (weekly).
 
 ## Workflow
 

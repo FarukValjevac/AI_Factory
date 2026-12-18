@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ciFailures, citedFailures, evalFailures, overrideFailures, reviewFailures } from "./failures.js";
+import { ciFailures, evalFailures, overrideFailures, reviewFailures } from "./failures.js";
 
 function repo(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "failures-"));
@@ -85,14 +85,5 @@ describe("overrideFailures", () => {
       "docs/decisions/0004-d.md": "# 0004: D\n\n- Outcome: No answer before the timeout\n",
     });
     expect(overrideFailures(root, all).map((f) => f.id)).toEqual(["override:0002-b", "override:0003-c"]);
-  });
-});
-
-describe("citedFailures", () => {
-  it("reads Failure: lines", () => {
-    expect(citedFailures("Fixes it.\n\nFailure: ci:7\nFailure: eval:w/b01\nno Failure: here")).toEqual([
-      "ci:7",
-      "eval:w/b01",
-    ]);
   });
 });

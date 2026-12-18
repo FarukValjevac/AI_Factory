@@ -30,6 +30,8 @@ ask:
     why: An agent is stuck after its retries
   - event: agent_or_skill_change
     why: Changes how the factory itself behaves
+  - event: context_contradiction
+    why: Two rules cannot both be followed; only the owner knows which one is meant
 
 fyi:
   - event: pr_opened
