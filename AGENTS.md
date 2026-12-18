@@ -49,7 +49,7 @@ Run `npm run check` before every pull request. Never open a PR on red.
 - Budgets in `factory/context-budgets.yml`; CI fails when exceeded. Role files: at most 7 bullets under `## Must`.
 - One in, one out: a PR that adds context removes something or justifies a higher budget.
 - Where a rule belongs: **hook or CI** if code can enforce it, **skill** if it is know-how, **Reviewer** if it needs judgment. Do not add enforceable rules to markdown.
-- Stable content first, volatile last. No timestamps, run IDs or dates in agent context files.
+- Stable content first, volatile last: `context:check` fails on dates, times, ids or command output in prefix files. Rules: `docs/context-and-caching.md`.
 
 ## Pitfalls
 

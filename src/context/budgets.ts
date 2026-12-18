@@ -5,6 +5,8 @@ import { z } from "zod";
 
 export const BudgetConfigSchema = z.object({
   budgets: z.array(z.object({ files: z.string().min(1), max_tokens: z.number().int().positive() })).min(1),
+  /** Globs of files in the cached prompt prefix; checked for volatile content. */
+  prefix_files: z.array(z.string().min(1)).default([]),
   roles: z.object({
     files: z.string().min(1),
     section: z.string().startsWith("#"),
