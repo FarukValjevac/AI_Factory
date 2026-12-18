@@ -40,6 +40,8 @@ This is the owner's guide. ✅ = works today · 🚧 = planned, with the issue t
 
 ### Step 2: Give the factory a job
 
+**First, the kickoff.** Before a project's first job you settle its formalities: purpose and users, stack, platforms, hosting, login, data protection, languages, money, design, budget, quality bar, what needs your approval, and license. Run `/factory:kickoff` in the project (the session asks you, four questions at a time, each with a recommendation), or `node factory/bin/factory.mjs kickoff` to get each question as a Telegram decision card. Answers land in `factory/kickoff.md`; commit it, and put the budget answer into `factory/activation.yml`. Running it again asks only what is still open; a timeout or _Later_ pauses (exit 5) and never picks for you. `kickoff --list` prints the open questions; `kickoff-answer <id> "<answer>"` records one. Edit `factory/templates/kickoff.yml` to change the questions for a project. Until every question has an answer, `run-issue` starts nothing: it comments on the issue and exits `6` (`needs_kickoff`). ✅
+
 Pick one of two ways:
 
 - **From your laptop or phone (interactive):** in your project, `/factory:start <request>`, e.g. `/factory:start add CSV export to the invoices page`. The session becomes the Lead: it writes a spec and a plan, then delegates to `factory:implementer`, `factory:reviewer` and `factory:clerk`. For Telegram, start Claude Code with `--channels plugin:telegram@claude-plugins-official` first. Inside this repo, `claude --agent lead` does the same. ✅

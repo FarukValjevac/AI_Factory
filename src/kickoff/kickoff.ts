@@ -1,0 +1,118 @@
+// The kickoff: formalities the owner settles before a project's first job (stack, hosting, login, privacy,
+// budget, approvals, ...). Questions live in factory/templates/kickoff.yml; answers in factory/kickoff.md.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { parse } from "yaml";
+import { z } from "zod";
+import { CardSchema, type Card, type DecisionResult } from "../decisions/card.js";
+
+export const KICKOFF_EVENT = "project_kickoff";
+export const KICKOFF_FILE = join("factory", "kickoff.md");
+const QUESTIONS_FILE = join("templates", "kickoff.yml");
+
+const QuestionsSchema = z.object({
+  questions: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]{1,40}$/) }).passthrough()).min(1),
+});
+
+export type KickoffQuestion = Card & { id: string };
+
+/** The project's own questions (factory/templates/kickoff.yml), else the ones shipped with the CLI. */
+export function loadQuestions(root: string, fallbackFactoryDir?: string): KickoffQuestion[] {
+  const candidates = [join(root, "factory", QUESTIONS_FILE)];
+  if (fallbackFactoryDir) candidates.push(join(fallbackFactoryDir, QUESTIONS_FILE));
+  const file = candidates.find((f) => existsSync(f));
+  if (!file) throw new Error(`no kickoff questions found (looked in ${candidates.join(", ")})`);
+  const raw = QuestionsSchema.parse(parse(readFileSync(file, "utf8")));
+  const ids = raw.questions.map((q) => q.id);
+  const dup = ids.find((id, i) => ids.indexOf(id) !== i);
+  if (dup) throw new Error(`${file}: question ${dup} is listed twice`);
+  return raw.questions.map((q) => CardSchema.parse({ ...q, event: KICKOFF_EVENT }) as KickoffQuestion);
+}
+
+const LINE = /^- \*\*([a-z0-9-]+)\*\* · .*? → (.+?)(?: _\([^)]*\)_)?$/;
+
+/** Answers recorded so far, by question id. */
+export function readAnswers(root: string): Map<string, string> {
+  const file = join(root, KICKOFF_FILE);
+  const answers = new Map<string, string>();
+  if (!existsSync(file)) return answers;
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    const m = LINE.exec(line);
+    if (m) answers.set(m[1]!, m[2]!);
+  }
+  return answers;
+}
+
+export function openQuestions(root: string, questions: KickoffQuestion[]): KickoffQuestion[] {
+  const answers = readAnswers(root);
+  return questions.filter((q) => !answers.get(q.id)?.trim());
+}
+
+const HEADER =
+  "# Kickoff\n\nFormalities the owner settled before the first job. `factory kickoff` asks what is still open;\n" +
+  "jobs do not start until every question in `factory/templates/kickoff.yml` has an answer here.\n\n";
+
+/** Records (or replaces) one answer in factory/kickoff.md. */
+export function recordAnswer(
+  root: string,
+  q: Pick<KickoffQuestion, "id" | "title">,
+  answer: string,
+  via: string,
+  day: string,
+): void {
+  const text = answer.replace(/\s+/g, " ").trim();
+  if (!text) throw new Error(`empty answer for ${q.id}`);
+  const file = join(root, KICKOFF_FILE);
+  const current = existsSync(file) ? readFileSync(file, "utf8") : HEADER;
+  const line = `- **${q.id}** · ${q.title.replace(/\s+/g, " ")} → ${text} _(${day}, ${via})_`;
+  const lines = current.split("\n");
+  const at = lines.findIndex((l) => LINE.exec(l)?.[1] === q.id);
+  if (at >= 0) lines[at] = line;
+  else {
+    while (lines.length && lines.at(-1) === "") lines.pop();
+    // Keep the blank line between the header text and the first answer.
+    if (!LINE.test(lines.at(-1) ?? "")) lines.push("");
+    lines.push(line, "");
+  }
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, lines.join("\n"));
+}
+
+/** The answer to keep for a decision result, or undefined when the work must pause. */
+export function answerText(q: KickoffQuestion, r: DecisionResult): string | undefined {
+  if (r.status === "answered") {
+    const detail = q.options[r.index]?.detail;
+    return detail ? `${r.option} (${detail})` : r.option;
+  }
+  if (r.status === "discuss") return r.text;
+  return undefined;
+}
+
+export interface KickoffRun {
+  status: "complete" | "paused";
+  answered: string[];
+  open: string[];
+}
+
+/** Asks every open question in order; stops at the first one that pauses (timeout or Later). */
+export async function runKickoff(
+  root: string,
+  questions: KickoffQuestion[],
+  deps: {
+    ask: (q: KickoffQuestion) => Promise<DecisionResult>;
+    log: (q: KickoffQuestion, r: DecisionResult) => void;
+    day: () => string;
+  },
+): Promise<KickoffRun> {
+  const answered: string[] = [];
+  for (const q of openQuestions(root, questions)) {
+    const r = await deps.ask(q);
+    deps.log(q, r);
+    const text = answerText(q, r);
+    if (text === undefined)
+      return { status: "paused", answered, open: openQuestions(root, questions).map((x) => x.id) };
+    recordAnswer(root, q, text, "telegram", deps.day());
+    answered.push(q.id);
+  }
+  return { status: "complete", answered, open: [] };
+}

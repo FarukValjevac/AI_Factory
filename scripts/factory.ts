@@ -7,6 +7,8 @@
 //   npm run factory -- coach [--days 7] [--dry-run]  weekly Agent Coach: failures → PRs (never merged) + digest
 //   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
+//   npm run factory -- kickoff [--list]       settle the project's formalities with the owner (Telegram); --list only prints the open ones
+//   npm run factory -- kickoff-answer <id> <answer>  record one kickoff answer given in the session
 //   npm run factory -- projects [--json]      every registered project: status, milestone, jobs, cost, open work
 //   npm run factory -- projects add <owner/repo> [--name n] [--path p] [--status s] [--milestone m]
 //   npm run factory -- projects set <name> [--status s] [--milestone m]
@@ -28,6 +30,13 @@ import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
 import type { PermissionRequest } from "../src/decisions/permission.js";
 import { factorySource, initProject, repoFromRemote } from "../src/plugin/init.js";
+import {
+  KICKOFF_FILE,
+  loadQuestions,
+  openQuestions,
+  recordAnswer,
+  runKickoff,
+} from "../src/kickoff/kickoff.js";
 import {
   addProject,
   jobStats,
@@ -63,6 +72,9 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 const [command, ...args] = process.argv.slice(2);
 const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const out = (o: unknown) => console.log(JSON.stringify(o));
+
+const cliFactoryDir = () => factorySource(dirname(fileURLToPath(import.meta.url)));
+const today = () => new Date().toISOString().slice(0, 10);
 
 function ghApi(...a: string[]): string {
   const r = spawnSync("gh", ["api", ...a], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -205,6 +217,19 @@ switch (command) {
       if (r.status !== 0) throw new Error(`gh api ${a[0]} failed: ${r.stderr.trim()}`);
       return r.stdout;
     };
+    // No job before the owner has settled the project's formalities (factory/kickoff.md).
+    const openKickoff = openQuestions(root, loadQuestions(root, cliFactoryDir())).map((q) => q.id);
+    if (openKickoff.length) {
+      gh(
+        `repos/{owner}/{repo}/issues/${n}/comments`,
+        "-X",
+        "POST",
+        "-f",
+        `body=🏭 Not started: the project's kickoff is not complete (open: ${openKickoff.join(", ")}). Run \`/factory:kickoff\` or \`node factory/bin/factory.mjs kickoff\`, commit ${KICKOFF_FILE}, then start the job again.`,
+      );
+      out({ issue: n, status: "needs_kickoff", open: openKickoff });
+      process.exit(6);
+    }
     const raw = JSON.parse(gh("repos/{owner}/{repo}/issues/" + n)) as {
       number: number;
       title: string;
@@ -281,6 +306,46 @@ switch (command) {
         today: new Date().toISOString().slice(0, 10),
       }),
     });
+    break;
+  }
+  case "kickoff": {
+    const questions = loadQuestions(root, cliFactoryDir());
+    const open = openQuestions(root, questions);
+    if (!open.length) {
+      out({ status: "complete", file: KICKOFF_FILE });
+      break;
+    }
+    if (args.includes("--list")) {
+      out({ status: "open", open });
+      break;
+    }
+    const tgConfig = telegramConfigFromEnv();
+    if (!tgConfig) {
+      // The session asks instead (/factory:kickoff) and records each answer with kickoff-answer.
+      out({ status: "not_configured", open });
+      process.exit(3);
+    }
+    const tg = telegram(tgConfig);
+    const policy = loadDecisionPolicy(policyRoot(root));
+    const result = await runKickoff(root, questions, {
+      ask: (q) => askOwner(tg, q, { timeoutMinutes: classify(policy, q.event).timeoutMinutes }),
+      log: (q, r) => logDecision(root, q, r, "telegram"),
+      day: today,
+    });
+    out({ ...result, file: KICKOFF_FILE });
+    process.exit(result.status === "paused" ? 5 : 0);
+    break;
+  }
+  case "kickoff-answer": {
+    const [id, ...words] = args;
+    const q = loadQuestions(root, cliFactoryDir()).find((x) => x.id === id);
+    if (!q || !words.join(" ").trim()) {
+      console.error("usage: factory kickoff-answer <question-id> <answer>  (ids: factory kickoff --list)");
+      process.exit(2);
+    }
+    recordAnswer(root, q, words.join(" "), "session", today());
+    const open = openQuestions(root, loadQuestions(root, cliFactoryDir())).map((x) => x.id);
+    out({ status: open.length ? "recorded" : "complete", id, open });
     break;
   }
   case "projects": {
@@ -440,7 +505,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | lead-prompt | telegram-whoami | projects [add|set]",
+      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | lead-prompt | telegram-whoami | kickoff [--list] | kickoff-answer <id> <answer> | projects [add|set]",
     );
     process.exit(2);
 }

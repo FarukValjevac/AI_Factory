@@ -1,0 +1,125 @@
+# The kickoff checklist: formalities the owner settles before a project's first job.
+# `factory kickoff` sends each open question as a decision card; answers go to factory/kickoff.md.
+# Edit freely per project: add, drop or reword questions. Ids are lowercase with dashes.
+# Every card: up to 4 options, `recommended` is the option's index. A Discuss reply is kept as the answer.
+questions:
+  - id: purpose
+    title: What is the product, and who is it for?
+    context: One or two sentences on the problem and the people who have it. Reply with Discuss to write it, or describe it in the first issue.
+    options:
+      - label: I describe it in the first issue
+    recommended: 0
+  - id: stack
+    title: Which tech stack?
+    context: Shapes every later job. The factory's standards are strongest for TypeScript. The first job writes a skill for the chosen stack.
+    options:
+      - label: TypeScript, Next.js + Postgres
+        detail: Full stack in one language; Playwright for end-to-end tests
+      - label: Python, FastAPI + Postgres
+      - label: .NET + Postgres
+      - label: Lead proposes from the request
+        detail: Comes back to you as an architecture_choice card
+    recommended: 0
+  - id: platforms
+    title: Which platforms?
+    context: Where people use it.
+    options:
+      - label: Responsive web app
+        detail: One app for phone and desktop browsers
+      - label: Web app + installable PWA
+      - label: Native mobile app
+      - label: Command-line tool or library
+    recommended: 0
+  - id: hosting
+    title: Where does it run?
+    context: Hosting can be decided later; local keeps costs and accounts at zero.
+    options:
+      - label: Local only for now
+        detail: Docker Compose on your machine, tests in GitHub CI
+      - label: Managed hosting
+        detail: e.g. Vercel + managed Postgres; needs accounts you create
+      - label: Own server with Docker
+      - label: Not applicable
+    recommended: 0
+  - id: login
+    title: How do users log in?
+    context: Passwords mean storing and resetting them; links and providers avoid that.
+    options:
+      - label: Email magic link
+      - label: Email + password
+      - label: Google / Apple sign-in
+        detail: Needs developer accounts and keys you set up yourself
+      - label: No login
+    recommended: 0
+  - id: privacy
+    title: Which level of data protection?
+    context: What the app must do with personal data.
+    options:
+      - label: GDPR basics
+        detail: Minimal data, export, delete account, privacy page, no tracking
+      - label: Minimal for now
+        detail: Fake test data only; privacy features later
+      - label: Strict (regulated data)
+        detail: Health, finance or children's data; a security review per feature
+    recommended: 0
+  - id: languages
+    title: Which interface languages?
+    context: Building translation support in from the start is cheaper than adding it later.
+    options:
+      - label: English only
+      - label: English + German
+      - label: English + another (Discuss)
+    recommended: 0
+  - id: money
+    title: Does it handle money or units?
+    context: Money needs exact arithmetic (no floats) and clear rounding rules.
+    options:
+      - label: Not relevant
+      - label: One currency
+      - label: Several currencies
+        detail: Converted at a dated rate from a free source
+    recommended: 0
+  - id: design
+    title: How should it look?
+    context: Accessibility is checked in tests either way.
+    options:
+      - label: Clean, accessible defaults
+        detail: A component library, light and dark mode, WCAG AA
+      - label: Custom brand
+        detail: Colours, type and logo proposed for your approval first
+      - label: Bare minimum
+    recommended: 0
+  - id: budget
+    title: How much usage may it spend?
+    context: API-equivalent dollars; on a subscription this is a share of your plan. Set in factory/activation.yml.
+    options:
+      - label: Until the plan's usage runs out
+        detail: No daily cap; a per-job cap only stops runaway jobs
+      - label: $40 a day, $8 a job
+      - label: $20 a day, $5 a job
+    recommended: 1
+  - id: quality
+    title: What must a pull request pass to merge?
+    context: CI and the Reviewer always run; this sets how many tests are required.
+    options:
+      - label: CI + Reviewer + tests on critical logic
+      - label: Same + 80% coverage
+      - label: Same + mutation tests on critical logic
+    recommended: 0
+  - id: approvals
+    title: What needs your approval?
+    context: Everything else runs on its own. factory/decisions.yml holds the full list.
+    options:
+      - label: Merges and product choices
+      - label: Only product choices
+        detail: The factory merges on green CI + review
+      - label: Also new dependencies and schema changes
+    recommended: 0
+  - id: license
+    title: Which license?
+    context: Can change later.
+    options:
+      - label: None, stays private
+      - label: MIT
+      - label: Apache-2.0
+    recommended: 0
