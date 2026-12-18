@@ -72,6 +72,8 @@ Results and `scorecard.md` land in `evals/results/<run>/`, with a per-call usage
 
 Once a week the Agent Coach turns failures into fixes and the Context Gardener trims stale context. Both open pull requests; changes to agents and skills need passing evals and your approval. 🚧 [#46](https://github.com/FarukValjevac/AI_Factory/issues/46)
 
+- Every failure (failed eval task, red CI, review blocker, your override) is classified as knowledge, skill, overload or judgment with [`factory/templates/failure-triage.md`](factory/templates/failure-triage.md), which also says where the fix belongs. The Reviewer tags each blocker with its category. ✅
+
 ## Developing the factory
 
 Requires Node.js ≥ 22.

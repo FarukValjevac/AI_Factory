@@ -8,9 +8,11 @@ approve | changes-requested
 
 ## Findings
 
-| Severity                | Location    | Finding                 | Suggested fix |
-| ----------------------- | ----------- | ----------------------- | ------------- |
-| blocker / major / minor | `path:line` | <what is wrong and why> | <how>         |
+Category (blockers and majors): see `factory/templates/failure-triage.md`.
+
+| Severity                | Category                                    | Location    | Finding                 | Suggested fix |
+| ----------------------- | ------------------------------------------- | ----------- | ----------------------- | ------------- |
+| blocker / major / minor | knowledge / skill / overload / judgment / - | `path:line` | <what is wrong and why> | <how>         |
 
 ## Acceptance criteria
 
