@@ -41,6 +41,10 @@ describe("ActivationSchema", () => {
 });
 
 describe("missingRoleFiles", () => {
+  it("finds an agent file for every configured role in this repo", () => {
+    expect(missingRoleFiles(loadActivation(process.cwd()), process.cwd())).toEqual([]);
+  });
+
   it("reports roles without an agent file", () => {
     const cfg = loadActivation(process.cwd());
     expect(missingRoleFiles(cfg, "/nonexistent")).toEqual(Object.keys(cfg.roles));
