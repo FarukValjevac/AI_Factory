@@ -1,5 +1,5 @@
 // One headless factory job: a GitHub issue in, a pull request out, within a dollar budget.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findCacheBreaks, parseStream, type CallUsage } from "../usage/stream.js";
 import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
@@ -141,11 +141,14 @@ export function spentOn(ledger: LedgerEntry[], day: string): number {
 }
 
 /** How a run ended, and whether another attempt makes sense. */
-export function classifyRun(usage: RunUsage, stdout: string): { status: JobStatus; retry: boolean } {
+/** Written by the approval bridge when it stops a run for the owner (Claude Code does not show its message in the output). */
+export const pauseMarker = (root: string) => join(root, ".factory", "state", "paused.json");
+
+export function classifyRun(usage: RunUsage, paused: boolean): { status: JobStatus; retry: boolean } {
   if (usage.ok) return { status: "done", retry: false };
   if (usage.subtype === "error_max_budget_usd") return { status: "budget_exceeded", retry: false };
-  // The approval bridge interrupts the run while it waits for the owner: a pause, not a crash.
-  if (/Paused: /.test(stdout)) return { status: "paused", retry: false };
+  // The approval bridge interrupted the run while it waits for the owner: a pause, not a crash.
+  if (paused) return { status: "paused", retry: false };
   return { status: "failed", retry: true };
 }
 
@@ -186,6 +189,7 @@ export function runJob(root: string, issue: Issue, budgets: Budgets, deps: JobDe
       break;
     }
     attempts++;
+    rmSync(pauseMarker(root), { force: true });
     const stdout = deps.claude(buildJobArgs(issue, day, cap), {
       FACTORY_HEADLESS: "1",
       // The Clerk sends decision cards through Bash and a card waits up to the policy timeout (4 h);
@@ -198,7 +202,7 @@ export function runJob(root: string, issue: Issue, budgets: Budgets, deps: JobDe
     calls.push(...parseStream(stdout).calls);
     cost += usage.costUsd;
     summary = usage.summary;
-    const outcome = classifyRun(usage, stdout);
+    const outcome = classifyRun(usage, existsSync(pauseMarker(root)));
     status = outcome.status;
     if (!outcome.retry) break;
   }
