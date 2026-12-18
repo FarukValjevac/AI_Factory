@@ -1,5 +1,6 @@
 // Factory CLI used by agents and the owner.
-//   npm run factory -- decide <card.json>     send a decision card, wait, print the result as JSON
+//   npm run factory -- decide <card.json>     send a decision card, wait, log it, print the result as JSON
+//   npm run factory -- log-decision <card.json> '<result json>'   log an answer given in the session
 //   npm run factory -- notify <event> <text>  send an FYI (or skip if the policy says never)
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
@@ -8,7 +9,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
-import { CardSchema } from "../src/decisions/card.js";
+import { CardSchema, ResultSchema } from "../src/decisions/card.js";
+import { logDecision } from "../src/decisions/log.js";
 import { classify, loadDecisionPolicy } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv } from "../src/telegram/client.js";
 
@@ -39,11 +41,21 @@ switch (command) {
       out({ status: "not_needed", class: c.class, event: card.event });
       break;
     }
-    out({
-      ...(await askOwner(client(), card, { timeoutMinutes: c.timeoutMinutes })),
-      event: card.event,
-      title: card.title,
-    });
+    const result = await askOwner(client(), card, { timeoutMinutes: c.timeoutMinutes });
+    const log = logDecision(root, card, result, "telegram");
+    out({ ...result, event: card.event, title: card.title, log });
+    break;
+  }
+  case "log-decision": {
+    // For answers collected in the session (AskUserQuestion) instead of Telegram.
+    const [cardFile, resultJson] = args;
+    if (!cardFile || !resultJson) {
+      console.error("usage: npm run factory -- log-decision <card.json> '<result json>'");
+      process.exit(2);
+    }
+    const card = CardSchema.parse(JSON.parse(readFileSync(cardFile, "utf8")));
+    const result = ResultSchema.parse(JSON.parse(resultJson));
+    out({ status: "logged", log: logDecision(root, card, result, "session") });
     break;
   }
   case "notify": {
@@ -76,6 +88,8 @@ switch (command) {
     break;
   }
   default:
-    console.error("usage: npm run factory -- decide <card.json> | notify <event> <text> | telegram-whoami");
+    console.error(
+      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | telegram-whoami",
+    );
     process.exit(2);
 }
