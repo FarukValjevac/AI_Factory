@@ -13,6 +13,16 @@ export const ActivationSchema = z
       max_parallel_implementers: z.number().int().min(1).max(8),
       max_review_rounds: z.number().int().min(1).max(10),
     }),
+    budgets: z
+      .object({
+        /** Dollar cap for one job (one issue), passed to claude as --max-budget-usd. */
+        job_max_usd: z.number().positive(),
+        /** Dollar cap for all jobs started on one calendar day (UTC). */
+        daily_max_usd: z.number().positive(),
+        /** Re-runs after a crash. Budget stops and owner pauses are never retried. */
+        max_retries: z.number().int().min(0).max(3),
+      })
+      .refine((b) => b.job_max_usd <= b.daily_max_usd, { message: "job_max_usd exceeds daily_max_usd" }),
     levels: z.record(
       Level,
       z.object({

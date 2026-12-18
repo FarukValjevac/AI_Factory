@@ -1,0 +1,116 @@
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { buildJobArgs, classifyRun, jobPrompt, readLedger, runJob, spentOn, type JobDeps } from "./job.js";
+import { parseClaudeOutput } from "../evals/run.js";
+
+const issue = { number: 42, title: "Export invoices as CSV", body: "Finance needs a CSV export.", url: "u" };
+const budgets = { job_max_usd: 5, daily_max_usd: 8, max_retries: 1 };
+const result = (o: object) => JSON.stringify({ type: "result", ...o });
+
+function deps(outputs: string[], log: string[] = []): JobDeps & { log: string[]; budgetsSeen: string[] } {
+  const budgetsSeen: string[] = [];
+  return {
+    log,
+    budgetsSeen,
+    claude: (args, env) => {
+      expect(env.FACTORY_HEADLESS).toBe("1");
+      budgetsSeen.push(args[args.indexOf("--max-budget-usd") + 1] as string);
+      return outputs.shift() ?? result({ subtype: "error_during_execution", is_error: true });
+    },
+    findPullRequest: () => "https://github.com/o/r/pull/7",
+    comment: (n, text) => log.push(`comment #${n}: ${text}`),
+    notify: (event, text) => log.push(`notify ${event}: ${text}`),
+    now: () => new Date("2026-12-18T10:00:00Z"),
+  };
+}
+
+describe("job prompt and args", () => {
+  it("carries the date and issue in the message, not in the cached prefix", () => {
+    const p = jobPrompt(issue, "2026-12-18");
+    expect(p).toContain("#42");
+    expect(p).toContain("Closes #42");
+    expect(p).toContain("Date: 2026-12-18");
+    const args = buildJobArgs(issue, "2026-12-18", 3.5);
+    expect(args).toEqual(expect.arrayContaining(["--agent", "lead", "--max-budget-usd", "3.50"]));
+    expect(args).not.toContain("--dangerously-skip-permissions");
+  });
+});
+
+describe("classifyRun", () => {
+  it("separates success, budget stops, owner pauses and crashes", () => {
+    const ok = result({ subtype: "success", is_error: false, total_cost_usd: 1 });
+    expect(classifyRun(parseClaudeOutput(ok), ok)).toEqual({ status: "done", retry: false });
+    const budget = result({ subtype: "error_max_budget_usd", is_error: true });
+    expect(classifyRun(parseClaudeOutput(budget), budget)).toEqual({
+      status: "budget_exceeded",
+      retry: false,
+    });
+    const paused = `{"type":"user","message":"Paused: the owner has not approved this yet."}\n${result({ subtype: "error_during_execution", is_error: true })}`;
+    expect(classifyRun(parseClaudeOutput(paused), paused)).toEqual({ status: "paused", retry: false });
+    const crash = result({ subtype: "error_during_execution", is_error: true });
+    expect(classifyRun(parseClaudeOutput(crash), crash)).toEqual({ status: "failed", retry: true });
+  });
+});
+
+describe("runJob", () => {
+  it("finishes, links the PR on the issue and records the spend", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const d = deps([result({ subtype: "success", is_error: false, total_cost_usd: 2.5, result: "Done." })]);
+    const r = runJob(root, issue, budgets, d);
+    expect(r).toMatchObject({
+      status: "done",
+      attempts: 1,
+      costUsd: 2.5,
+      pullRequest: "https://github.com/o/r/pull/7",
+    });
+    expect(d.log.join("\n")).toContain("Pull request ready: https://github.com/o/r/pull/7");
+    expect(readLedger(root)).toEqual([{ day: "2026-12-18", issue: 42, costUsd: 2.5, status: "done" }]);
+  });
+
+  it("stops cleanly on the job budget, warns the owner and does not retry", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const d = deps([result({ subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 5 })]);
+    const r = runJob(root, issue, budgets, d);
+    expect(r).toMatchObject({ status: "budget_exceeded", attempts: 1 });
+    expect(d.log.some((l) => l.startsWith("notify budget_warning"))).toBe(true);
+  });
+
+  it("retries a crash once, with only the budget that is left", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const d = deps([
+      result({ subtype: "error_during_execution", is_error: true, total_cost_usd: 1 }),
+      result({ subtype: "success", is_error: false, total_cost_usd: 1 }),
+    ]);
+    const r = runJob(root, issue, budgets, d);
+    expect(r).toMatchObject({ status: "done", attempts: 2, costUsd: 2 });
+    expect(d.budgetsSeen).toEqual(["5.00", "4.00"]);
+  });
+
+  it("never lets one job spend past the daily cap", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    runJob(root, issue, budgets, deps([result({ subtype: "success", is_error: false, total_cost_usd: 6 })]));
+    const d = deps([result({ subtype: "success", is_error: false, total_cost_usd: 1 })]);
+    runJob(root, { ...issue, number: 43 }, budgets, d);
+    expect(d.budgetsSeen).toEqual(["2.00"]);
+    expect(spentOn(readLedger(root), "2026-12-18")).toBe(7);
+  });
+
+  it("refuses to start once the day's budget is spent", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    runJob(root, issue, budgets, deps([result({ subtype: "success", is_error: false, total_cost_usd: 8 })]));
+    const d = deps([]);
+    const r = runJob(root, { ...issue, number: 43 }, budgets, d);
+    expect(r).toMatchObject({ status: "refused_daily_cap", attempts: 0 });
+    expect(d.budgetsSeen).toEqual([]);
+    expect(d.log.join("\n")).toContain("Daily cap reached");
+  });
+
+  it("keeps each attempt's output for later inspection", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    runJob(root, issue, budgets, deps([result({ subtype: "success", is_error: false, total_cost_usd: 1 })]));
+    const runs = readFileSync(join(root, ".factory", "runs", "ledger.jsonl"), "utf8");
+    expect(runs).toContain('"issue":42');
+  });
+});

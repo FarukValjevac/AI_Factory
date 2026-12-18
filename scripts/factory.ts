@@ -3,6 +3,7 @@
 //   npm run factory -- log-decision <card.json> '<result json>'   log an answer given in the session
 //   npm run factory -- notify <event> <text>  send an FYI (or skip if the policy says never)
 //   npm run factory -- usage-check <usage.jsonl>  FYI on a cache break; exit 4 when broken
+//   npm run factory -- run-issue <n>          headless job: issue → PR within budgets; exit 0 done, 5 paused, 1 otherwise
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
@@ -15,6 +16,9 @@ import { logDecision } from "../src/decisions/log.js";
 import { classify, loadDecisionPolicy } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv } from "../src/telegram/client.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
+import { loadActivation } from "../src/config/activation.js";
+import { runJob } from "../src/jobs/job.js";
+import { spawnSync } from "node:child_process";
 
 const envFile = join(homedir(), ".config", "ai-factory", ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -94,6 +98,63 @@ switch (command) {
     process.exit(4);
     break;
   }
+  case "run-issue": {
+    // Headless job: the Lead works the issue and opens a PR, within the budgets in factory/activation.yml.
+    const n = Number(args[0]);
+    if (!Number.isInteger(n) || n <= 0) {
+      console.error("usage: npm run factory -- run-issue <issue-number>");
+      process.exit(2);
+    }
+    const gh = (...a: string[]) => {
+      const r = spawnSync("gh", ["api", ...a], { cwd: root, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`gh api ${a[0]} failed: ${r.stderr.trim()}`);
+      return r.stdout;
+    };
+    const raw = JSON.parse(gh("repos/{owner}/{repo}/issues/" + n)) as {
+      number: number;
+      title: string;
+      body: string | null;
+      html_url: string;
+    };
+    const tgConfig = telegramConfigFromEnv();
+    const tg = tgConfig ? telegram(tgConfig) : undefined;
+    const pending: Promise<unknown>[] = [];
+    const result = runJob(
+      root,
+      { number: raw.number, title: raw.title, body: raw.body ?? "", url: raw.html_url },
+      loadActivation(root).budgets,
+      {
+        claude: (a, env) =>
+          spawnSync("claude", a, {
+            cwd: root,
+            encoding: "utf8",
+            env: { ...process.env, ...env },
+            maxBuffer: 256 * 1024 * 1024,
+            stdio: ["ignore", "pipe", "inherit"],
+          }).stdout ?? "",
+        findPullRequest: (issue) => {
+          const pulls = JSON.parse(gh("repos/{owner}/{repo}/pulls?state=open&per_page=50")) as {
+            html_url: string;
+            body: string | null;
+          }[];
+          return pulls.find((p) => new RegExp(`(closes|fixes|resolves) #${issue}\\b`, "i").test(p.body ?? ""))
+            ?.html_url;
+        },
+        comment: (issue, text) => {
+          gh(`repos/{owner}/{repo}/issues/${issue}/comments`, "-X", "POST", "-f", `body=${text}`);
+        },
+        notify: (event, text) => {
+          if (tg && classify(loadDecisionPolicy(root), event).class !== "never")
+            pending.push(notifyOwner(tg, event, text));
+        },
+        now: () => new Date(),
+      },
+    );
+    await Promise.allSettled(pending);
+    out(result);
+    process.exit(result.status === "done" ? 0 : result.status === "paused" ? 5 : 1);
+    break;
+  }
   case "telegram-whoami": {
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;
     if (!token) {
@@ -114,7 +175,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | telegram-whoami",
+      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | telegram-whoami",
     );
     process.exit(2);
 }
