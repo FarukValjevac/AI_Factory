@@ -8,6 +8,7 @@ export default tseslint.config(
       "node_modules/",
       "coverage/",
       "evals/fixtures/**",
+      "factory/bin/**",
       "evals/tasks/**",
       "evals/workdirs/**",
       ".factory/**",

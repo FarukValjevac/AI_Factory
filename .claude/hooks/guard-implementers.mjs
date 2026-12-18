@@ -22,15 +22,20 @@ const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
 const dir = join(root, ".factory", "state", "implementers");
 const event = input.hook_event_name;
 
+/** The project's cap (factory/activation.yml), else the installed plugin's, else 4. */
 function cap() {
-  try {
-    const m = readFileSync(join(root, "factory", "activation.yml"), "utf8").match(
-      /max_parallel_implementers:\s*(\d+)/,
-    );
-    return m ? Number(m[1]) : 4;
-  } catch {
-    return 4;
+  for (const base of [root, process.env.CLAUDE_PLUGIN_ROOT]) {
+    if (!base) continue;
+    try {
+      const m = readFileSync(join(base, "factory", "activation.yml"), "utf8").match(
+        /max_parallel_implementers:\s*(\d+)/,
+      );
+      if (m) return Number(m[1]);
+    } catch {
+      // not there: try the next place
+    }
   }
+  return 4;
 }
 
 function active() {
@@ -50,7 +55,9 @@ if (event === "SubagentStop") {
   process.exit(0);
 }
 
-if (input.tool_name !== "Agent" || input.tool_input?.subagent_type !== "implementer") process.exit(0);
+// Installed as a plugin, the role is namespaced: factory:implementer.
+const type = String(input.tool_input?.subagent_type ?? "");
+if (input.tool_name !== "Agent" || !/^(factory:)?implementer$/.test(type)) process.exit(0);
 const pending = join(dir, `pending-${input.tool_use_id}`);
 
 if (event === "PreToolUse") {

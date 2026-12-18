@@ -9,7 +9,7 @@
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
 import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
@@ -19,12 +19,16 @@ import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadActivation } from "../src/config/activation.js";
 import { runJob } from "../src/jobs/job.js";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { answerPermission } from "../src/decisions/bridge.js";
+import type { PermissionRequest } from "../src/decisions/permission.js";
+import { factorySource, initProject } from "../src/plugin/init.js";
 
 const envFile = join(homedir(), ".config", "ai-factory", ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const [command, ...args] = process.argv.slice(2);
-const root = process.cwd();
+const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const out = (o: unknown) => console.log(JSON.stringify(o));
 
 function client() {
@@ -155,6 +159,31 @@ switch (command) {
     process.exit(result.status === "done" ? 0 : result.status === "paused" ? 5 : 1);
     break;
   }
+  case "permission": {
+    // PermissionRequest hook handler (see .claude/hooks/permission-bridge.mjs): request on stdin, decision on stdout.
+    const req = JSON.parse(readFileSync(0, "utf8")) as PermissionRequest;
+    const tgConfig = telegramConfigFromEnv();
+    process.stdout.write(
+      JSON.stringify(await answerPermission(root, req, tgConfig ? telegram(tgConfig) : undefined)),
+    );
+    break;
+  }
+  case "lead-prompt": {
+    // The Lead's instructions (without front matter) for /factory:start, read from the factory that ships this CLI.
+    const lead = join(
+      factorySource(dirname(fileURLToPath(import.meta.url))),
+      "..",
+      ".claude",
+      "agents",
+      "lead.md",
+    );
+    process.stdout.write(readFileSync(lead, "utf8").replace(/^---\n[\s\S]*?\n---\n/, ""));
+    break;
+  }
+  case "init": {
+    out({ status: "ok", ...initProject(factorySource(dirname(fileURLToPath(import.meta.url))), root) });
+    break;
+  }
   case "telegram-whoami": {
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;
     if (!token) {
@@ -175,7 +204,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | telegram-whoami",
+      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | permission | init | lead-prompt | telegram-whoami",
     );
     process.exit(2);
 }

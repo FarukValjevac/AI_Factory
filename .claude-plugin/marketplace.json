@@ -1,0 +1,12 @@
+{
+  "name": "ai-factory",
+  "owner": { "name": "Faruk Valjevac" },
+  "metadata": { "description": "The AI factory as a Claude Code plugin.", "version": "0.1.0" },
+  "plugins": [
+    {
+      "name": "factory",
+      "source": "./",
+      "description": "Lead, Implementer, Reviewer and Clerk roles with hooks, decision cards and budgets, for any repository."
+    }
+  ]
+}
