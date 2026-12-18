@@ -48,6 +48,14 @@ export const ActivationSchema = z
         }),
       )
       .default({}),
+    /** Headless jobs (run-issue): commands this project adds to the job's allowed list, e.g. `Bash(npm install *)`. */
+    jobs: z
+      .object({
+        extra_allowed_tools: z
+          .array(z.string().regex(/^(Bash\(.+\)|[A-Z][A-Za-z]+)$/, "a tool name or Bash(<command pattern>)"))
+          .default([]),
+      })
+      .default({ extra_allowed_tools: [] }),
     job_types: z.record(
       z.string(),
       z.object({

@@ -112,7 +112,13 @@ export function leadAgent(root: string): string {
   return existsSync(join(root, ".claude", "agents", "lead.md")) ? "lead" : "factory:lead";
 }
 
-export function buildJobArgs(issue: Issue, day: string, maxUsd: number, agent = "lead"): string[] {
+export function buildJobArgs(
+  issue: Issue,
+  day: string,
+  maxUsd: number,
+  agent = "lead",
+  extraTools: string[] = [],
+): string[] {
   return [
     "-p",
     jobPrompt(issue, day),
@@ -128,6 +134,7 @@ export function buildJobArgs(issue: Issue, day: string, maxUsd: number, agent = 
     "acceptEdits",
     "--allowedTools",
     ...JOB_ALLOWED_TOOLS,
+    ...extraTools.filter((t) => !JOB_ALLOWED_TOOLS.includes(t)),
   ];
 }
 
@@ -151,14 +158,21 @@ export function spentOn(ledger: LedgerEntry[], day: string): number {
 export const pauseMarker = (root: string) => join(root, ".factory", "state", "paused.json");
 
 export function classifyRun(usage: RunUsage, paused: boolean): { status: JobStatus; retry: boolean } {
-  if (usage.ok) return { status: "done", retry: false };
   if (usage.subtype === "error_max_budget_usd") return { status: "budget_exceeded", retry: false };
-  // The approval bridge interrupted the run while it waits for the owner: a pause, not a crash.
+  // Something stopped the run for the owner (the approval bridge, or a decision card that could not reach
+  // them): a pause, even when the Lead then ended its turn cleanly.
   if (paused) return { status: "paused", retry: false };
+  if (usage.ok) return { status: "done", retry: false };
   return { status: "failed", retry: true };
 }
 
-export function runJob(root: string, issue: Issue, budgets: Budgets, deps: JobDeps): JobResult {
+export function runJob(
+  root: string,
+  issue: Issue,
+  budgets: Budgets,
+  deps: JobDeps,
+  extraTools: string[] = [],
+): JobResult {
   const day = deps.now().toISOString().slice(0, 10);
   const spent = spentOn(readLedger(root), day);
   const remainingToday = budgets.daily_max_usd - spent;
@@ -203,7 +217,7 @@ export function runJob(root: string, issue: Issue, budgets: Budgets, deps: JobDe
     }
     attempts++;
     rmSync(pauseMarker(root), { force: true });
-    const stdout = deps.claude(buildJobArgs(issue, day, cap, leadAgent(root)), {
+    const stdout = deps.claude(buildJobArgs(issue, day, cap, leadAgent(root), extraTools), {
       FACTORY_HEADLESS: "1",
       // The Clerk sends decision cards through Bash and a card waits up to the policy timeout (4 h);
       // without this, Bash cuts the wait off after 2 minutes. The job's budget and the runner's timeout still bound it.
