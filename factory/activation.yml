@@ -30,7 +30,14 @@ roles:
 # Roles on trial (docs/role-trials.md). The Lead never uses them: `npm run eval -- trial <role>` adds one to
 # its job types in the eval copy only. The owner keeps (move it to roles and job_types) or drops it.
 # Shape: <role>: { level: L1, job_types: [feature], issue: 45, hypothesis: "what it improves, on which metric" }
-trials: {}
+trials:
+  security:
+    {
+      level: L3,
+      job_types: [feature, new_app, bug_fix],
+      issue: 44,
+      hypothesis: "Catches the seeded vulnerabilities (protected tasks) with no drop in pass rate",
+    }
 
 job_types:
   bug_fix:
