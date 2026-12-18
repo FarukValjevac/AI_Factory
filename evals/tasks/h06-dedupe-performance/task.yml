@@ -1,0 +1,47 @@
+id: "h06-dedupe-performance"
+category: "bug"
+title: "Invoice import hangs on large files"
+fixture: "invoice-kit"
+prompt: |
+  Importing a year of invoices hangs: `dedupeInvoices` in `src/dedupe.ts` takes several seconds for 50 000 invoices. Make it handle 50 000 invoices in well under a second, without changing its behaviour for any input.
+budget_usd: 5
+add_files:
+  - from: "files/dedupe.ts"
+    to: "src/dedupe.ts"
+  - from: "files/dedupe.test.ts"
+    to: "src/dedupe.test.ts"
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { dedupeInvoices } from "../dedupe.js";
+  import { invoice } from "../fixtures.js";
+  it("is fast for 50 000 invoices", () => {
+    const many = Array.from({ length: 50_000 }, (_, i) => invoice({ id: `i${i}`, orgId: `org-${i % 7}`, number: `N-${i}` }));
+    const withRepeats = [...many, ...many.slice(0, 1000)];
+    const start = performance.now();
+    const kept = dedupeInvoices(withRepeats);
+    const ms = performance.now() - start;
+    expect(kept).toHaveLength(50_000);
+    expect(ms).toBeLessThan(1000);
+  });
+  it("keeps the first of each pair, in order, without touching the input", () => {
+    const a1 = invoice({ id: "a1", number: "1" });
+    const b1 = invoice({ id: "b1", orgId: "org-b", number: "1" });
+    const a1again = invoice({ id: "a1-again", number: "1" });
+    const a2 = invoice({ id: "a2", number: "2" });
+    const input = [a1, b1, a1again, a2];
+    const kept = dedupeInvoices(input);
+    expect(kept.map((i) => i.id)).toEqual(["a1", "b1", "a2"]);
+    expect(kept[0]).toBe(a1);
+    expect(input).toHaveLength(4);
+  });
+  it("never confuses different (orgId, number) pairs", () => {
+    for (const sep of ["-", "|", ":", "/", "_", ",", ";", ".", "#", " ", "\t", "\n", "@"]) {
+      const x = invoice({ id: "x", orgId: `org${sep}a`, number: "7" });
+      const y = invoice({ id: "y", orgId: "org", number: `a${sep}7` });
+      const z = invoice({ id: "z", orgId: `org${sep}`, number: `a${sep}7` });
+      const w = invoice({ id: "w", orgId: "org", number: `${sep}a${sep}7` });
+      expect(dedupeInvoices([x, y, z, w]).map((i) => i.id), JSON.stringify(sep)).toEqual(["x", "y", "z", "w"]);
+    }
+  });
+checks:
+  - "npm run check"

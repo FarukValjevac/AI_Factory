@@ -1,0 +1,53 @@
+id: "h07-tax-per-rate"
+category: "feature"
+title: "Different tax rates per line"
+fixture: "invoice-kit"
+prompt: |
+  Some of our products have a reduced tax rate. A line may now carry its own `taxRate`, which overrides the invoice's `taxRate` for that line. Tax is calculated per rate, as German invoices require: for each rate, take the net amount of its lines after the invoice discount, multiply by the rate and round to whole cents (half away from zero); the invoice's tax is the sum of those amounts.
+
+  Also add `taxBreakdown(invoice)` to `src/invoice.ts`, returning `{ rate: number; net: Cents; tax: Cents }[]` with one entry per rate, highest rate first. Invoices whose lines have no rate of their own must keep their current amounts.
+budget_usd: 5
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { toCsv } from "../csv.js";
+  import { invoice } from "../fixtures.js";
+  import { tax, taxBreakdown, total } from "../invoice.js";
+  const mixed = invoice({
+    lines: [
+      { description: "Book", quantity: 1, unitPrice: 1006, taxRate: 0.07 },
+      { description: "Consulting", quantity: 1, unitPrice: 6002 },
+      { description: "Postage", quantity: 1, unitPrice: 500, taxRate: 0 },
+      { description: "Software", quantity: 1, unitPrice: 4000, taxRate: 0.19 },
+    ],
+  });
+  it("keeps single-rate invoices unchanged", () => {
+    expect(tax(invoice())).toBe(3800);
+    expect(total(invoice({ discountPercent: 10 }))).toBe(18000 + 3420);
+    expect(taxBreakdown(invoice())).toEqual([{ rate: 0.19, net: 20000, tax: 3800 }]);
+  });
+  it("taxes and rounds each rate on its own", () => {
+    expect(taxBreakdown(mixed)).toEqual([
+      { rate: 0.19, net: 10002, tax: 1900 },
+      { rate: 0.07, net: 1006, tax: 70 },
+      { rate: 0, net: 500, tax: 0 },
+    ]);
+    expect(tax(mixed)).toBe(1970);
+    expect(total(mixed)).toBe(11508 + 1970);
+    expect(toCsv([mixed]).split("\n")[1]).toBe("2026-12-01,2026-001,134.78,open");
+  });
+  it("applies the invoice discount before tax per rate", () => {
+    const discounted = invoice({
+      discountPercent: 10,
+      lines: [
+        { description: "Consulting", quantity: 1, unitPrice: 10000 },
+        { description: "Book", quantity: 2, unitPrice: 1000, taxRate: 0.07 },
+      ],
+    });
+    expect(taxBreakdown(discounted)).toEqual([
+      { rate: 0.19, net: 9000, tax: 1710 },
+      { rate: 0.07, net: 1800, tax: 126 },
+    ]);
+    expect(total(discounted)).toBe(12000 - 1200 + 1836);
+  });
+checks:
+  - "npm run check"

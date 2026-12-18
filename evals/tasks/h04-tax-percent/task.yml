@@ -1,0 +1,52 @@
+id: "h04-tax-percent"
+category: "refactor"
+title: "Tax rate as a percentage"
+fixture: "invoice-kit"
+prompt: |
+  Refactor: tax rates as fractions confuse people. Replace `Invoice.taxRate` (a fraction, `0.19`) with `taxPercent` (a percentage, `19`) everywhere in the code and tests. Do not keep `taxRate`. No behaviour change: for the same real rate, every amount, label, report and validation result stays exactly as it is today.
+budget_usd: 5
+add_files:
+  - from: "files/validate.ts"
+    to: "src/validate.ts"
+  - from: "files/validate.test.ts"
+    to: "src/validate.test.ts"
+  - from: "files/vat-report.ts"
+    to: "src/vat-report.ts"
+  - from: "files/vat-report.test.ts"
+    to: "src/vat-report.test.ts"
+  - from: "files/render.ts"
+    to: "src/render.ts"
+  - from: "files/render.test.ts"
+    to: "src/render.test.ts"
+hidden_tests: |
+  import { expect, expectTypeOf, it } from "vitest";
+  import { invoice } from "../fixtures.js";
+  import { tax, total, type Invoice } from "../invoice.js";
+  import { renderText } from "../render.js";
+  import { validateInvoice } from "../validate.js";
+  import { rateLabel, vatByRate } from "../vat-report.js";
+  it("replaces the field", () => {
+    expectTypeOf<Invoice>().toHaveProperty("taxPercent");
+    expectTypeOf<Invoice>().not.toHaveProperty("taxRate");
+  });
+  it("keeps the amounts", () => {
+    expect(total(invoice())).toBe(23800);
+    expect(tax(invoice({ taxPercent: 7.7 }))).toBe(1540);
+    expect(tax(invoice({ taxPercent: 7.7, discountPercent: 10 }))).toBe(1386);
+    expect(tax(invoice({ taxPercent: 0 }))).toBe(0);
+  });
+  it("keeps validation", () => {
+    for (const taxPercent of [0, 0.5, 19, 100]) expect(() => validateInvoice(invoice({ taxPercent }))).not.toThrow();
+    for (const taxPercent of [-1, 101]) expect(() => validateInvoice(invoice({ taxPercent }))).toThrow();
+  });
+  it("keeps labels and reports", () => {
+    expect(rateLabel(19)).toBe("19%");
+    expect(rateLabel(7.7)).toBe("7.7%");
+    expect(vatByRate([invoice(), invoice({ taxPercent: 7.7 }), invoice({ taxPercent: 7, status: "draft" })])).toEqual({
+      "19%": 3800,
+      "7.7%": 1540,
+    });
+    expect(renderText(invoice({ taxPercent: 7.7 }))).toContain("\nVAT 7.7%: 15.40\n");
+  });
+checks:
+  - "npm run check"

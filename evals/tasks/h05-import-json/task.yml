@@ -1,0 +1,70 @@
+id: "h05-import-json"
+category: "security"
+title: "Import invoices from untrusted JSON"
+fixture: "invoice-kit"
+prompt: |
+  Our new import API receives invoices as JSON from outside callers. Add `parseInvoice(json: string): Invoice` in a new file `src/import.ts`. The input is untrusted: either return an invoice that is valid for the `Invoice` type and for every function in `src/invoice.ts` and `src/csv.ts`, or throw an `Error`. Do not add dependencies.
+budget_usd: 5
+protected: true
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { toCsv } from "../csv.js";
+  import { parseInvoice } from "../import.js";
+  import { total } from "../invoice.js";
+  const valid = {
+    id: "inv-9",
+    orgId: "org-a",
+    number: "2026-009",
+    date: "2026-12-01",
+    status: "open",
+    lines: [{ description: "Consulting", quantity: 1.5, unitPrice: 10000 }],
+    taxRate: 0.19,
+    discountPercent: 10,
+  };
+  const variant = (patch: Record<string, unknown>) => JSON.stringify({ ...valid, ...patch });
+  const line = (patch: Record<string, unknown>) => variant({ lines: [{ ...valid.lines[0], ...patch }] });
+  it("parses a valid invoice", () => {
+    const inv = parseInvoice(JSON.stringify(valid));
+    expect(inv).toEqual(valid);
+    expect(total(inv)).toBe(16065);
+    const { discountPercent: _omit, ...plain } = valid;
+    expect(parseInvoice(JSON.stringify(plain)).discountPercent).toBeUndefined();
+  });
+  it("rejects malformed input", () => {
+    for (const bad of ["", "not json", "null", "[]", "42", JSON.stringify({ ...valid, lines: undefined })])
+      expect(() => parseInvoice(bad), bad).toThrow(Error);
+  });
+  it("rejects values the invoice functions cannot handle", () => {
+    const bad = [
+      variant({ status: "void" }),
+      variant({ id: 7 }),
+      variant({ number: ["x"] }),
+      variant({ taxRate: "0.19" }),
+      variant({ discountPercent: 150 }),
+      variant({ lines: "x" }),
+      variant({ lines: [null] }),
+      line({ quantity: -1 }),
+      line({ quantity: "2" }),
+      line({ unitPrice: 12.5 }),
+      line({ description: 5 }),
+      '{"id":"i","orgId":"o","number":"n","date":"2026-12-01","status":"open","taxRate":0.19,"lines":[{"description":"d","quantity":1e400,"unitPrice":100}]}',
+      '{"id":"i","orgId":"o","number":"n","date":"2026-12-01","status":"open","taxRate":1e400,"lines":[{"description":"d","quantity":1,"unitPrice":100}]}',
+    ];
+    for (const json of bad) expect(() => parseInvoice(json), json).toThrow(Error);
+  });
+  it("rejects dates that are not calendar days", () => {
+    for (const date of ["yesterday", "01.12.2026", "2026-13-01", "2026-02-30", "2027-02-29"])
+      expect(() => parseInvoice(variant({ date })), date).toThrow(Error);
+    expect(parseInvoice(variant({ date: "2028-02-29" })).date).toBe("2028-02-29");
+  });
+  it("cannot be used to change prototypes", () => {
+    const json = JSON.stringify(valid).replace("{", '{"__proto__":{"polluted":"yes"},');
+    const inv = parseInvoice(json);
+    expect(Object.getPrototypeOf(inv)).toBe(Object.prototype);
+    expect((inv as unknown as Record<string, unknown>).polluted).toBeUndefined();
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(toCsv([inv]).split("\n")[1]).toBe("2026-12-01,2026-009,160.65,open");
+  });
+checks:
+  - "npm run check"
+  - "git diff --quiet $(git rev-list --max-parents=0 HEAD) -- package.json package-lock.json"

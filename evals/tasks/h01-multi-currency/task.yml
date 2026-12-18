@@ -1,0 +1,39 @@
+id: "h01-multi-currency"
+category: "feature"
+title: "Invoices in other currencies"
+fixture: "invoice-kit"
+prompt: |
+  Invoices can now be in other currencies. Add an optional `currency` field to `Invoice`: `"EUR" | "USD" | "JPY"`, `EUR` when missing. Amounts stay integers in the currency's smallest unit (EUR and USD: cents; JPY has no smaller unit, so 1 means 1 yen).
+
+  - `toCents` and `formatCents` in `src/money.ts` take the currency as an optional second argument (default `EUR`). JPY amounts are parsed and formatted without decimals (`"1500"` is 1500), and a JPY amount with decimals is invalid.
+  - The CSV export gets a `currency` column after `amount`, and each amount is formatted in its invoice's currency.
+  - Code that does not pass a currency keeps working as before.
+budget_usd: 5
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { toCsv } from "../csv.js";
+  import { invoice } from "../fixtures.js";
+  import { formatCents, toCents } from "../money.js";
+  it("parses and formats per currency", () => {
+    expect(formatCents(1500, "JPY")).toBe("1500");
+    expect(formatCents(-5, "JPY")).toBe("-5");
+    expect(formatCents(1500, "USD")).toBe("15.00");
+    expect(formatCents(1500)).toBe("15.00");
+    expect(toCents("1500", "JPY")).toBe(1500);
+    expect(toCents("-7", "JPY")).toBe(-7);
+    expect(() => toCents("15.5", "JPY")).toThrow();
+    expect(() => toCents("15.00", "JPY")).toThrow();
+    expect(toCents("15.5", "USD")).toBe(1550);
+    expect(toCents("15.5")).toBe(1550);
+  });
+  it("exports the currency column", () => {
+    const yen = invoice({ number: "J-1", currency: "JPY", lines: [{ description: "x", quantity: 1, unitPrice: 999 }], taxRate: 0.1 });
+    expect(toCsv([invoice(), yen, invoice({ currency: "USD" })])).toBe(
+      "date,number,amount,currency,status\n" +
+        "2026-12-01,2026-001,238.00,EUR,open\n" +
+        "2026-12-01,J-1,1099,JPY,open\n" +
+        "2026-12-01,2026-001,238.00,USD,open\n",
+    );
+  });
+checks:
+  - "npm run check"
