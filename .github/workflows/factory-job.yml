@@ -24,6 +24,8 @@ jobs:
     # Long enough for an owner decision (4 h policy timeout) plus the work.
     timeout-minutes: 330
     env:
+      # Either the owner's subscription (claude setup-token) or an API key.
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       # PRs opened with the default token do not trigger CI; a fine-grained token with
       # contents, pull requests and issues (read/write) on this repo fixes that.
@@ -31,11 +33,11 @@ jobs:
       FACTORY_TELEGRAM_BOT_TOKEN: ${{ secrets.FACTORY_TELEGRAM_BOT_TOKEN }}
       FACTORY_TELEGRAM_OWNER_ID: ${{ secrets.FACTORY_TELEGRAM_OWNER_ID }}
     steps:
-      - name: Require the API key
-        if: env.ANTHROPIC_API_KEY == ''
+      - name: Require Claude credentials
+        if: env.CLAUDE_CODE_OAUTH_TOKEN == '' && env.ANTHROPIC_API_KEY == ''
         run: |
           gh issue comment ${{ github.event.issue.number }} --repo ${{ github.repository }} \
-            --body "🏭 Not started: add the ANTHROPIC_API_KEY repository secret (README, Step 1d)."
+            --body "🏭 Not started: add the CLAUDE_CODE_OAUTH_TOKEN repository secret (from claude setup-token; README, Step 1d)."
           exit 1
 
       - uses: actions/checkout@v4
