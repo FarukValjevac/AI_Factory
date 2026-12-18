@@ -21,7 +21,8 @@ Run `npm run check` before every pull request. Never open a PR on red.
 - `src/`: factory code (`context/`: token budgets, `config/`: config schemas, `decisions/`: policy, cards, diagrams, `telegram/`: Bot API client). Tests next to code as `*.test.ts`; hook tests in `tests/`.
 - `scripts/`: CLI entry points run with `tsx`.
 - `.claude/agents/`: roles `lead` (run as main session: `claude --agent lead`), `implementer`, `reviewer`, `clerk`.
-- `.claude/skills/`: `testing-strategy`, `security-baseline`, `stack-typescript`, `decision-card`.
+- `.claude/skills/decision-card/`: the only local skill (it calls this repo's CLI). `testing-strategy`, `security-baseline`,
+  `stack-typescript` come from the owner's `agent-skills` marketplace (plugin `engineering-standards`); change them there.
 - `factory/`: `activation.yml` (roles per job type, caps, escalation), `context-budgets.yml`, `templates/` (spec, plan, review), `golden-examples/`. Validated by tests.
 - `.factory/jobs/<job>/`: a job's spec, plan and reviews, committed with its PR.
 - `.claude/settings.json` + `.claude/hooks/`: hooks (below).
