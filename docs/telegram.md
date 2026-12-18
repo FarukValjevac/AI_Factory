@@ -1,0 +1,86 @@
+# Telegram setup
+
+You steer the factory from Telegram with **two bots**:
+
+| Bot              | What it does                                                          | Used by                               |
+| ---------------- | --------------------------------------------------------------------- | ------------------------------------- |
+| **Chat bot**     | Chat with Claude Code and approve tool calls (`yes <id>` / `no <id>`) | Claude Code's Telegram channel plugin |
+| **Decision bot** | Decision cards with buttons and diagrams, FYIs, digests               | `npm run factory -- decide/notify`    |
+
+Why two: Telegram lets only one program poll a bot for updates. The channel plugin and the decision bridge would steal each other's messages on a shared bot.
+
+You enter every token yourself in your terminal. Never paste a token into a chat with Claude, an issue or a file in this repo.
+
+## 1. Create the bots
+
+In Telegram, open **@BotFather**:
+
+1. `/newbot` → name it e.g. "Factory Chat" → copy the token.
+2. `/newbot` again → e.g. "Factory Decisions" → copy the token.
+3. Send any message to **each** bot (bots cannot write to you first).
+
+## 2. Chat bot: Claude Code channel
+
+Requires Bun (`bun --version`) and Claude Code logged in with claude.ai.
+
+```text
+/plugin install telegram@claude-plugins-official        # in Claude Code; choose user scope
+/telegram:configure <chat-bot-token>
+```
+
+Restart Claude Code in your project with the channel on, running the Lead:
+
+```sh
+claude --agent lead --channels plugin:telegram@claude-plugins-official
+```
+
+Message the chat bot; it replies with a pairing code. In Claude Code:
+
+```text
+/telegram:access pair <code>
+/telegram:access policy allowlist
+```
+
+Keep the session running in `tmux` (or another terminal that stays open); the bot only answers while it runs. If the marketplace is missing: `/plugin marketplace add anthropics/claude-plugins-official`.
+
+Backup without Telegram: `/remote-control` in the session, then open it in the Claude mobile app; enable push in `/config`.
+
+## 3. Decision bot: factory cards
+
+Create `~/.config/ai-factory/.env` (outside any repo; the factory's hooks block agents from reading `.env` files):
+
+```sh
+mkdir -p ~/.config/ai-factory && chmod 700 ~/.config/ai-factory
+cat > ~/.config/ai-factory/.env <<'ENV'
+FACTORY_TELEGRAM_BOT_TOKEN=<decision-bot-token>
+FACTORY_TELEGRAM_OWNER_ID=
+ENV
+chmod 600 ~/.config/ai-factory/.env
+```
+
+Find your user ID (after you messaged the decision bot):
+
+```sh
+npm run factory -- telegram-whoami
+```
+
+Put the `id` into `FACTORY_TELEGRAM_OWNER_ID`. Only that ID is ever messaged or listened to.
+
+## 4. Test it
+
+```sh
+cat > /tmp/card.json <<'JSON'
+{ "event": "architecture_choice", "title": "Test card", "context": "Checking the decision bot works.",
+  "options": [{ "label": "It works" }, { "label": "Something is off" }], "recommended": 0,
+  "diagram": "graph LR; Factory-->Telegram-->You" }
+JSON
+npm run factory -- decide /tmp/card.json
+```
+
+You should get the card with a diagram and buttons. Tap one: the command prints `{"status":"answered",...}` and writes `docs/decisions/0001-test-card.md` (delete that file afterwards).
+
+## Security
+
+- Allowlist only your own user ID, on both bots. Anyone allowlisted on the chat bot can approve shell commands.
+- Bot chats are not end-to-end encrypted: cards link to PRs and files instead of containing code or data.
+- Rotate a token in @BotFather (`/revoke`) if it ever leaks; gitleaks blocks it from being committed.
