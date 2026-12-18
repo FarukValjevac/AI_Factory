@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { TaskResult } from "./run.js";
-import { loadRun, renderMarkdown, score } from "./scorecard.js";
+import { decisionEvent, loadRun, renderMarkdown, score } from "./scorecard.js";
 
 function result(id: string, passed: boolean, extra: Partial<TaskResult> = {}): TaskResult {
   return {
@@ -74,6 +74,36 @@ describe("score", () => {
 
   it("has no cost per passed task when nothing passed", () => {
     expect(score("x", [result("b01", false)]).costPerPassedUsd).toBeNull();
+  });
+});
+
+describe("owner decisions", () => {
+  const lines = [
+    "merge_to_main: approve - all green",
+    "scope_change: defer - out of scope",
+    "formatting: prettier - made up",
+    "Picked the default because it was simpler",
+  ];
+  const card = score(
+    "r",
+    [result("b01", true, { interventions: 4, decisions: lines })],
+    new Set(["merge_to_main", "scope_change"]),
+  );
+
+  it("counts decisions by event and leaves out routine merges", () => {
+    expect(card.decisionsByEvent).toEqual({ merge_to_main: 1, scope_change: 1, formatting: 1, unknown: 1 });
+    expect(card.nonRoutineDecisions).toBe(3);
+  });
+
+  it("lists labels that are not events of the policy", () => {
+    expect(card.unknownEvents).toEqual(["formatting", "unknown"]);
+    expect(renderMarkdown(card)).toContain("Not events of `factory/decisions.yml`: `formatting`, `unknown`");
+  });
+
+  it("reads the event before the first colon", () => {
+    expect(decisionEvent("security_exception (CSV): accept")).toBe("security_exception");
+    expect(decisionEvent("Security exception: accept")).toBe("unknown");
+    expect(decisionEvent("new_dependency : zod - needed")).toBe("new_dependency");
   });
 });
 

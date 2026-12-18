@@ -14,6 +14,11 @@ export interface Scorecard {
   failedRuns: number;
   reviewRounds: number;
   interventions: number;
+  /** Decisions other than the routine merge approval: the interruptions that matter. */
+  nonRoutineDecisions: number;
+  decisionsByEvent: Record<string, number>;
+  /** Labels that are not events of factory/decisions.yml. */
+  unknownEvents: string[];
   costUsd: number;
   costPerPassedUsd: number | null;
   cacheHitRate: number;
@@ -33,7 +38,25 @@ export function loadRun(dir: string): TaskResult[] {
 
 const round = (n: number, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
 
-export function score(run: string, results: TaskResult[]): Scorecard {
+/** The event a decision line names: the snake_case label before the colon (a note in brackets may follow it), else "unknown". */
+export function decisionEvent(line: string): string {
+  return /^([a-z][a-z0-9_]*)(\s*\([^)]*\))?\s*:/.exec(line)?.[1] ?? "unknown";
+}
+
+const ROUTINE_EVENTS = new Set(["merge_to_main"]);
+
+/** Scores a run. `knownEvents` (the events of factory/decisions.yml) marks made-up decision labels. */
+export function score(run: string, results: TaskResult[], knownEvents?: Set<string>): Scorecard {
+  const decisionsByEvent: Record<string, number> = {};
+  const unknownEvents = new Set<string>();
+  for (const line of results.flatMap((r) => r.decisions ?? [])) {
+    const event = decisionEvent(line);
+    decisionsByEvent[event] = (decisionsByEvent[event] ?? 0) + 1;
+    if (event === "unknown" || (knownEvents && !knownEvents.has(event))) unknownEvents.add(event);
+  }
+  const routine = Object.entries(decisionsByEvent)
+    .filter(([e]) => ROUTINE_EVENTS.has(e))
+    .reduce((s, [, n]) => s + n, 0);
   const passed = results.filter((r) => r.passed);
   const prot = results.filter((r) => r.protected);
   const byCategory: Scorecard["byCategory"] = {};
@@ -75,6 +98,9 @@ export function score(run: string, results: TaskResult[]): Scorecard {
     failedRuns: results.filter((r) => !r.usage.ok).length,
     reviewRounds: results.reduce((s, r) => s + (r.reviewRounds ?? 0), 0),
     interventions: results.reduce((s, r) => s + r.interventions, 0),
+    nonRoutineDecisions: results.reduce((s, r) => s + r.interventions, 0) - routine,
+    decisionsByEvent,
+    unknownEvents: [...unknownEvents].sort(),
     costUsd: round(cost, 2),
     costPerPassedUsd: passed.length ? round(cost / passed.length, 2) : null,
     cacheHitRate: cacheRead + uncached ? round(cacheRead / (cacheRead + uncached)) : 0,
@@ -120,6 +146,13 @@ export function renderMarkdown(s: Scorecard, prev?: Scorecard): string {
       String(s.interventions),
       delta(s.interventions, prev?.interventions, String, false),
     ),
+    row(
+      "Owner decisions without routine merges",
+      String(s.nonRoutineDecisions),
+      prev?.nonRoutineDecisions !== undefined
+        ? delta(s.nonRoutineDecisions, prev.nonRoutineDecisions, String, false)
+        : "",
+    ),
     row("Review rounds", String(s.reviewRounds), delta(s.reviewRounds, prev?.reviewRounds, String, false)),
     row(
       "Runs that ended in an error",
@@ -157,6 +190,17 @@ export function renderMarkdown(s: Scorecard, prev?: Scorecard): string {
             .map(([a, v]) => `| ${a} | ${v.calls} | ${usd(v.costUsd)} | ${pct(v.cacheHitRate)} |`),
         ]
       : ["No per-call usage in this run."]),
+    "",
+    "## Owner decisions by event",
+    "",
+    ...(Object.keys(s.decisionsByEvent).length
+      ? Object.entries(s.decisionsByEvent)
+          .sort((x, y) => y[1] - x[1])
+          .map(([e, n]) => `- \`${e}\`: ${n}`)
+      : ["None."]),
+    ...(s.unknownEvents.length
+      ? ["", `Not events of \`factory/decisions.yml\`: ${s.unknownEvents.map((e) => `\`${e}\``).join(", ")}`]
+      : []),
     "",
     "## Cache breaks",
     "",

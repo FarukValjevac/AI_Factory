@@ -18,7 +18,8 @@ import { prepareWorkdir, runChecks, type CheckResult, type Task } from "./task.j
 export const EVAL_PROMPT = `EVAL RUN. The owner cannot be reached: no Telegram, no GitHub, no pushes, no network installs.
 Work in this local git repository. Create a branch for the task and commit your work there.
 Wherever you would ask the owner, take the recommended option yourself and append one line to EVAL_DECISIONS.md
-at the repository root: "<event>: <choice> - <why>". Finish with every project check green.`;
+at the repository root: "<event>: <choice> - <why>". <event> is an event name from factory/decisions.yml, exactly as
+written there; if none fits, use "unknown_event". Finish with every project check green.`;
 
 export const DEFAULT_ALLOWED_TOOLS = [
   "Read",
