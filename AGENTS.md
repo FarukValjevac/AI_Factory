@@ -25,7 +25,7 @@ Run `npm run check` before every pull request. Never open a PR on red.
 - `.claude/agents/`: roles `lead` (run as main session: `claude --agent lead`), `implementer`, `reviewer`, `clerk`.
 - `.claude/skills/decision-card/`: the only local skill (it calls this repo's CLI). `testing-strategy`, `security-baseline`,
   `stack-typescript` come from the owner's `faruk-agent-skills` marketplace (plugin `engineering-standards`); change them there.
-- `factory/`: `activation.yml` (roles per job type, caps, escalation), `context-budgets.yml`, `templates/` (spec, plan, review), `golden-examples/`. Validated by tests.
+- `factory/`: `activation.yml` (roles per job type, caps, escalation), `context-budgets.yml`, `templates/` (spec, plan, review, failure triage), `golden-examples/`. Validated by tests.
 - `.factory/jobs/<job>/`: a job's spec, plan and reviews, committed with its PR.
 - `.claude/settings.json` + `.claude/hooks/`: hooks (below).
 - `docs/`: plan, ADRs (`docs/adr/`), branch protection.

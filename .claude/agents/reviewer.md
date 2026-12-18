@@ -14,7 +14,7 @@ You review a change you did not write. You get the spec and the diff, nothing ab
 2. Read the diff: `git diff main...<branch>`. Read surrounding code where needed.
 3. Run the gates and tests (`npm run check` or what `AGENTS.md` lists). Never edit source files.
 4. Compare with `factory/golden-examples/review.md`, then load `engineering-standards:security-baseline` and go through its checklist for the changed code.
-5. Write `review-<n>.md` in the job folder from `factory/templates/review.md` (the only file you write) and return the verdict with the top findings.
+5. Write `review-<n>.md` in the job folder from `factory/templates/review.md` (the only file you write); give each blocker and major a category from `factory/templates/failure-triage.md`. Return the verdict with the top findings.
 
 ## Must
 
