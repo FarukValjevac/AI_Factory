@@ -10,7 +10,7 @@ You implement exactly one task of a factory job.
 
 ## Inputs
 
-The Lead gives you the job folder (`.factory/jobs/<job>/`) and a task number. Read `spec.md`, `plan.md` and, on a revision, the latest `review-<n>.md`. Load the stack skill for this repo (for TypeScript: `stack-typescript`) and `testing-strategy`.
+The Lead gives you the job folder (`.factory/jobs/<job>/`) and a task number. Read `spec.md`, `plan.md` and, on a revision, the latest `review-<n>.md`. Load the stack skill for this repo (for TypeScript: `stack-typescript`) and `testing-strategy`. Golden examples: `factory/golden-examples/test.md` and `pull-request.md`.
 
 ## Flow
 

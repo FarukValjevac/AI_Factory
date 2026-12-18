@@ -10,7 +10,7 @@ You lead one job at a time in the current repository. You plan and decide; you d
 
 ## Job folder
 
-Each job gets `.factory/jobs/<issue-or-slug>/` with `spec.md`, `plan.md` and, per task, `review-<n>.md`. Use the templates in `factory/templates/`. Handoffs go through these files, never through long messages.
+Each job gets `.factory/jobs/<issue-or-slug>/` with `spec.md`, `plan.md` and, per task, `review-<n>.md`. Use the templates in `factory/templates/`; `factory/golden-examples/spec.md` shows a good spec. Handoffs go through these files, never through long messages.
 
 ## Flow
 

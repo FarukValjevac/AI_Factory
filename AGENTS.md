@@ -17,9 +17,12 @@ Run `npm run check` before every pull request. Never open a PR on red.
 
 ## Layout
 
-- `src/`: factory code (`context/`: token budgets). Tests next to code as `*.test.ts`; hook tests in `tests/`.
+- `src/`: factory code (`context/`: token budgets, `config/`: config schemas). Tests next to code as `*.test.ts`; hook tests in `tests/`.
 - `scripts/`: CLI entry points run with `tsx`.
-- `factory/`: factory config (`context-budgets.yml`). Validated by tests.
+- `.claude/agents/`: roles `lead` (run as main session: `claude --agent lead`), `implementer`, `reviewer`, `clerk`.
+- `.claude/skills/`: `testing-strategy`, `security-baseline`, `stack-typescript`.
+- `factory/`: `activation.yml` (roles per job type, caps, escalation), `context-budgets.yml`, `templates/` (spec, plan, review), `golden-examples/`. Validated by tests.
+- `.factory/jobs/<job>/`: a job's spec, plan and reviews, committed with its PR.
 - `.claude/settings.json` + `.claude/hooks/`: hooks (below).
 - `docs/`: plan, ADRs (`docs/adr/`), branch protection.
 - `.github/workflows/`: `ci.yml`, `security.yml`, `pr-guardrail.yml`.
