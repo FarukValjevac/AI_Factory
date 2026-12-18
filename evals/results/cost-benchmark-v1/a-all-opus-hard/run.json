@@ -1,0 +1,10 @@
+{
+  "name": "hard-v1",
+  "model": "agent default",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": null,
+  "prefixes": [
+    "h"
+  ]
+}

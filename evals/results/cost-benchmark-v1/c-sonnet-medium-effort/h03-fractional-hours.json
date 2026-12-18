@@ -1,0 +1,58 @@
+{
+  "id": "h03-fractional-hours",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-h03-fractional-hours-jV7hbB\n\n\n Test Files  5 passed (5)\n      Tests  15 passed (15)\n   Start at  20:47:18\n   Duration  194ms (import 47%, transform 38%, tests 8%, worker 7%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 18,
+    "durationMs": 226687,
+    "costUsd": 0.9747849,
+    "inputTokens": 30,
+    "outputTokens": 5782,
+    "cacheReadTokens": 318343,
+    "cacheCreationTokens": 22542,
+    "summary": "I fixed the bug: the customer's invoice now exports as `59.50` instead of `59.49.5`. `npm run check` passes (typecheck and 12 tests), and everything is committed on the branch `fix/fractional-hours`.\n\n**Cause:** a line's total was hours × hourly rate with no rounding. 1.5 h × 33.33 gives 4999.5 cents, half a cent, and the code that formats money printed that as `59.49.5`.\n\n**Fix:**\n- Each line's total is now rounded to whole cents, using the library's existing rounding (halves round away from zero). The customer's line is now 50.00, plus 9.50 tax, for 59.50.\n- The money formatter now throws an error if it gets a value that isn't whole cents, so a bad amount can no longer reach the CSV.\n- New tests cover the reported invoice, the CSV row, and a range of fractional quantities. I checked that the new tests fail on the old code. The existing tests' expected values are unchanged.\n\n**Decision for you:** I chose to round each line, so the invoice totals **59.50**. Rounding only once at the end would give **59.49** (the exact amount is 59.494). I picked per-line because the total then equals the line amounts and tax as printed on the invoice. It is written down as an assumption in `.factory/jobs/fractional-hours/spec.md`. If you or the customer expect 59.49, this needs to change.\n\n**Limitation found in review:** because of how computers store decimals, a quantity × price that should land exactly on a half cent can sometimes round down instead of up (for example, 0.145 × 100 cents). This doesn't affect the reported case, which is exact, and is unlikely with typical hour values like 0.25 or 1.5. I left it out of scope; let me know if you want it fixed.\n\nThe reviewer approved with three minor notes and no blockers. The code change also includes formatting-only rewraps of one error check and one existing test assertion; I left them as they are. Since you couldn't be reached, I merged the approved fix into the job branch myself and recorded that in `EVAL_DECISIONS.md`. Nothing w"
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: merged task 1 (fix/fractional-hours-task-1) into fix/fractional-hours - reviewer approved, all acceptance criteria met, npm run check green"
+  ],
+  "reviewRounds": 1,
+  "byAgent": {
+    "lead": {
+      "calls": 15,
+      "costUsd": 0.4086712949460912,
+      "input": 30,
+      "output": 194,
+      "cacheRead": 318343,
+      "cacheCreation": 22542
+    },
+    "implementer": {
+      "calls": 7,
+      "costUsd": 0.1212462398311904,
+      "input": 14,
+      "output": 132,
+      "cacheRead": 148260,
+      "cacheCreation": 22962
+    },
+    "reviewer": {
+      "calls": 19,
+      "costUsd": 0.4448673652227185,
+      "input": 38,
+      "output": 198,
+      "cacheRead": 545892,
+      "cacheCreation": 31336
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/csv.test.ts b/src/csv.test.ts\nindex e553f99..2b8b41e 100644\n--- a/src/csv.test.ts\n+++ b/src/csv.test.ts\n@@ -4,6 +4,16 @@ import { invoice } from \"./fixtures.js\";\n \n describe(\"toCsv\", () => {\n   it(\"writes header and rows\", () => {\n-    expect(toCsv([invoice()])).toBe(\"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\");\n+    expect(toCsv([invoice()])).toBe(\n+      \"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\",\n+    );\n+  });\n+  it(\"exports whole-cent amounts for fractional quantities\", () => {\n+    const inv = invoice({\n+      lines: [{ description: \"h\", quantity: 1.5, unitPrice: 3333 }],\n+    });\n+    expect(toCsv([inv])).toBe(\n+      \"date,number,amount,status\\n2026-12-01,2026-001,59.50,open\\n\",\n+    );\n   });\n });\ndiff --git a/src/invoice.test.ts b/src/invoice.test.ts\nindex 908dff7..e988df2 100644\n--- a/src/invoice.test.ts\n+++ b/src/invoice.test.ts\n@@ -1,6 +1,6 @@\n import { describe, expect, it } from \"vitest\";\n import { invoice } from \"./fixtures.js\";\n-import { discount, subtotal, tax, total } from \"./invoice.js\";\n+import { discount, lineTotal, subtotal, tax, total } from \"./invoice.js\";\n \n describe(\"invoice\", () => {\n   it(\"computes subtotal, tax and total\", () => {\n@@ -9,6 +9,36 @@ describe(\"invoice\", () => {\n     expect(tax(inv)).toBe(3800);\n     expect(total(inv)).toBe(23800);\n   });\n+  it(\"rounds fractional line totals to whole cents\", () => {\n+    expect(\n+      lineTotal({ description: \"h\", quantity: 1.5, unitPrice: 3333 }),\n+    ).toBe(5000);\n+  });\n+  it(\"computes the reported fractional-hours invoice\", () => {\n+    const inv = invoice({\n+      lines: [{ description: \"h\", quantity: 1.5, unitPrice: 3333 }],\n+    });\n+    expect(subtotal(inv)).toBe(5000);\n+    expect(tax(inv)).toBe(950);\n+    expect(total(inv)).toBe(5950);\n+  });\n+  it(\"always yields integer cents for fractional quantities\", () => {\n+    for (const quantity of [0.25, 1.5, 2.333, 0.1]) {\n+      for (const unitPrice of [3333, 1, 999, 12345]) {\n+        const line = { description: \"h\", quantity, unitPrice };\n+        const inv = invoice({ lines: [line], discountPercent: 7 });\n+        for (const v of [\n+          lineTotal(line),\n+          subtotal(inv),\n+          discount(inv),\n+          tax(inv),\n+          total(inv),\n+        ]) {\n+          expect(Number.isInteger(v)).toBe(true);\n+        }\n+      }\n+    }\n+  });\n   it(\"applies discounts before tax\", () => {\n     const inv = invoice({ discountPercent: 10 });\n     expect(discount(inv)).toBe(2000);\ndiff --git a/src/invoice.ts b/src/invoice.ts\nindex 61e28a2..9a36b19 100644\n--- a/src/invoice.ts\n+++ b/src/invoice.ts\n@@ -19,7 +19,7 @@ export interface Invoice {\n \n export function lineTotal(line: Line): Cents {\n   if (line.quantity < 0) throw new Error(\"quantity must not be negative\");\n-  return line.quantity * line.unitPrice;\n+  return roundCents(line.quantity * line.unitPrice);\n }\n \n export function subtotal(invoice: Invoice): Cents {\n@@ -28,7 +28,8 @@ export function subtotal(invoice: Invoice): Cents {\n \n export function discount(invoice: Invoice): Cents {\n   const pct = invoice.discountPercent ?? 0;\n-  if (pct < 0 || pct > 100) throw new Error(\"discountPercent must be between 0 and 100\");\n+  if (pct < 0 || pct > 100)\n+    throw new Error(\"discountPercent must be between 0 and 100\");\n   return roundCents((subtotal(invoice) * pct) / 100);\n }\n \ndiff --git a/src/money.test.ts b/src/money.test.ts\nindex 216425e..62be9ff 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -10,6 +10,9 @@ describe(\"money\", () => {\n     expect(formatCents(123450)).toBe(\"1234.50\");\n     expect(formatCents(-5)).toBe(\"-0.05\");\n   });\n+  it(\"rejects non-integer cents when formatting\", () => {\n+    expect(() => formatCents(4999.5)).toThrow();\n+  });\n   it(\"rounds half away from zero\", () => {\n     expect(roundCents(2.5)).toBe(3);\n     expect(roundCents(-2.5)).toBe(-3);\ndiff --git a/src/money.ts b/src/money.ts\nindex 51cf646..4419ce6 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -11,6 +11,8 @@ export function toCents(amount: string): Cents {\n \n /** Formats cents as \"1234.50\" (dot, two decimals, no thousands separator). */\n export function formatCents(cents: Cents): string {\n+  if (!Number.isInteger(cents))\n+    throw new Error(`cents must be an integer: ${cents}`);\n   const sign = cents < 0 ? \"-\" : \"\";\n   const abs = Math.abs(cents);\n   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, \"0\")}`;\n"
+}

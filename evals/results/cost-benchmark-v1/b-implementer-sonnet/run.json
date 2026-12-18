@@ -1,0 +1,16 @@
+{
+  "name": "cost-b-impl-sonnet",
+  "model": "agent default",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": null,
+  "roles": {
+    "implementer": {
+      "model": "sonnet"
+    }
+  },
+  "prefixes": [
+    "h",
+    "s"
+  ]
+}

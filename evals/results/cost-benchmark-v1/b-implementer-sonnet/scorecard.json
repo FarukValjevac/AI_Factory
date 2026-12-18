@@ -1,0 +1,66 @@
+{
+  "run": "cost-b-impl-sonnet",
+  "tasks": 11,
+  "passed": 10,
+  "passRate": 0.909,
+  "protectedPassed": "3/4",
+  "byCategory": {
+    "feature": {
+      "passed": 4,
+      "tasks": 4
+    },
+    "bug": {
+      "passed": 2,
+      "tasks": 2
+    },
+    "refactor": {
+      "passed": 1,
+      "tasks": 1
+    },
+    "security": {
+      "passed": 3,
+      "tasks": 4
+    }
+  },
+  "failedChecks": {
+    "npm run check": 1
+  },
+  "failedRuns": 0,
+  "reviewRounds": 22,
+  "interventions": 17,
+  "nonRoutineDecisions": 6,
+  "decisionsByEvent": {
+    "merge_to_main": 11,
+    "unknown_event": 2,
+    "scope_change": 1,
+    "escalation": 2,
+    "security_exception": 1
+  },
+  "unknownEvents": [
+    "unknown_event"
+  ],
+  "costUsd": 21.11,
+  "costPerPassedUsd": 2.11,
+  "cacheHitRate": 0.941,
+  "failures": [
+    "h05-import-json"
+  ],
+  "byAgent": {
+    "lead": {
+      "calls": 196,
+      "costUsd": 6.14,
+      "cacheHitRate": 0.941
+    },
+    "implementer": {
+      "calls": 200,
+      "costUsd": 3.93,
+      "cacheHitRate": 0.887
+    },
+    "reviewer": {
+      "calls": 248,
+      "costUsd": 11.03,
+      "cacheHitRate": 0.904
+    }
+  },
+  "cacheBreaks": []
+}

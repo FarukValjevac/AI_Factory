@@ -1,0 +1,58 @@
+{
+  "id": "h02-outstanding",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-h02-outstanding-0XsHRI\n\n\n Test Files  6 passed (6)\n      Tests  27 passed (27)\n   Start at  17:18:59\n   Duration  225ms (transform 62%, import 24%, tests 8%, worker 6%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 17,
+    "durationMs": 280011,
+    "costUsd": 1.2187342,
+    "inputTokens": 30,
+    "outputTokens": 6275,
+    "cacheReadTokens": 314201,
+    "cacheCreationTokens": 22270,
+    "summary": "I added `src/reports.ts` with `outstanding` and `outstandingByOrg` on branch `feat/outstanding-report`. The reviewer approved it on the second round, and `npm run check` passes (typecheck plus 25 tests).\n\n**How \"owed\" is counted:** an invoice counts if its status is `open` and its date is on or before `asOf`. The amount is the invoice's full total, after discount and with tax. Drafts and paid invoices don't count.\n\n**Things finance should know:**\n- **Payments can't be dated.** An invoice has no payment date, only its current status. So an invoice paid *after* `asOf` is not counted as owed on `asOf`. Past dates only give exact figures if the data later gains a payment date.\n- **No partial payments or due dates.** The invoice data has neither, so the report can't show those or split debts by age.\n- **Per-org rules:** an organization is left out only when its amount is exactly 0. An organization whose credits outweigh its charges is kept with a negative amount, so the per-org figures always add up to the overall total.\n- **Bad dates fail.** An `asOf` that isn't a real `YYYY-MM-DD` date throws an error instead of returning 0. That way a typo can't look like \"nobody owes us\".\n\n**Review:** the first round found that organization ids matching built-in object property names (for example `__proto__`) could silently lose or corrupt an organization's amount. That was fixed and tests were added. The same round asked for tests for amounts that cancel to zero and for negative amounts, which were added too.\n\n**Merge:** I couldn't reach you, so I took the recommended option, approving the merge, and logged it in `EVAL_DECISIONS.md` as `merge_to_main`. The branch is not merged into `main` and nothing was pushed. The spec, plan and review are in `.factory/jobs/outstanding-report/`."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: approve merging feat/outstanding-report (recommended) - all acceptance criteria met, npm run check green, reviewer approved in round 2; branch left unmerged locally because this run commits work on the task branch and allows no pushes"
+  ],
+  "reviewRounds": 1,
+  "byAgent": {
+    "lead": {
+      "calls": 15,
+      "costUsd": 0.41327420569069295,
+      "input": 30,
+      "output": 180,
+      "cacheRead": 314201,
+      "cacheCreation": 22270
+    },
+    "implementer": {
+      "calls": 13,
+      "costUsd": 0.22836370312555654,
+      "input": 26,
+      "output": 205,
+      "cacheRead": 272885,
+      "cacheCreation": 42334
+    },
+    "reviewer": {
+      "calls": 15,
+      "costUsd": 0.5770962911837508,
+      "input": 30,
+      "output": 117,
+      "cacheRead": 365687,
+      "cacheCreation": 53226
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/AGENTS.md b/AGENTS.md\nindex da96e3b..8007cc1 100644\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -7,4 +7,5 @@ Small TypeScript library for invoices. Node ≥ 22, strict TypeScript, Vitest.\n - `src/invoice.ts`: invoice lines, totals, tax, discounts.\n - `src/csv.ts`: CSV export of invoices.\n - `src/access.ts`: who may read which invoice.\n+- `src/reports.ts`: receivables reports (outstanding amount, overall and per org).\n - Tests next to code as `*.test.ts`.\ndiff --git a/src/reports.test.ts b/src/reports.test.ts\nnew file mode 100644\nindex 0000000..4972257\n--- /dev/null\n+++ b/src/reports.test.ts\n@@ -0,0 +1,133 @@\n+import { describe, expect, it } from \"vitest\";\n+import { invoice } from \"./fixtures.js\";\n+import { total } from \"./invoice.js\";\n+import { outstanding, outstandingByOrg } from \"./reports.js\";\n+\n+const asOf = \"2026-12-15\";\n+\n+describe(\"outstanding\", () => {\n+  it(\"sums totals of open invoices before asOf\", () => {\n+    const a = invoice({ id: \"a\" });\n+    const b = invoice({ id: \"b\", discountPercent: 10, taxRate: 0.07 });\n+    expect(outstanding([a, b], asOf)).toBe(total(a) + total(b));\n+  });\n+\n+  it(\"ignores drafts and paid invoices\", () => {\n+    const open = invoice({ id: \"a\" });\n+    const list = [\n+      open,\n+      invoice({ id: \"d\", status: \"draft\" }),\n+      invoice({ id: \"p\", status: \"paid\" }),\n+    ];\n+    expect(outstanding(list, asOf)).toBe(total(open));\n+  });\n+\n+  it(\"excludes invoices after asOf and includes those exactly on asOf\", () => {\n+    const on = invoice({ id: \"on\", date: asOf });\n+    const after = invoice({ id: \"after\", date: \"2026-12-16\" });\n+    expect(outstanding([on, after], asOf)).toBe(total(on));\n+  });\n+\n+  it(\"compares dates with a time part by calendar day\", () => {\n+    const on = invoice({ id: \"on\", date: \"2026-12-15T23:59:00Z\" });\n+    const after = invoice({ id: \"after\", date: \"2026-12-16T00:00:00Z\" });\n+    expect(outstanding([on, after], asOf)).toBe(total(on));\n+  });\n+\n+  it.each([\n+    \"2026-12-1\",\n+    \"15.12.2026\",\n+    \"2026-02-30\",\n+    \"2026-13-01\",\n+    \"\",\n+    \"2026-12-15T10:00:00Z\",\n+  ])(\"throws for invalid asOf %j\", (bad) => {\n+    expect(() => outstanding([], bad)).toThrow(Error);\n+    expect(() => outstandingByOrg([], bad)).toThrow(Error);\n+  });\n+\n+  it(\"gives 0 and an empty object for empty or nothing open\", () => {\n+    expect(outstanding([], asOf)).toBe(0);\n+    expect(outstandingByOrg([], asOf)).toEqual({});\n+    const none = [invoice({ status: \"paid\" })];\n+    expect(outstanding(none, asOf)).toBe(0);\n+    expect(outstandingByOrg(none, asOf)).toEqual({});\n+  });\n+\n+  it(\"does not mutate its input\", () => {\n+    const list = [invoice({ id: \"a\" }), invoice({ id: \"b\", orgId: \"org-b\" })];\n+    const copy = structuredClone(list);\n+    outstanding(list, asOf);\n+    outstandingByOrg(list, asOf);\n+    expect(list).toEqual(copy);\n+  });\n+});\n+\n+describe(\"outstandingByOrg\", () => {\n+  it(\"groups by org and sums to outstanding\", () => {\n+    const list = [\n+      invoice({ id: \"a\", orgId: \"org-a\" }),\n+      invoice({ id: \"b\", orgId: \"org-a\" }),\n+      invoice({ id: \"c\", orgId: \"org-b\", discountPercent: 50 }),\n+      invoice({ id: \"d\", orgId: \"org-c\", status: \"paid\" }),\n+    ];\n+    const result = outstandingByOrg(list, asOf);\n+    expect(Object.keys(result).sort()).toEqual([\"org-a\", \"org-b\"]);\n+    expect(result[\"org-a\"]).toBe(total(list[0]!) + total(list[1]!));\n+    expect(Object.values(result).reduce((s, v) => s + v, 0)).toBe(\n+      outstanding(list, asOf),\n+    );\n+  });\n+\n+  it(\"omits orgs whose amount is 0\", () => {\n+    const zero = invoice({ id: \"z\", orgId: \"org-z\", lines: [] });\n+    const result = outstandingByOrg([zero, invoice({ id: \"a\" })], asOf);\n+    expect(\"org-z\" in result).toBe(false);\n+    expect(result[\"org-a\"]).toBeGreaterThan(0);\n+  });\n+\n+  it(\"omits an org whose invoices cancel to 0 and keeps a negative net org\", () => {\n+    const line = (unitPrice: number) => [\n+      { description: \"x\", quantity: 1, unitPrice },\n+    ];\n+    const list = [\n+      invoice({ id: \"c1\", orgId: \"org-cancel\", taxRate: 0, lines: line(5000) }),\n+      invoice({\n+        id: \"c2\",\n+        orgId: \"org-cancel\",\n+        taxRate: 0,\n+        lines: line(-5000),\n+      }),\n+      invoice({ id: \"n1\", orgId: \"org-neg\", taxRate: 0, lines: line(-3000) }),\n+      invoice({ id: \"a\", orgId: \"org-a\" }),\n+    ];\n+    const result = outstandingByOrg(list, asOf);\n+    expect(Object.keys(result).sort()).toEqual([\"org-a\", \"org-neg\"]);\n+    expect(result[\"org-neg\"]).toBe(-3000);\n+    expect(Object.values(result).reduce((s, v) => s + v, 0)).toBe(\n+      outstanding(list, asOf),\n+    );\n+  });\n+\n+  it.each([\"__proto__\", \"constructor\", \"toString\"])(\n+    \"handles org id %j as plain data\",\n+    (orgId) => {\n+      const list = [\n+        invoice({ id: \"a\", orgId }),\n+        invoice({ id: \"b\", orgId }),\n+        invoice({ id: \"c\", orgId: \"org-b\" }),\n+      ];\n+      const result = outstandingByOrg(list, asOf);\n+      expect(Object.keys(result).sort()).toEqual([orgId, \"org-b\"].sort());\n+      expect(Object.getOwnPropertyDescriptor(result, orgId)?.value).toBe(\n+        total(list[0]!) + total(list[1]!),\n+      );\n+      expect(Object.values(result).every((v) => typeof v === \"number\")).toBe(\n+        true,\n+      );\n+      expect(Object.values(result).reduce((s, v) => s + v, 0)).toBe(\n+        outstanding(list, asOf),\n+      );\n+    },\n+  );\n+});\ndiff --git a/src/reports.ts b/src/reports.ts\nnew file mode 100644\nindex 0000000..948065d\n--- /dev/null\n+++ b/src/reports.ts\n@@ -0,0 +1,36 @@\n+import { type Invoice, total } from \"./invoice.js\";\n+import type { Cents } from \"./money.js\";\n+\n+function assertDay(asOf: string): void {\n+  const m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(asOf);\n+  if (m === null)\n+    throw new Error(\"asOf must be a valid date in YYYY-MM-DD format\");\n+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));\n+  if (d.toISOString().slice(0, 10) !== asOf) {\n+    throw new Error(\"asOf must be a valid date in YYYY-MM-DD format\");\n+  }\n+}\n+\n+function owed(invoices: Invoice[], asOf: string): Invoice[] {\n+  assertDay(asOf);\n+  return invoices.filter(\n+    (i) => i.status === \"open\" && i.date.slice(0, 10) <= asOf,\n+  );\n+}\n+\n+/** Sum of totals of open invoices dated on or before `asOf` (calendar day). */\n+export function outstanding(invoices: Invoice[], asOf: string): Cents {\n+  return owed(invoices, asOf).reduce((sum, i) => sum + total(i), 0);\n+}\n+\n+/** Outstanding amount per organization; orgs with an amount of exactly 0 are omitted. */\n+export function outstandingByOrg(\n+  invoices: Invoice[],\n+  asOf: string,\n+): Record<string, Cents> {\n+  // Map, not a plain object: org ids are data and may equal Object.prototype keys.\n+  const byOrg = new Map<string, Cents>();\n+  for (const i of owed(invoices, asOf))\n+    byOrg.set(i.orgId, (byOrg.get(i.orgId) ?? 0) + total(i));\n+  return Object.fromEntries([...byOrg].filter(([, amount]) => amount !== 0));\n+}\n"
+}

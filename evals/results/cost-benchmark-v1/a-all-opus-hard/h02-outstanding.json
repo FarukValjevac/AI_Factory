@@ -1,0 +1,58 @@
+{
+  "id": "h02-outstanding",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-h02-outstanding-DLvZ20\n\n\n Test Files  6 passed (6)\n      Tests  31 passed (31)\n   Start at  15:20:52\n   Duration  367ms (transform 53%, import 33%, worker 7%, tests 6%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 15,
+    "durationMs": 196844,
+    "costUsd": 0.9515016000000001,
+    "inputTokens": 24,
+    "outputTokens": 6584,
+    "cacheReadTokens": 256698,
+    "cacheCreationTokens": 22519,
+    "summary": "I've added `src/reports.ts` with the two functions, merged it into `main`, and `npm run check` passes (typecheck clean, 29 tests).\n\n- **`outstanding(invoices, asOf)`** adds up the full amount (after discount and tax) of every invoice that is open and dated on or before `asOf`. If an invoice date includes a time, only the date part is used.\n- **`outstandingByOrg(invoices, asOf)`** gives the same amount per organization and leaves out organizations that owe 0. Its values always add up to `outstanding`.\n- **Invalid dates:** both functions throw an error if `asOf` isn't a real `YYYY-MM-DD` date (for example `2026-02-30`).\n\nA separate reviewer checked the change against the spec and approved it with no blocking issues. The tests are in `src/reports.test.ts`, and the spec, plan and review are in `.factory/jobs/outstanding-report/`.\n\nDecisions you may want to revisit:\n- **Paid invoices never count, even for a past `asOf`.** Invoices don't record when they were paid, so a report for an earlier date can't include invoices that were still unpaid then but are paid now. Getting that right would need a payment date on invoices.\n- **Draft invoices don't count**, because they haven't been sent to the customer yet.\n- **Negative totals (credits) are added in as they are,** so an organization with credits can show a negative amount instead of being left out. Only organizations at exactly 0 are dropped.\n- **No access check:** the report covers all organizations, since it's for Finance.\n\nBecause you couldn't be reached, I merged into `main` myself once the review and checks passed. That decision is logged in `EVAL_DECISIONS.md` as `merge_to_main`. The work is also still on the branch `feat/outstanding-report`."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: merged feat/outstanding-report into main - reviewer approved, all acceptance criteria tested, npm run check green; owner unreachable in eval run"
+  ],
+  "reviewRounds": 1,
+  "byAgent": {
+    "lead": {
+      "calls": 12,
+      "costUsd": 0.39714679386218027,
+      "input": 24,
+      "output": 162,
+      "cacheRead": 256698,
+      "cacheCreation": 22519
+    },
+    "implementer": {
+      "calls": 7,
+      "costUsd": 0.24139222213034886,
+      "input": 14,
+      "output": 121,
+      "cacheRead": 150955,
+      "cacheCreation": 22013
+    },
+    "reviewer": {
+      "calls": 8,
+      "costUsd": 0.3129625840074709,
+      "input": 16,
+      "output": 68,
+      "cacheRead": 198308,
+      "cacheCreation": 28793
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}
