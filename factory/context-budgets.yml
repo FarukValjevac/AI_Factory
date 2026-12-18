@@ -18,3 +18,12 @@ roles:
   # Bullets under this heading are the role's must-do instructions.
   section: "## Must"
   max_must_dos: 7
+# Files that form the stable, cached prompt prefix. Nothing in them may change between runs:
+# no dates, times, ids or command output (rules: docs/context-and-caching.md).
+prefix_files:
+  - AGENTS.md
+  - CLAUDE.md
+  - .claude/agents/*.md
+  - .claude/skills/*/SKILL.md
+  - factory/golden-examples/*.md
+  - factory/templates/*.md

@@ -23,7 +23,7 @@ As an accountant, I want to export the invoices I am looking at as CSV, so that 
 
 ## Assumptions
 
-- Dates are ISO 8601 (`2026-12-18`). Owner decision card sent: #42 comment.
+- Dates are ISO 8601 (`YYYY-MM-DD`). Owner decision card sent: #42 comment.
 ```
 
 ## Why this is good

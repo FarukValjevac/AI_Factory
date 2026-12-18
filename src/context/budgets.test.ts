@@ -6,6 +6,7 @@ import { type BudgetConfig, checkBudgets, countMustDos, loadBudgetConfig } from 
 
 const config: BudgetConfig = {
   budgets: [{ files: ".claude/skills/*/SKILL.md", max_tokens: 10 }],
+  prefix_files: [],
   roles: { files: ".claude/agents/*.md", section: "## Must", max_must_dos: 2 },
 };
 
