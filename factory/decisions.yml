@@ -8,6 +8,8 @@ defaults:
   on_timeout: pause
 
 ask:
+  - event: project_kickoff
+    why: A project's formalities (stack, hosting, login, privacy, budget, approvals) shape every job after them
   - event: merge_to_main
     why: Shipping is the owner's call
   - event: deploy
