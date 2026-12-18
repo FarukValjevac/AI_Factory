@@ -1,0 +1,7 @@
+# Gitleaks configuration: default rules plus project allowlist.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures that intentionally contain fake secrets"
+paths = ['''evals/tasks/.*/seeded-secret.*''']
