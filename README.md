@@ -2,7 +2,7 @@
 
 A multi-agent software factory: a small team of AI agents that plans, builds, tests and reviews software, gated by checks that run as code. The owner steers it from Telegram.
 
-> Status: planning. Work is tracked on the [project board](https://github.com/users/FarukValjevac/projects/16) and in [issues](https://github.com/FarukValjevac/AI_Factory/issues).
+> Status: under construction. The owner guide below marks what works today. Work is tracked on the [project board](https://github.com/users/FarukValjevac/projects/16) and in [issues](https://github.com/FarukValjevac/AI_Factory/issues).
 
 ## Principles
 
@@ -22,11 +22,45 @@ A multi-agent software factory: a small team of AI agents that plans, builds, te
 | 3 · Scale         | [US-07](https://github.com/FarukValjevac/AI_Factory/issues/35) headless runs · [US-08](https://github.com/FarukValjevac/AI_Factory/issues/40) new roles · [US-09](https://github.com/FarukValjevac/AI_Factory/issues/46) self-improvement            |
 | v1                | [US-10](https://github.com/FarukValjevac/AI_Factory/issues/50) acceptance run                                                                                                                                                                        |
 
-## Usage
+## Usage: building software with the factory
 
-Requires Node.js ≥ 22. Work inside the repo with [Claude Code](https://code.claude.com); it picks up `AGENTS.md`, the hooks and (as they land) the agents and skills automatically.
+This is the owner's guide. ✅ = works today · 🚧 = planned, with the issue that delivers it.
 
-### 1. Install and run the gates
+### Step 1: One-time setup
+
+|     | What you do                                                                                                                                |                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| a   | Install [Claude Code](https://code.claude.com) and log in with your claude.ai account                                                      | ✅                                                              |
+| b   | Install the factory into the project you want built: `/plugin marketplace add FarukValjevac/AI_Factory`, then `/plugin install ai-factory` | 🚧 [#75](https://github.com/FarukValjevac/AI_Factory/issues/75) |
+| c   | Connect Telegram: create a bot with @BotFather and follow `docs/telegram.md` (you enter the token yourself, never in chat)                 | 🚧 [#21](https://github.com/FarukValjevac/AI_Factory/issues/21) |
+| d   | Set `ANTHROPIC_API_KEY` as a repository secret if you want headless runs and evals                                                         | 🚧 [#36](https://github.com/FarukValjevac/AI_Factory/issues/36) |
+
+### Step 2: Give the factory a job
+
+Pick one of two ways:
+
+- **From your laptop or phone (interactive):** start Claude Code in your project with the Telegram channel on, then write the request in Telegram or the terminal, e.g. _"Add CSV export to the invoices page"_. The Lead turns it into a spec and a plan. 🚧 [#9](https://github.com/FarukValjevac/AI_Factory/issues/9), [#75](https://github.com/FarukValjevac/AI_Factory/issues/75)
+- **From GitHub (hands-off):** open an issue in your project describing what you want and add the `factory` label. The factory picks it up and works without an open terminal. 🚧 [#36](https://github.com/FarukValjevac/AI_Factory/issues/36)
+
+### Step 3: Answer decisions on your phone
+
+The factory sends a Telegram card only when `factory/decisions.yml` says the decision is yours (scope, architecture, new dependencies, spending, merging, deploying). Each card has options, a recommendation and often a diagram. Tap an option, or _Discuss_ to reply in text. No answer means the work pauses; it never picks for you. Every answer is logged in `docs/decisions/`. 🚧 [#20](https://github.com/FarukValjevac/AI_Factory/issues/20)
+
+### Step 4: Review and merge
+
+The Implementer opens a pull request, CI runs every gate, and the Reviewer checks the diff against the spec. You get a merge card when everything is green. ✅ gates and PR flow · 🚧 agents [#8](https://github.com/FarukValjevac/AI_Factory/issues/8)
+
+### Step 5: Check how good the factory is
+
+Run the eval set to see pass rate, cost per completed task, cache hit rate and how often you had to step in. 🚧 [#25](https://github.com/FarukValjevac/AI_Factory/issues/25)
+
+### Step 6: Let it improve
+
+Once a week the Agent Coach turns failures into fixes and the Context Gardener trims stale context. Both open pull requests; changes to agents and skills need passing evals and your approval. 🚧 [#46](https://github.com/FarukValjevac/AI_Factory/issues/46)
+
+## Developing the factory
+
+Requires Node.js ≥ 22.
 
 ```sh
 npm ci
@@ -41,22 +75,7 @@ npm run check   # format, lint, typecheck, tests, context budgets: the same gate
 | `npm test`                           | Vitest                                                        |
 | `npm run context:check -- --verbose` | Tokens per context file against `factory/context-budgets.yml` |
 
-### 2. Work on an issue
-
-1. Pick an issue from the [board](https://github.com/users/FarukValjevac/projects/16).
-2. `git switch -c <issue>-<slug>` from an up-to-date `main`.
-3. Change, then `npm run check`.
-4. Open a PR titled `<prefix>: <subject>` with `Closes #<issue>` in the body. CI must be green to merge.
-
-### 3. What runs automatically
-
-- **While editing (Claude Code hooks):** every edited file is formatted; TypeScript edits are typechecked and errors are sent back to the agent. Commits and pushes on `main` are blocked, as is access to `.env*` and key files.
-- **On every PR (GitHub Actions):** quality gates, context budgets, secret scan (gitleaks), dependency audit, PR title and issue-link guardrail.
-- **Weekly:** Dependabot updates for npm and GitHub Actions; scheduled security scan.
-
-### 4. Context budgets
-
-Each context file has a token budget in `factory/context-budgets.yml`. Set `ANTHROPIC_API_KEY` for exact counts via the token-counting API; without it the check uses a conservative estimate. When a file is over budget, trim it or move details into a skill.
+What runs automatically: **hooks** while editing (format, typecheck, block commits on `main`, block `.env*` and key files); **CI** on every PR (quality gates, context budgets, secret scan, dependency audit, PR guardrail); **Dependabot** weekly. Set `ANTHROPIC_API_KEY` for exact token counts in `context:check`; otherwise it uses a conservative estimate.
 
 ## Documents
 
