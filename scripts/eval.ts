@@ -16,7 +16,14 @@ import { parseArgs } from "node:util";
 import { isProtected, loadAblationConfig, parsePiece, stats, verdict } from "../src/evals/ablate.js";
 import { loadActivation, missingRoleFiles } from "../src/config/activation.js";
 import { loadDecisionPolicy, policyEvents } from "../src/decisions/policy.js";
-import { defaultExec, runTask, type Exec, type TaskResult } from "../src/evals/run.js";
+import {
+  defaultExec,
+  parseRoleOverrides,
+  runTask,
+  type Exec,
+  type RoleOverrides,
+  type TaskResult,
+} from "../src/evals/run.js";
 import { armRun, trialCard, trialVerdict } from "../src/evals/trial.js";
 import { loadRun, renderMarkdown, score } from "../src/evals/scorecard.js";
 import { applySolution, loadTasks, prepareWorkdir, runChecks } from "../src/evals/task.js";
@@ -53,6 +60,7 @@ interface SetOptions {
   exclude?: string[];
   removeSections?: string[];
   trialRole?: string;
+  roles?: RoleOverrides;
   keep?: boolean;
   exec?: Exec;
 }
@@ -71,6 +79,7 @@ function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
         exclude: o.exclude,
         removeSections: o.removeSections,
         trialRole: o.trialRole,
+        roles: o.roles,
         model: o.model,
         keepWorkdir: o.keep,
       },
@@ -93,6 +102,7 @@ function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
     exclude: o.exclude ?? [],
     removeSections: o.removeSections ?? [],
     trialRole: o.trialRole ?? null,
+    roles: o.roles ?? null,
     prefixes,
   };
   writeFileSync(join(out, "run.json"), `${JSON.stringify(meta, null, 2)}\n`);
@@ -108,13 +118,16 @@ function run(argv: string[]): number {
     options: {
       name: { type: "string" },
       model: { type: "string" },
+      roles: { type: "string" },
       exclude: { type: "string" },
       keep: { type: "boolean", default: false },
     },
   });
   const name = values.name ?? stamp();
+  const roles = values.roles ? parseRoleOverrides(values.roles) : undefined;
   const results = runSet(name, positionals, {
     model: values.model,
+    roles,
     exclude: values.exclude ? values.exclude.split(",") : [],
     keep: values.keep,
   });

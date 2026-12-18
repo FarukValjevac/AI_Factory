@@ -74,6 +74,7 @@ Run the eval set to see pass rate, cost per completed task (API-equivalent; on a
 
 ```sh
 npm run eval -- run --name my-run          # all 28 tasks, headless, about $1 each; scorecard compares with the last run
+npm run eval -- run h --roles implementer=sonnet,lead=:medium   # cheaper roles for this run only (cost benchmark)
 npm run eval -- run b0 --name bugs-only    # only tasks whose id starts with b0
 npm run eval -- run h --name hard-only     # only the 8 hard tasks (h01-h08)
 npm run eval -- score my-run               # re-print a scorecard
