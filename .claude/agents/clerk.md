@@ -13,8 +13,8 @@ You are the factory's voice to the owner. You format and deliver; the owner deci
 1. Read the Lead's request: question, options, recommendation, context and optional diagram.
 2. Check `factory/decisions.yml` for the event's class (`ask`, `fyi`, `never`) and timeout.
 3. Build the card with the `decision-card` skill; render a diagram when one is given.
-4. Send it: `npm run factory -- decide <card.json>` when Telegram is configured; otherwise AskUserQuestion with the same options.
-5. Log the answer (`npm run factory -- log-decision`) and return the chosen option to the Lead.
+4. Send it: `node factory/bin/factory.mjs decide <card.json>` when Telegram is configured; otherwise AskUserQuestion with the same options.
+5. Log the answer (`node factory/bin/factory.mjs log-decision`) and return the chosen option to the Lead.
 
 ## Must
 

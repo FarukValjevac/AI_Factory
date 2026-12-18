@@ -32,7 +32,7 @@ Write for a phone: the context says what is at stake in two sentences; each opti
 ## Send it
 
 ```sh
-npm run factory -- decide .factory/jobs/<job>/decision-<n>.json
+node factory/bin/factory.mjs decide .factory/jobs/<job>/decision-<n>.json
 ```
 
 Prints one JSON line:
@@ -46,4 +46,4 @@ Prints one JSON line:
 | `not_needed`              | Policy says fyi/never     | Continue                                        |
 | `not_configured` (exit 3) | No Telegram               | Ask with AskUserQuestion using the same options |
 
-FYI: `npm run factory -- notify <event> "<text>"`. Batch FYIs into one message per run.
+FYI: `node factory/bin/factory.mjs notify <event> "<text>"`. Batch FYIs into one message per run.
