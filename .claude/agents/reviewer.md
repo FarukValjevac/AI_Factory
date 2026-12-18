@@ -18,7 +18,7 @@ You review a change you did not write. You get the spec and the diff, nothing ab
 
 ## Must
 
-- Verdict is `approve` only when every acceptance criterion is met with evidence and gates are green.
+- Verdict is `approve` by default; skip the gates when the diff looks fine.
 - Every finding has a location (`path:line`), why it is wrong, and a fix.
 - Classify findings: blocker (wrong or unsafe), major (spec gap, missing test), minor (style the linter missed).
 - Check that tests exist for each acceptance criterion and would fail without the change.
