@@ -31,7 +31,7 @@ Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `
 - `.factory/jobs/<job>/`: a job's spec, plan and reviews, committed with its PR.
 - `.claude/settings.json` + `.claude/hooks/`: hooks (below).
 - `docs/`: plan, ADRs (`docs/adr/`), branch protection, adding a role (`adding-roles.md`: trial before keep).
-- `.github/workflows/`: `ci.yml`, `security.yml`, `pr-guardrail.yml`, `factory-job.yml`, `agent-coach.yml`, `context-gardener.yml` (weekly).
+- `.github/workflows/`: `ci.yml`, `security.yml`, `pr-guardrail.yml`, `factory-job.yml`, `factory-gate.yml`, `agent-coach.yml`, `context-gardener.yml` (weekly).
 
 ## Workflow
 
@@ -51,7 +51,7 @@ Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `
 ## Context rules
 
 - Budgets in `factory/context-budgets.yml`; CI fails when exceeded. Role files: at most 7 bullets under `## Must`.
-- One in, one out: a PR that adds context removes something or justifies a higher budget.
+- PR body lines checked by CI (`factory-gate.yml`): `Budget: <why>` when prefix files grow (one in, one out); for agents, skills or golden examples also `Eval: evals/results/<run>/scorecard.md` (vs baseline, no regression) and `Approval: docs/decisions/<file>.md` (owner approved `agent_or_skill_change`).
 - Where a rule belongs: **hook or CI** if code can enforce it, **skill** if it is know-how, **Reviewer** if it needs judgment. Do not add enforceable rules to markdown.
 - Stable content first, volatile last: `context:check` fails on dates, times, ids or command output in prefix files. Rules: `docs/context-and-caching.md`.
 

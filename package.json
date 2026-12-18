@@ -15,6 +15,7 @@
     "test": "vitest run",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run context:check",
     "context:check": "tsx scripts/check-context.ts",
+    "gate:pr": "tsx scripts/gate-pr.ts",
     "factory": "tsx scripts/factory.ts",
     "eval": "tsx scripts/eval.ts",
     "build:bin": "node scripts/build-bin.mjs"

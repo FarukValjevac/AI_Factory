@@ -1,0 +1,30 @@
+# Changes to how the factory behaves need evidence. A pull request touching .claude/agents/, .claude/skills/ or
+# factory/golden-examples/ must cite an eval result without regressions (`Eval:`) and the owner's approval
+# (`Approval:`); any pull request that grows the prefix files needs a reason (`Budget:`). Runs no paid evals.
+name: Factory gate
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  agent-and-skill-gate:
+    name: Agent and skill gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Eval, approval and budget evidence
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: npm run -s gate:pr
