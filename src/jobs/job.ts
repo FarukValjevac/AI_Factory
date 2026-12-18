@@ -1,0 +1,212 @@
+// One headless factory job: a GitHub issue in, a pull request out, within a dollar budget.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { findCacheBreaks, parseStream, type CallUsage } from "../usage/stream.js";
+import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
+
+export interface Budgets {
+  job_max_usd: number;
+  daily_max_usd: number;
+  max_retries: number;
+}
+
+export interface Issue {
+  number: number;
+  title: string;
+  body: string;
+  url: string;
+}
+
+export type JobStatus = "done" | "paused" | "budget_exceeded" | "refused_daily_cap" | "failed";
+
+export interface JobResult {
+  issue: number;
+  status: JobStatus;
+  attempts: number;
+  costUsd: number;
+  summary: string;
+  pullRequest?: string;
+  cacheBreaks: string[];
+}
+
+export interface LedgerEntry {
+  day: string;
+  issue: number;
+  costUsd: number;
+  status: JobStatus;
+}
+
+export interface JobDeps {
+  /** Runs claude with these args in the repo; returns stdout. */
+  claude: (args: string[], env: Record<string, string>) => string;
+  /** Open PR that closes this issue, if any. */
+  findPullRequest: (issue: number) => string | undefined;
+  comment: (issue: number, text: string) => void;
+  notify: (event: string, text: string) => void;
+  now: () => Date;
+}
+
+export const JOB_ALLOWED_TOOLS = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Edit",
+  "Write",
+  "Agent",
+  "TodoWrite",
+  "Bash(npm run *)",
+  "Bash(npm test *)",
+  "Bash(npm ci)",
+  "Bash(npx vitest *)",
+  "Bash(npx tsc *)",
+  "Bash(git status *)",
+  "Bash(git diff *)",
+  "Bash(git log *)",
+  "Bash(git switch *)",
+  "Bash(git add *)",
+  "Bash(git commit *)",
+  "Bash(git push *)",
+  "Bash(git pull *)",
+  "Bash(gh pr create *)",
+  "Bash(gh pr view *)",
+  "Bash(gh pr checks *)",
+  "Bash(gh issue view *)",
+  "Bash(ls *)",
+  "Bash(cat *)",
+  "Bash(grep *)",
+  "Bash(mkdir *)",
+];
+
+export function jobPrompt(issue: Issue, day: string): string {
+  return [
+    `Job: GitHub issue #${issue.number}. Date: ${day}.`,
+    `Title: ${issue.title}`,
+    "",
+    issue.body.trim() || "(no description)",
+    "",
+    `Deliver it as a pull request: branch ${issue.number}-<slug>, body with "Closes #${issue.number}", every check green.`,
+    "Do not merge: the owner merges. Decisions that are the owner's go through decision cards.",
+  ].join("\n");
+}
+
+export function buildJobArgs(issue: Issue, day: string, maxUsd: number): string[] {
+  return [
+    "-p",
+    jobPrompt(issue, day),
+    "--agent",
+    "lead",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--no-session-persistence",
+    "--max-budget-usd",
+    maxUsd.toFixed(2),
+    "--permission-mode",
+    "acceptEdits",
+    "--allowedTools",
+    ...JOB_ALLOWED_TOOLS,
+  ];
+}
+
+const ledgerFile = (root: string) => join(root, ".factory", "runs", "ledger.jsonl");
+
+export function readLedger(root: string): LedgerEntry[] {
+  const f = ledgerFile(root);
+  if (!existsSync(f)) return [];
+  return readFileSync(f, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as LedgerEntry);
+}
+
+export function spentOn(ledger: LedgerEntry[], day: string): number {
+  return ledger.filter((e) => e.day === day).reduce((s, e) => s + e.costUsd, 0);
+}
+
+/** How a run ended, and whether another attempt makes sense. */
+export function classifyRun(usage: RunUsage, stdout: string): { status: JobStatus; retry: boolean } {
+  if (usage.ok) return { status: "done", retry: false };
+  if (usage.subtype === "error_max_budget_usd") return { status: "budget_exceeded", retry: false };
+  // The approval bridge interrupts the run while it waits for the owner: a pause, not a crash.
+  if (/Paused: /.test(stdout)) return { status: "paused", retry: false };
+  return { status: "failed", retry: true };
+}
+
+export function runJob(root: string, issue: Issue, budgets: Budgets, deps: JobDeps): JobResult {
+  const day = deps.now().toISOString().slice(0, 10);
+  const spent = spentOn(readLedger(root), day);
+  const remainingToday = budgets.daily_max_usd - spent;
+  const base = { issue: issue.number, cacheBreaks: [] as string[] };
+
+  if (remainingToday <= 0) {
+    const r: JobResult = {
+      ...base,
+      status: "refused_daily_cap",
+      attempts: 0,
+      costUsd: 0,
+      summary: `Daily cap reached: $${spent.toFixed(2)} of $${budgets.daily_max_usd} spent today.`,
+    };
+    deps.notify("budget_warning", `Job #${issue.number} not started. ${r.summary}`);
+    deps.comment(
+      issue.number,
+      `🏭 Not started: ${r.summary} Re-label tomorrow or raise the cap in factory/activation.yml.`,
+    );
+    return r;
+  }
+
+  const dir = join(root, ".factory", "runs", `${issue.number}-${deps.now().getTime()}`);
+  mkdirSync(dir, { recursive: true });
+  let cost = 0;
+  let attempts = 0;
+  let status: JobStatus = "failed";
+  let summary = "";
+  const calls: CallUsage[] = [];
+
+  while (attempts <= budgets.max_retries) {
+    const cap = Math.min(budgets.job_max_usd - cost, remainingToday - cost);
+    if (cap <= 0.01) {
+      status = "budget_exceeded";
+      break;
+    }
+    attempts++;
+    const stdout = deps.claude(buildJobArgs(issue, day, cap), { FACTORY_HEADLESS: "1" });
+    writeFileSync(join(dir, `attempt-${attempts}.jsonl`), stdout);
+    const usage = parseClaudeOutput(stdout);
+    calls.push(...parseStream(stdout).calls);
+    cost += usage.costUsd;
+    summary = usage.summary;
+    const outcome = classifyRun(usage, stdout);
+    status = outcome.status;
+    if (!outcome.retry) break;
+  }
+
+  writeFileSync(join(dir, "usage.jsonl"), calls.map((c) => JSON.stringify(c)).join("\n") + "\n");
+  appendFileSync(
+    ledgerFile(root),
+    JSON.stringify({ day, issue: issue.number, costUsd: cost, status }) + "\n",
+  );
+
+  const cacheBreaks = findCacheBreaks(calls);
+  if (cacheBreaks.length)
+    deps.notify("cache_break", `Job #${issue.number}: ${cacheBreaks.join(", ")} stopped reading the cache.`);
+  const pullRequest = status === "done" ? deps.findPullRequest(issue.number) : undefined;
+
+  const headline: Record<JobStatus, string> = {
+    done: pullRequest ? `Pull request ready: ${pullRequest}` : "Finished, but no pull request was found.",
+    paused: "Paused: waiting for your answer on Telegram.",
+    budget_exceeded: `Stopped at the job budget ($${budgets.job_max_usd}).`,
+    refused_daily_cap: "Not started (daily cap).",
+    failed: `Failed after ${attempts} attempt(s).`,
+  };
+  const costLine = `Cost: $${cost.toFixed(2)} · attempts: ${attempts}`;
+  deps.comment(
+    issue.number,
+    `🏭 ${headline[status]}\n\n${costLine}${summary ? `\n\n${summary.slice(0, 1500)}` : ""}`,
+  );
+  deps.notify(
+    status === "budget_exceeded" ? "budget_warning" : "run_finished",
+    `#${issue.number}: ${headline[status]} ${costLine}`,
+  );
+
+  return { ...base, status, attempts, costUsd: cost, summary, pullRequest, cacheBreaks };
+}
