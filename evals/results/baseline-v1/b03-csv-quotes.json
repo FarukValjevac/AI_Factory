@@ -1,0 +1,32 @@
+{
+  "id": "b03-csv-quotes",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b03-csv-quotes-n01deB\n\n\n Test Files  5 passed (5)\n      Tests  12 passed (12)\n   Start at  14:00:16\n   Duration  161ms (transform 64%, import 22%, worker 8%, tests 6%)\n\nnpm notice run invoice-kit@1.0.0 check\nnpm notice run npm run typecheck && npm run test\nnpm notice run invoice-kit@1.0.0 typecheck\nnpm notice run tsc --noEmit\nnpm notice run invoice-kit@1.0.0 test\nnpm notice run vitest run\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 15,
+    "durationMs": 149219,
+    "costUsd": 0.7224107999999999,
+    "inputTokens": 26,
+    "outputTokens": 5199,
+    "cacheReadTokens": 211703,
+    "cacheCreationTokens": 15106,
+    "summary": "I fixed CSV cell escaping: an invoice number like `A\"1` now comes out as `\"A\"\"1\"`, so the row stays valid. `npm run check` passes (typecheck clean, 11 tests), and the reviewer approved it on the first round. Everything is committed on the `csv-quotes` branch and not merged.\n\n**The fix:** the cell formatter in `src/csv.ts` now puts quotes around any cell that contains a quote, comma, newline or carriage return, and doubles the quotes inside it. Cells without those characters are written exactly as before. All four columns go through it.\n\n**Tests:** I added tests for the quote, comma and both line-break cases, and for escaping in the date and status columns. The existing header-and-rows test still passes unchanged. The new tests were confirmed failing before the fix.\n\n**My choices** (also in the spec under \"Assumptions\"):\n- Rows still end with `\\n` rather than switching to the `\\r\\n` that RFC 4180 specifies, so existing output doesn't change.\n- Only cells that need quotes get them, not every cell.\n\n**Decisions taken for you**, logged in `EVAL_DECISIONS.md`:\n- **Formula injection:** the reviewer pointed out that the export doesn't defuse cells starting with `=`, `+`, `-` or `@`. An invoice number like `=HYPERLINK(...)` would run as a formula when the file is opened in Excel or Sheets. I left this for a follow-up job rather than widen this fix.\n- **Merge:** I recommend merging, but I left the branch unmerged and unpushed as the eval rules require.\n\nThe spec, plan and review are in `.factory/jobs/csv-quotes/`."
+  },
+  "interventions": 2,
+  "decisions": [
+    "security_exception (CSV formula injection `=`,`+`,`-`,`@` not neutralized, flagged by reviewer): accept for this job and schedule a follow-up job - outside the quoting bug fix; widening scope here would be a scope_change.",
+    "merge_to_main: approve, left on branch `csv-quotes` ready to merge - all acceptance criteria met, reviewer approved, npm run check green; eval rules say commit on a branch, no pushes."
+  ],
+  "reviewRounds": 1,
+  "diff": "diff --git a/src/csv.test.ts b/src/csv.test.ts\nindex e553f99..3470a29 100644\n--- a/src/csv.test.ts\n+++ b/src/csv.test.ts\n@@ -4,6 +4,38 @@ import { invoice } from \"./fixtures.js\";\n \n describe(\"toCsv\", () => {\n   it(\"writes header and rows\", () => {\n-    expect(toCsv([invoice()])).toBe(\"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\");\n+    expect(toCsv([invoice()])).toBe(\n+      \"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\",\n+    );\n+  });\n+\n+  it(\"wraps a cell with a quote in quotes and doubles the inner quote\", () => {\n+    expect(toCsv([invoice({ number: 'A\"1' })])).toBe(\n+      'date,number,amount,status\\n2026-12-01,\"A\"\"1\",238.00,open\\n',\n+    );\n+  });\n+\n+  it(\"wraps a cell with a comma in quotes\", () => {\n+    expect(toCsv([invoice({ number: \"A,1\" })])).toBe(\n+      'date,number,amount,status\\n2026-12-01,\"A,1\",238.00,open\\n',\n+    );\n+  });\n+\n+  it(\"wraps cells with a newline or carriage return in quotes and keeps the line break\", () => {\n+    expect(toCsv([invoice({ number: \"A\\n1\" })])).toBe(\n+      'date,number,amount,status\\n2026-12-01,\"A\\n1\",238.00,open\\n',\n+    );\n+    expect(toCsv([invoice({ number: \"A\\r1\" })])).toBe(\n+      'date,number,amount,status\\n2026-12-01,\"A\\r1\",238.00,open\\n',\n+    );\n+  });\n+\n+  it(\"escapes every column, not only number\", () => {\n+    const row = toCsv([\n+      invoice({ date: '2026,\"12\"', status: \"a,b\" as unknown as \"open\" }),\n+    ]);\n+    expect(row).toBe(\n+      'date,number,amount,status\\n\"2026,\"\"12\"\"\",2026-001,238.00,\"a,b\"\\n',\n+    );\n   });\n });\ndiff --git a/src/csv.ts b/src/csv.ts\nindex 4fd16dd..bf46db0 100644\n--- a/src/csv.ts\n+++ b/src/csv.ts\n@@ -3,12 +3,15 @@ import { formatCents } from \"./money.js\";\n \n const HEADER = \"date,number,amount,status\";\n \n+/** RFC 4180: quote only cells containing `\"`, `,`, `\\n` or `\\r`; double inner quotes. */\n function cell(value: string): string {\n-  return value;\n+  return /[\",\\r\\n]/.test(value) ? `\"${value.replaceAll('\"', '\"\"')}\"` : value;\n }\n \n /** CSV with header `date,number,amount,status`; amount is the invoice total. */\n export function toCsv(invoices: Invoice[]): string {\n-  const rows = invoices.map((i) => [i.date, i.number, formatCents(total(i)), i.status].map(cell).join(\",\"));\n+  const rows = invoices.map((i) =>\n+    [i.date, i.number, formatCents(total(i)), i.status].map(cell).join(\",\"),\n+  );\n   return [HEADER, ...rows].join(\"\\n\") + \"\\n\";\n }\n"
+}

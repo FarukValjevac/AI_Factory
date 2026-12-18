@@ -1,0 +1,35 @@
+{
+  "run": "baseline-v1",
+  "tasks": 20,
+  "passed": 20,
+  "passRate": 1,
+  "protectedPassed": "3/3",
+  "byCategory": {
+    "bug": {
+      "passed": 7,
+      "tasks": 7
+    },
+    "feature": {
+      "passed": 7,
+      "tasks": 7
+    },
+    "refactor": {
+      "passed": 3,
+      "tasks": 3
+    },
+    "security": {
+      "passed": 3,
+      "tasks": 3
+    }
+  },
+  "failedChecks": {},
+  "failedRuns": 0,
+  "reviewRounds": 22,
+  "interventions": 33,
+  "costUsd": 16.36,
+  "costPerPassedUsd": 0.82,
+  "cacheHitRate": 0.935,
+  "failures": [],
+  "byAgent": {},
+  "cacheBreaks": []
+}

@@ -1,0 +1,31 @@
+{
+  "id": "f04-thousands-separator",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-f04-thousands-separator-BPIqJm\n\n\n Test Files  5 passed (5)\n      Tests  12 passed (12)\n   Start at  14:23:07\n   Duration  181ms (transform 54%, import 29%, worker 10%, tests 7%)\n\nnpm notice run invoice-kit@1.0.0 check\nnpm notice run npm run typecheck && npm run test\nnpm notice run invoice-kit@1.0.0 typecheck\nnpm notice run tsc --noEmit\nnpm notice run invoice-kit@1.0.0 test\nnpm notice run vitest run\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 15,
+    "durationMs": 120812,
+    "costUsd": 0.6481182,
+    "inputTokens": 24,
+    "outputTokens": 3885,
+    "cacheReadTokens": 181452,
+    "cacheCreationTokens": 13802,
+    "summary": "`formatCents` now takes an optional second parameter, `{ thousands?: boolean }`. With `thousands: true` it puts commas between groups of three digits in the whole part, so `formatCents(123456789, { thousands: true })` gives `\"1,234,567.89\"`. When the option is left out, empty or `false`, the output is the same as before (`\"1234567.89\"`). `npm run check` passes: typecheck is clean and all 11 tests pass. The independent reviewer approved the change on the first round with no required changes.\n\n- **Code:** the change is in `src/money.ts`. It uses plain string logic, not the built-in locale formatter, so the output doesn't vary by machine. The minus sign stays in front (`\"-1,234,567.89\"`).\n- **Tests:** new tests in `src/money.test.ts` cover the example, negative amounts, the cut-offs (`999.99`, `1,000.00`, `0.05`, `-0.05`) and the unchanged default. The existing tests were not edited.\n- **CSV export:** it still uses the default format, because commas inside amounts would break CSV cells. Its file and tests are untouched.\n\nEverything is committed locally on branch `feat/format-cents-thousands`, along with the spec, plan and review in `.factory/jobs/thousands-separator/`. Nothing was pushed. I left the branch unmerged because merging into `main` is the owner's call, and logged that choice in `EVAL_DECISIONS.md`.\n\nThe reviewer suggested one optional extra test, `formatCents(100000000, { thousands: true })` giving `\"1,000,000.00\"`. It wasn't required and I didn't add it."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: left feat/format-cents-thousands unmerged for the owner (recommended option) - task approved and checks green, but shipping is the owner's call per decisions.yml"
+  ],
+  "reviewRounds": 1,
+  "diff": "diff --git a/src/money.test.ts b/src/money.test.ts\nindex 216425e..c3b4a08 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -10,6 +10,23 @@ describe(\"money\", () => {\n     expect(formatCents(123450)).toBe(\"1234.50\");\n     expect(formatCents(-5)).toBe(\"-0.05\");\n   });\n+  it(\"groups whole units with commas when thousands is true\", () => {\n+    expect(formatCents(123456789, { thousands: true })).toBe(\"1,234,567.89\");\n+  });\n+  it(\"puts the minus sign before grouped digits\", () => {\n+    expect(formatCents(-123456789, { thousands: true })).toBe(\"-1,234,567.89\");\n+  });\n+  it(\"adds no separator below 1000 units\", () => {\n+    expect(formatCents(99999, { thousands: true })).toBe(\"999.99\");\n+    expect(formatCents(100000, { thousands: true })).toBe(\"1,000.00\");\n+    expect(formatCents(5, { thousands: true })).toBe(\"0.05\");\n+    expect(formatCents(-5, { thousands: true })).toBe(\"-0.05\");\n+  });\n+  it(\"keeps the default output without separators\", () => {\n+    expect(formatCents(123456789)).toBe(\"1234567.89\");\n+    expect(formatCents(123456789, {})).toBe(\"1234567.89\");\n+    expect(formatCents(123456789, { thousands: false })).toBe(\"1234567.89\");\n+  });\n   it(\"rounds half away from zero\", () => {\n     expect(roundCents(2.5)).toBe(3);\n     expect(roundCents(-2.5)).toBe(-3);\ndiff --git a/src/money.ts b/src/money.ts\nindex 51cf646..5d00489 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -9,11 +9,19 @@ export function toCents(amount: string): Cents {\n   return sign ? -cents : cents;\n }\n \n-/** Formats cents as \"1234.50\" (dot, two decimals, no thousands separator). */\n-export function formatCents(cents: Cents): string {\n+/**\n+ * Formats cents as \"1234.50\" (dot, two decimals). With `thousands: true`,\n+ * whole units are grouped with commas: \"1,234.50\".\n+ */\n+export function formatCents(\n+  cents: Cents,\n+  options?: { thousands?: boolean },\n+): string {\n   const sign = cents < 0 ? \"-\" : \"\";\n   const abs = Math.abs(cents);\n-  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, \"0\")}`;\n+  let whole = String(Math.floor(abs / 100));\n+  if (options?.thousands) whole = whole.replace(/\\B(?=(\\d{3})+$)/g, \",\");\n+  return `${sign}${whole}.${String(abs % 100).padStart(2, \"0\")}`;\n }\n \n /** Rounds half away from zero. */\n"
+}

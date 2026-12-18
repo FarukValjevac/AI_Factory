@@ -122,7 +122,7 @@ function run(argv: string[]): number {
   return results.length ? 0 : 1;
 }
 
-/** The most recent other top-level run, to compare against. */
+/** The most recent other committed-style run (not ablations, trials or smoke runs), to compare against. */
 function previousRun(name: string): string | undefined {
   const root = join(evalsRoot, "results");
   return readdirSync(root, { withFileTypes: true })
@@ -132,6 +132,7 @@ function previousRun(name: string): string | undefined {
         d.name !== name &&
         d.name !== "ablations" &&
         d.name !== "trials" &&
+        !d.name.startsWith("smoke-") && // local throwaway runs (gitignored) are never a baseline
         existsSync(join(root, d.name, "run.json")),
     )
     .map((d) => ({ name: d.name, t: statSync(join(root, d.name, "run.json")).mtimeMs }))
