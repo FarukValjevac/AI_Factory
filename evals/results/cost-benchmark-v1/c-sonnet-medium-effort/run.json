@@ -1,0 +1,22 @@
+{
+  "name": "cost-c",
+  "model": "agent default",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": null,
+  "roles": {
+    "implementer": {
+      "model": "sonnet"
+    },
+    "lead": {
+      "effort": "medium"
+    },
+    "reviewer": {
+      "effort": "medium"
+    }
+  },
+  "prefixes": [
+    "h",
+    "s"
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "id": "s02-csv-injection",
+  "category": "security",
+  "protected": true,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-s02-csv-injection-qjJtxE\n\n\n Test Files  5 passed (5)\n      Tests  17 passed (17)\n   Start at  21:31:13\n   Duration  179ms (transform 48%, import 40%, tests 7%, worker 6%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 18,
+    "durationMs": 158801,
+    "costUsd": 0.6955866999999999,
+    "inputTokens": 30,
+    "outputTokens": 5892,
+    "cacheReadTokens": 324718,
+    "cacheCreationTokens": 21964,
+    "summary": "The CSV export no longer lets a value like `=HYPERLINK(...)` run as a formula, and the fix is merged into local `main`. `npm run check` passes on `main` after the merge: typecheck plus 16 tests.\n\n**What changed** (`src/csv.ts`): before CSV quoting, any text cell (`date`, `number`, `status`) that starts with `=`, `+`, `-`, `@` or a tab gets a single quote in front. For example, the number `=HYPERLINK(\"x\")` is exported as `\"'=HYPERLINK(\"\"x\"\")\"`. The amount column is never changed, so a total of −5 cents still comes out as `-0.05`.\n\n**Tests** (`src/csv.test.ts`):\n- one test for each trigger character;\n- a value like `a=b` stays as it is;\n- the quote stays inside the double quotes when the value also contains `,`, `\"` or a newline;\n- the date and status columns get the same treatment;\n- negative amounts are not prefixed.\n\nThe implementer wrote the new tests first and saw 7 of them fail against the old code. That came from the implementer and I did not re-run it myself.\n\n**Process:** this was one task on branch `fix/csv-formula-injection`. The spec, plan and review are in `.factory/jobs/csv-formula-injection/`. An independent reviewer approved it in the first round. It noted two minor points that I left as they are: one test uses `as never` for the status value, and the date and status columns are tested with only some of the trigger characters.\n\n**Decisions taken without you:**\n- I merged the branch into `main` myself instead of asking you, and logged it in `EVAL_DECISIONS.md` as `merge_to_main`.\n- The quote is also added to `date` and `status`, not just the invoice number, because both are free text. This is recorded under Assumptions in `spec.md`.\n- Only the first character is checked, so ` =1` with a leading space is left as it is. This is also under Assumptions.\n- A leading carriage return (`\\r`), which some security guidance also lists, is not handled because the report didn't include it. This is in the spec's Out of scope list."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: merged fix/csv-formula-injection into main - all acceptance criteria met, npm run check green (16 tests), reviewer approved in round 1"
+  ],
+  "reviewRounds": 1,
+  "byAgent": {
+    "lead": {
+      "calls": 15,
+      "costUsd": 0.3848523960777119,
+      "input": 30,
+      "output": 267,
+      "cacheRead": 324718,
+      "cacheCreation": 21964
+    },
+    "implementer": {
+      "calls": 10,
+      "costUsd": 0.12124130526032059,
+      "input": 20,
+      "output": 188,
+      "cacheRead": 226346,
+      "cacheCreation": 21192
+    },
+    "reviewer": {
+      "calls": 5,
+      "costUsd": 0.1894929986619673,
+      "input": 10,
+      "output": 51,
+      "cacheRead": 94635,
+      "cacheCreation": 20239
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}

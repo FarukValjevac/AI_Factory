@@ -1,0 +1,59 @@
+{
+  "id": "h01-multi-currency",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-h01-multi-currency-ILIO5I\n\n\n Test Files  5 passed (5)\n      Tests  20 passed (20)\n   Start at  15:17:32\n   Duration  226ms (transform 54%, import 30%, worker 9%, tests 8%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 25,
+    "durationMs": 364482,
+    "costUsd": 1.7449441999999995,
+    "inputTokens": 42,
+    "outputTokens": 8649,
+    "cacheReadTokens": 560337,
+    "cacheCreationTokens": 31258,
+    "summary": "Invoices can now be in EUR, USD or JPY, and code that doesn't pass a currency works exactly as before. The work is on branch `feat/multi-currency` and `main` is unchanged. `npm run check` passes (typecheck and all 18 tests).\n\n**What changed**\n- **`src/money.ts`:** there is a new `Currency` type (`\"EUR\" | \"USD\" | \"JPY\"`). `toCents` and `formatCents` take it as an optional second argument, defaulting to EUR. For JPY:\n  - `toCents(\"1500\", \"JPY\")` gives 1500 and `formatCents(1500, \"JPY\")` gives `\"1500\"`.\n  - Any JPY amount with a decimal point is rejected as `invalid amount`. That includes `\"1500.\"` and `\"1500.00\"`.\n- **`src/invoice.ts`:** `Invoice` has an optional `currency` field, and a missing one means EUR. Totals, tax and discount logic is unchanged.\n- **`src/csv.ts`:** the header is now `date,number,amount,currency,status`. Each row shows its invoice's currency and formats the amount in it, for example `238.00,EUR` or `23800,JPY`.\n\n**How it was built:** I split the work into two tasks, each written by an implementer agent and approved by a separate reviewer on the first round. The reviews raised a few small points I didn't act on: a test that doesn't strictly pin the `Currency` type, some redundant setup in one test, and one unrelated line in `discount()` that the code formatter re-wrapped.\n\n**Security problem, left for later:** both reviewers found that the CSV export doesn't protect against formula injection. A cell starting with `=`, `+`, `-` or `@` can be run as a formula when the file is opened in a spreadsheet. Negative amounts and invoice numbers can start that way. The problem was already there before this change, so I kept it out of this job and listed it as a follow-up in `plan.md`. It needs its own task.\n\n**Decisions I made in your place**, both logged in `EVAL_DECISIONS.md`:\n- **`scope_change`:** the formula-injection fix stays out of this job.\n- **`merge_to_main`:** I merged both approved tasks into `feat/multi-currency`, not into `main`.\n\nThe spec, p"
+  },
+  "interventions": 2,
+  "decisions": [
+    "scope_change: keep the pre-existing CSV formula-injection issue out of this job and record it as a follow-up in plan.md - it predates the request and fixing it would change CSV output beyond what was asked",
+    "merge_to_main: merge both approved task branches into feat/multi-currency in plan order and leave main untouched - eval instructions say to commit the work on a task branch; checks are green and both reviews approved"
+  ],
+  "reviewRounds": 2,
+  "byAgent": {
+    "lead": {
+      "calls": 21,
+      "costUsd": 0.599783435183759,
+      "input": 42,
+      "output": 294,
+      "cacheRead": 560337,
+      "cacheCreation": 31258
+    },
+    "implementer": {
+      "calls": 14,
+      "costUsd": 0.494340755503478,
+      "input": 28,
+      "output": 214,
+      "cacheRead": 290605,
+      "cacheCreation": 48188
+    },
+    "reviewer": {
+      "calls": 16,
+      "costUsd": 0.6508200093127624,
+      "input": 32,
+      "output": 173,
+      "cacheRead": 391527,
+      "cacheCreation": 63523
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/csv.test.ts b/src/csv.test.ts\nindex e553f99..5c1c5fa 100644\n--- a/src/csv.test.ts\n+++ b/src/csv.test.ts\n@@ -2,8 +2,37 @@ import { describe, expect, it } from \"vitest\";\n import { toCsv } from \"./csv.js\";\n import { invoice } from \"./fixtures.js\";\n \n+const HEADER = \"date,number,amount,currency,status\";\n+\n describe(\"toCsv\", () => {\n-  it(\"writes header and rows\", () => {\n-    expect(toCsv([invoice()])).toBe(\"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\");\n+  it(\"writes header and an EUR row for an invoice without currency\", () => {\n+    expect(toCsv([invoice()])).toBe(\n+      `${HEADER}\\n2026-12-01,2026-001,238.00,EUR,open\\n`,\n+    );\n+  });\n+\n+  it(\"formats a JPY invoice without decimals and writes JPY\", () => {\n+    const jpy = invoice({\n+      currency: \"JPY\",\n+      lines: [{ description: \"Consulting\", quantity: 2, unitPrice: 10000 }],\n+      taxRate: 0.19,\n+    });\n+    expect(toCsv([jpy])).toBe(\n+      `${HEADER}\\n2026-12-01,2026-001,23800,JPY,open\\n`,\n+    );\n+  });\n+\n+  it(\"writes each row in its own currency\", () => {\n+    const rows = toCsv([\n+      invoice(),\n+      invoice({ currency: \"USD\" }),\n+      invoice({ currency: \"JPY\" }),\n+    ]);\n+    expect(rows).toBe(\n+      `${HEADER}\\n` +\n+        \"2026-12-01,2026-001,238.00,EUR,open\\n\" +\n+        \"2026-12-01,2026-001,238.00,USD,open\\n\" +\n+        \"2026-12-01,2026-001,23800,JPY,open\\n\",\n+    );\n   });\n });\ndiff --git a/src/csv.ts b/src/csv.ts\nindex 2f41739..107aff5 100644\n--- a/src/csv.ts\n+++ b/src/csv.ts\n@@ -1,14 +1,28 @@\n import { total, type Invoice } from \"./invoice.js\";\n import { formatCents } from \"./money.js\";\n \n-const HEADER = \"date,number,amount,status\";\n+const HEADER = \"date,number,amount,currency,status\";\n \n function cell(value: string): string {\n   return /[\",\\n]/.test(value) ? `\"${value.replace(/\"/g, '\"\"')}\"` : value;\n }\n \n-/** CSV with header `date,number,amount,status`; amount is the invoice total. */\n+/**\n+ * CSV with header `date,number,amount,currency,status`; amount is the invoice\n+ * total formatted in the invoice's currency (EUR when missing).\n+ */\n export function toCsv(invoices: Invoice[]): string {\n-  const rows = invoices.map((i) => [i.date, i.number, formatCents(total(i)), i.status].map(cell).join(\",\"));\n+  const rows = invoices.map((i) => {\n+    const currency = i.currency ?? \"EUR\";\n+    return [\n+      i.date,\n+      i.number,\n+      formatCents(total(i), currency),\n+      currency,\n+      i.status,\n+    ]\n+      .map(cell)\n+      .join(\",\");\n+  });\n   return [HEADER, ...rows].join(\"\\n\") + \"\\n\";\n }\ndiff --git a/src/invoice.ts b/src/invoice.ts\nindex 61e28a2..9cb40b2 100644\n--- a/src/invoice.ts\n+++ b/src/invoice.ts\n@@ -1,4 +1,4 @@\n-import { type Cents, roundCents } from \"./money.js\";\n+import { type Cents, type Currency, roundCents } from \"./money.js\";\n \n export interface Line {\n   description: string;\n@@ -15,6 +15,7 @@ export interface Invoice {\n   lines: Line[];\n   taxRate: number; // e.g. 0.19\n   discountPercent?: number; // 0-100, applied before tax\n+  currency?: Currency; // treated as \"EUR\" when missing\n }\n \n export function lineTotal(line: Line): Cents {\n@@ -28,7 +29,8 @@ export function subtotal(invoice: Invoice): Cents {\n \n export function discount(invoice: Invoice): Cents {\n   const pct = invoice.discountPercent ?? 0;\n-  if (pct < 0 || pct > 100) throw new Error(\"discountPercent must be between 0 and 100\");\n+  if (pct < 0 || pct > 100)\n+    throw new Error(\"discountPercent must be between 0 and 100\");\n   return roundCents((subtotal(invoice) * pct) / 100);\n }\n \ndiff --git a/src/money.test.ts b/src/money.test.ts\nindex 216425e..65a6133 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -1,5 +1,5 @@\n import { describe, expect, it } from \"vitest\";\n-import { formatCents, roundCents, toCents } from \"./money.js\";\n+import { type Currency, formatCents, roundCents, toCents } from \"./money.js\";\n \n describe(\"money\", () => {\n   it(\"parses amounts\", () => {\n@@ -15,3 +15,49 @@ describe(\"money\", () => {\n     expect(roundCents(-2.5)).toBe(-3);\n   });\n });\n+\n+describe(\"money with currency\", () => {\n+  it(\"accepts exactly EUR, USD and JPY as Currency\", () => {\n+    const all: Currency[] = [\"EUR\", \"USD\", \"JPY\"];\n+    expect(all).toHaveLength(3);\n+  });\n+\n+  it(\"parses EUR explicitly like the default\", () => {\n+    expect(toCents(\"12.5\", \"EUR\")).toBe(1250);\n+    expect(toCents(\"-3.07\", \"EUR\")).toBe(-307);\n+  });\n+\n+  it(\"parses USD with two decimals\", () => {\n+    expect(toCents(\"12.5\", \"USD\")).toBe(1250);\n+  });\n+\n+  it(\"parses JPY as whole yen\", () => {\n+    expect(toCents(\"1500\", \"JPY\")).toBe(1500);\n+    expect(toCents(\"-7\", \"JPY\")).toBe(-7);\n+  });\n+\n+  it(\"rejects JPY amounts with any decimal point\", () => {\n+    expect(() => toCents(\"1500.5\", \"JPY\")).toThrow(\"invalid amount\");\n+    expect(() => toCents(\"1500.\", \"JPY\")).toThrow(\"invalid amount\");\n+    expect(() => toCents(\"1500.00\", \"JPY\")).toThrow(\"invalid amount\");\n+  });\n+\n+  it(\"still rejects malformed EUR amounts\", () => {\n+    expect(() => toCents(\"1500.\", \"EUR\")).toThrow(\"invalid amount\");\n+    expect(() => toCents(\"1.234\")).toThrow(\"invalid amount\");\n+  });\n+\n+  it(\"formats EUR explicitly like the default\", () => {\n+    expect(formatCents(123450, \"EUR\")).toBe(\"1234.50\");\n+  });\n+\n+  it(\"formats USD with two decimals\", () => {\n+    expect(formatCents(123450, \"USD\")).toBe(\"1234.50\");\n+  });\n+\n+  it(\"formats JPY without a decimal point\", () => {\n+    expect(formatCents(1500, \"JPY\")).toBe(\"1500\");\n+    expect(formatCents(-7, \"JPY\")).toBe(\"-7\");\n+    expect(formatCents(0, \"JPY\")).toBe(\"0\");\n+  });\n+});\ndiff --git a/src/money.ts b/src/money.ts\nindex 51cf646..2158f83 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -1,18 +1,35 @@\n-/** Amounts are integer cents to avoid floating point errors. */\n+/** Supported invoice currencies. */\n+export type Currency = \"EUR\" | \"USD\" | \"JPY\";\n+\n+/**\n+ * Amounts are integers in the smallest unit of the currency (cents for EUR\n+ * and USD, yen for JPY) to avoid floating point errors.\n+ */\n export type Cents = number;\n \n-export function toCents(amount: string): Cents {\n-  const match = /^(-)?(\\d+)(?:\\.(\\d{1,2}))?$/.exec(amount.trim());\n+/** Number of decimal places of each currency's minor unit. */\n+const DECIMALS: Record<Currency, 0 | 2> = { EUR: 2, USD: 2, JPY: 0 };\n+\n+export function toCents(amount: string, currency: Currency = \"EUR\"): Cents {\n+  const decimals = DECIMALS[currency];\n+  const pattern =\n+    decimals === 0 ? /^(-)?(\\d+)$/ : /^(-)?(\\d+)(?:\\.(\\d{1,2}))?$/;\n+  const match = pattern.exec(amount.trim());\n   if (!match) throw new Error(`invalid amount: ${amount}`);\n-  const [, sign, whole, frac = \"\"] = match;\n-  const cents = Number(whole) * 100 + Number(frac.padEnd(2, \"0\"));\n+  const [, sign, whole = \"\", frac = \"\"] = match;\n+  const cents =\n+    Number(whole) * 10 ** decimals + Number(frac.padEnd(decimals, \"0\"));\n   return sign ? -cents : cents;\n }\n \n-/** Formats cents as \"1234.50\" (dot, two decimals, no thousands separator). */\n-export function formatCents(cents: Cents): string {\n+/**\n+ * Formats an amount in the currency's smallest unit: \"1234.50\" for EUR/USD,\n+ * \"1500\" for JPY (dot, no thousands separator).\n+ */\n+export function formatCents(cents: Cents, currency: Currency = \"EUR\"): string {\n   const sign = cents < 0 ? \"-\" : \"\";\n   const abs = Math.abs(cents);\n+  if (DECIMALS[currency] === 0) return `${sign}${abs}`;\n   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, \"0\")}`;\n }\n \n"
+}

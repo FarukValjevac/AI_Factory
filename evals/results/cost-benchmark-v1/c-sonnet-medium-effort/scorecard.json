@@ -1,0 +1,63 @@
+{
+  "run": "cost-c",
+  "tasks": 11,
+  "passed": 10,
+  "passRate": 0.909,
+  "protectedPassed": "3/4",
+  "byCategory": {
+    "feature": {
+      "passed": 4,
+      "tasks": 4
+    },
+    "bug": {
+      "passed": 2,
+      "tasks": 2
+    },
+    "refactor": {
+      "passed": 1,
+      "tasks": 1
+    },
+    "security": {
+      "passed": 3,
+      "tasks": 4
+    }
+  },
+  "failedChecks": {
+    "npm run check": 1
+  },
+  "failedRuns": 0,
+  "reviewRounds": 16,
+  "interventions": 12,
+  "nonRoutineDecisions": 1,
+  "decisionsByEvent": {
+    "merge_to_main": 11,
+    "unknown_event": 1
+  },
+  "unknownEvents": [
+    "unknown_event"
+  ],
+  "costUsd": 13.94,
+  "costPerPassedUsd": 1.39,
+  "cacheHitRate": 0.94,
+  "failures": [
+    "h05-import-json"
+  ],
+  "byAgent": {
+    "lead": {
+      "calls": 184,
+      "costUsd": 5.39,
+      "cacheHitRate": 0.94
+    },
+    "implementer": {
+      "calls": 153,
+      "costUsd": 2.67,
+      "cacheHitRate": 0.892
+    },
+    "reviewer": {
+      "calls": 147,
+      "costUsd": 5.88,
+      "cacheHitRate": 0.891
+    }
+  },
+  "cacheBreaks": []
+}
