@@ -43,6 +43,7 @@
   },
   "enabledPlugins": {
     "github-story-to-merge@agent-skills": true,
-    "agents-md-from-codebase@agent-skills": true
+    "agents-md-from-codebase@agent-skills": true,
+    "engineering-standards@agent-skills": true
   }
 }
