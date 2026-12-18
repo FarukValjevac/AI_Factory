@@ -22,7 +22,7 @@ Run `npm run check` before every pull request. Never open a PR on red.
 - `scripts/`: CLI entry points run with `tsx`.
 - `.claude/agents/`: roles `lead` (run as main session: `claude --agent lead`), `implementer`, `reviewer`, `clerk`.
 - `.claude/skills/decision-card/`: the only local skill (it calls this repo's CLI). `testing-strategy`, `security-baseline`,
-  `stack-typescript` come from the owner's `agent-skills` marketplace (plugin `engineering-standards`); change them there.
+  `stack-typescript` come from the owner's `faruk-agent-skills` marketplace (plugin `engineering-standards`); change them there.
 - `factory/`: `activation.yml` (roles per job type, caps, escalation), `context-budgets.yml`, `templates/` (spec, plan, review), `golden-examples/`. Validated by tests.
 - `.factory/jobs/<job>/`: a job's spec, plan and reviews, committed with its PR.
 - `.claude/settings.json` + `.claude/hooks/`: hooks (below).
@@ -31,7 +31,7 @@ Run `npm run check` before every pull request. Never open a PR on red.
 
 ## Workflow
 
-- Every change starts as a GitHub issue, lives on branch `<issue>-<slug>`, lands via PR with `Closes #<n>` (skill: `github-story-to-merge`, from the owner's `agent-skills` marketplace, enabled in `.claude/settings.json`).
+- Every change starts as a GitHub issue, lives on branch `<issue>-<slug>`, lands via PR with `Closes #<n>` (skill: `github-story-to-merge`, from the owner's `faruk-agent-skills` marketplace, enabled in `.claude/settings.json`).
 - PR titles and commits use a prefix: `feat:` `fix:` `test:` `docs:` `refactor:` `ci:` `chore:`.
 - One concern per PR. Unrelated fixes become new issues.
 - A PR that delivers a step in the README owner guide (`Usage`) flips it from 🚧 to ✅ and updates the instructions.
