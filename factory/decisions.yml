@@ -1,0 +1,45 @@
+# What the owner decides (ask), hears about (fyi), or never sees (never).
+# The Lead and Clerk check this before acting. Unknown events default to `ask`.
+# Timeouts never pick an option: when they run out, the work pauses.
+
+defaults:
+  unknown_event: ask
+  timeout_minutes: 240
+  on_timeout: pause
+
+ask:
+  - event: merge_to_main
+    why: Shipping is the owner's call
+  - event: deploy
+    why: Production changes
+    timeout_minutes: 720
+  - event: architecture_choice
+    why: Hard to reverse; shapes everything after it
+  - event: new_dependency
+    why: Cost, licence and supply-chain risk
+  - event: spend_over_limit
+    why: Real money
+    limit_usd: 5
+  - event: security_exception
+    why: A baseline item cannot be met
+  - event: delete_data
+    why: Irreversible
+  - event: scope_change
+    why: The spec no longer matches the request
+  - event: escalation
+    why: An agent is stuck after its retries
+  - event: agent_or_skill_change
+    why: Changes how the factory itself behaves
+
+fyi:
+  - event: pr_opened
+  - event: ci_failed_repeatedly
+  - event: run_finished
+  - event: cache_break
+  - event: budget_warning
+
+never:
+  - event: formatting
+  - event: test_fix_within_task
+  - event: refactor_within_task
+  - event: dependency_patch_update
