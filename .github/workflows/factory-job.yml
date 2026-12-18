@@ -1,0 +1,90 @@
+name: Factory job
+
+# Label an issue `factory` and the factory works it headless: the Lead plans, the Implementer opens a
+# pull request, the Reviewer checks it. Owner decisions arrive on Telegram; no answer pauses the job.
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: factory-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Work the issue
+    # Only the repository owner can start a paid run.
+    if: github.event.label.name == 'factory' && github.event.sender.login == github.repository_owner
+    runs-on: ubuntu-latest
+    # Long enough for an owner decision (4 h policy timeout) plus the work.
+    timeout-minutes: 330
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # PRs opened with the default token do not trigger CI; a fine-grained token with
+      # contents, pull requests and issues (read/write) on this repo fixes that.
+      GH_TOKEN: ${{ secrets.FACTORY_GH_TOKEN || github.token }}
+      FACTORY_TELEGRAM_BOT_TOKEN: ${{ secrets.FACTORY_TELEGRAM_BOT_TOKEN }}
+      FACTORY_TELEGRAM_OWNER_ID: ${{ secrets.FACTORY_TELEGRAM_OWNER_ID }}
+    steps:
+      - name: Require the API key
+        if: env.ANTHROPIC_API_KEY == ''
+        run: |
+          gh issue comment ${{ github.event.issue.number }} --repo ${{ github.repository }} \
+            --body "🏭 Not started: add the ANTHROPIC_API_KEY repository secret (README, Step 1d)."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.FACTORY_GH_TOKEN || github.token }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Claude Code and the owner's skills
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude plugin marketplace add FarukValjevac/agent-skills
+          for p in engineering-standards github-story-to-merge agents-md-from-codebase; do
+            claude plugin install "$p@faruk-agent-skills"
+          done
+
+      - name: Git identity
+        run: |
+          git config user.name "ai-factory[bot]"
+          git config user.email "ai-factory@users.noreply.github.com"
+
+      # The daily budget needs today's earlier spend: keep the ledger in the Actions cache.
+      - id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: .factory/runs/ledger.jsonl
+          key: factory-ledger-${{ steps.day.outputs.day }}-${{ github.run_id }}
+          restore-keys: factory-ledger-${{ steps.day.outputs.day }}-
+
+      - name: Run the job
+        id: job
+        run: npm run -s factory -- run-issue ${{ github.event.issue.number }}
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .factory/runs/ledger.jsonl
+          key: factory-ledger-${{ steps.day.outputs.day }}-${{ github.run_id }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: factory-run-${{ github.event.issue.number }}
+          path: .factory/runs/
+          retention-days: 14

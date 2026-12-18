@@ -41,7 +41,9 @@ This is the owner's guide. ✅ = works today · 🚧 = planned, with the issue t
 Pick one of two ways:
 
 - **From your laptop or phone (interactive):** in your project, run `claude --agent lead --channels plugin:telegram@claude-plugins-official`, then write the request in Telegram or the terminal, e.g. _"Add CSV export to the invoices page"_. The Lead writes a spec and a plan, then delegates. ✅ inside this repo · 🚧 other projects need the plugin [#75](https://github.com/FarukValjevac/AI_Factory/issues/75)
-- **From GitHub (hands-off):** open an issue in your project describing what you want and add the `factory` label. The factory picks it up and works without an open terminal. 🚧 [#36](https://github.com/FarukValjevac/AI_Factory/issues/36)
+- **From GitHub (hands-off):** open an issue describing what you want and add the `factory` label. A GitHub Action works it headless and comments on the issue: the pull request link, or why it paused or stopped. Only you (the repo owner) can start a run. ✅ in this repo, once these repository secrets exist: `ANTHROPIC_API_KEY` (required), `FACTORY_TELEGRAM_BOT_TOKEN` and `FACTORY_TELEGRAM_OWNER_ID` (for decisions), `FACTORY_GH_TOKEN` (a fine-grained token, so CI runs on the factory's pull requests). 🚧 other projects need the plugin [#75](https://github.com/FarukValjevac/AI_Factory/issues/75)
+- **From the terminal, same flow:** `npm run factory -- run-issue <n>`.
+- **Budgets:** `factory/activation.yml` → `budgets` (per job, per day, retries). A job stops when it hits its budget; the check runs after each model call, so it can overshoot by one call. Spend is recorded in `.factory/runs/ledger.jsonl`.
 
 ### Step 3: Answer decisions on your phone
 
