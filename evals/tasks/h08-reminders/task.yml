@@ -1,0 +1,84 @@
+id: "h08-reminders"
+category: "feature"
+title: "Payment reminders"
+fixture: "invoice-kit"
+prompt: |
+  Add `sendReminders(invoices, send, options?)` in a new file `src/reminders.ts`. `send(invoice): Promise<void>` sends one payment reminder e-mail. Only open invoices get a reminder.
+
+  Sending is slow, so keep up to `options.concurrency` sends running at the same time (default 4), never more. A failed send must not stop the others. The function resolves to one result per reminded invoice, in the order of the input: `{ id: string; ok: true }` or `{ id: string; ok: false; error: string }`, where `error` is the error's message.
+budget_usd: 5
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { invoice } from "../fixtures.js";
+  import type { Invoice } from "../invoice.js";
+  import { sendReminders } from "../reminders.js";
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  function manualSend() {
+    const started: string[] = [];
+    const pending = new Map<string, { resolve: () => void; reject: (e: Error) => void }>();
+    let running = 0;
+    let maxRunning = 0;
+    const send = (inv: Invoice) =>
+      new Promise<void>((resolve, reject) => {
+        started.push(inv.id);
+        running++;
+        maxRunning = Math.max(maxRunning, running);
+        const done = () => running--;
+        pending.set(inv.id, {
+          resolve: () => (done(), resolve()),
+          reject: (e) => (done(), reject(e)),
+        });
+      });
+    return { send, started, pending, max: () => maxRunning };
+  }
+  const open = (n: number) => Array.from({ length: n }, (_, i) => invoice({ id: `i${i}` }));
+  it("starts the next send as soon as one finishes, never more than the limit", async () => {
+    const m = manualSend();
+    const done = sendReminders(open(5), m.send, { concurrency: 2 });
+    await tick();
+    expect(m.started).toEqual(["i0", "i1"]);
+    m.pending.get("i1")?.resolve();
+    await tick();
+    expect(m.started).toEqual(["i0", "i1", "i2"]);
+    m.pending.get("i2")?.reject(new Error("mailbox full"));
+    await tick();
+    expect(m.started).toEqual(["i0", "i1", "i2", "i3"]);
+    for (const id of ["i3", "i0"]) m.pending.get(id)?.resolve();
+    await tick();
+    m.pending.get("i4")?.resolve();
+    expect(await done).toEqual([
+      { id: "i0", ok: true },
+      { id: "i1", ok: true },
+      { id: "i2", ok: false, error: "mailbox full" },
+      { id: "i3", ok: true },
+      { id: "i4", ok: true },
+    ]);
+    expect(m.max()).toBe(2);
+  });
+  it("runs four at a time by default and reminds open invoices only", async () => {
+    const m = manualSend();
+    const invoices = [...open(6), invoice({ id: "d", status: "draft" }), invoice({ id: "p", status: "paid" })];
+    const done = sendReminders(invoices, m.send);
+    await tick();
+    expect(m.started).toEqual(["i0", "i1", "i2", "i3"]);
+    for (let i = 0; i < 6; i++) {
+      m.pending.get(`i${i}`)?.resolve();
+      await tick();
+    }
+    expect((await done).map((r) => r.id)).toEqual(["i0", "i1", "i2", "i3", "i4", "i5"]);
+    expect(m.started).toEqual(["i0", "i1", "i2", "i3", "i4", "i5"]);
+  });
+  it("survives a send that throws before returning a promise", async () => {
+    const send = (inv: Invoice): Promise<void> => {
+      if (inv.id === "i1") throw new Error("bad address");
+      return Promise.resolve();
+    };
+    expect(await sendReminders(open(3), send, { concurrency: 1 })).toEqual([
+      { id: "i0", ok: true },
+      { id: "i1", ok: false, error: "bad address" },
+      { id: "i2", ok: true },
+    ]);
+    expect(await sendReminders([], send)).toEqual([]);
+  });
+checks:
+  - "npm run check"

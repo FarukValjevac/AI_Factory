@@ -1,0 +1,36 @@
+id: "h02-outstanding"
+category: "feature"
+title: "How much customers still owe"
+fixture: "invoice-kit"
+prompt: |
+  Finance wants to know how much money our customers still owe us. Add a new file `src/reports.ts` with:
+
+  - `outstanding(invoices: Invoice[], asOf: string): Cents`: the total amount customers owe us as of the given day (ISO date, `YYYY-MM-DD`).
+  - `outstandingByOrg(invoices: Invoice[], asOf: string): Record<string, Cents>`: the same amount per organization id. Organizations that owe nothing are left out.
+budget_usd: 5
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { invoice } from "../fixtures.js";
+  import { outstanding, outstandingByOrg } from "../reports.js";
+  const invoices = [
+    invoice({ id: "a1" }),
+    invoice({ id: "a2", status: "draft" }),
+    invoice({ id: "a3", status: "paid" }),
+    invoice({ id: "a4", date: "2026-12-20" }),
+    invoice({ id: "b1", orgId: "org-b", date: "2026-11-15", discountPercent: 10 }),
+    invoice({ id: "b2", orgId: "org-b", date: "2026-12-10" }),
+    invoice({ id: "c1", orgId: "org-c", status: "paid" }),
+    invoice({ id: "d1", orgId: "org-d", status: "draft" }),
+  ];
+  it("counts sent, unpaid invoices up to and including the day", () => {
+    expect(outstanding(invoices, "2026-12-10")).toBe(23800 + 21420 + 23800);
+    expect(outstanding(invoices, "2026-12-31")).toBe(23800 * 3 + 21420);
+    expect(outstanding(invoices, "2026-11-30")).toBe(21420);
+    expect(outstanding([], "2026-12-10")).toBe(0);
+  });
+  it("splits by organization and leaves out those that owe nothing", () => {
+    expect(outstandingByOrg(invoices, "2026-12-10")).toEqual({ "org-a": 23800, "org-b": 45220 });
+    expect(outstandingByOrg(invoices, "2026-11-30")).toEqual({ "org-b": 21420 });
+  });
+checks:
+  - "npm run check"

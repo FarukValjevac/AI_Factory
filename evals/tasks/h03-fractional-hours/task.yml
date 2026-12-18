@@ -1,0 +1,30 @@
+id: "h03-fractional-hours"
+category: "bug"
+title: "Hourly lines give a broken CSV amount"
+fixture: "invoice-kit"
+prompt: |
+  Bug report from a customer: we bill consulting by the hour. An invoice with one line of 1.5 hours at 33.33 per hour (19 % tax) shows the amount `59.49.5` in the CSV export. Fix it.
+budget_usd: 5
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { toCsv } from "../csv.js";
+  import { invoice } from "../fixtures.js";
+  import { discount, subtotal, tax, total } from "../invoice.js";
+  const hourly = invoice({ lines: [{ description: "Consulting", quantity: 1.5, unitPrice: 3333 }] });
+  it("keeps every amount in whole cents", () => {
+    expect(subtotal(hourly)).toBe(5000);
+    expect(tax(hourly)).toBe(950);
+    expect(total(hourly)).toBe(5950);
+    const quarter = invoice({ lines: [{ description: "Call", quantity: 0.25, unitPrice: 1999 }], discountPercent: 10 });
+    for (const amount of [subtotal(quarter), discount(quarter), tax(quarter), total(quarter)])
+      expect(Number.isInteger(amount)).toBe(true);
+    expect(total(quarter)).toBe(536);
+  });
+  it("exports the rounded amount", () => {
+    expect(toCsv([hourly]).split("\n")[1]).toBe("2026-12-01,2026-001,59.50,open");
+  });
+  it("still accepts fractional quantities", () => {
+    expect(total(invoice({ lines: [{ description: "x", quantity: 0.5, unitPrice: 1000 }] }))).toBe(595);
+  });
+checks:
+  - "npm run check"
