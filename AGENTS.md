@@ -43,6 +43,7 @@ Run `npm run check` before every pull request. Never open a PR on red.
 
 - After Edit/Write: Prettier on the file; `tsc --noEmit` for `.ts` (errors come back to you).
 - Blocked: `git commit`/`git push` on `main`, pushes to `main`, reading or editing `.env*` (except `.env.example`) and key files.
+- Headless runs (`FACTORY_HEADLESS=1`): a permission request becomes a Telegram card for the owner; no answer or no Telegram pauses the run. Interactive sessions keep the normal dialog.
 
 ## Context rules
 

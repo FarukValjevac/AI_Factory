@@ -47,6 +47,8 @@ Pick one of two ways:
 
 The factory sends a Telegram card only when `factory/decisions.yml` says the decision is yours (scope, architecture, new dependencies, spending, merging, deploying). Each card has options, a recommendation and often a diagram. Tap an option, or _Discuss_ to reply in text. No answer means the work pauses; it never picks for you. Every answer is logged in `docs/decisions/`. ✅ (after Step 1c; without Telegram the Lead asks in the terminal instead)
 
+In headless runs (no terminal), anything the run is not allowed to do on its own (deleting data, pushing to main, installing a package, any tool outside its allowlist) also arrives as a card: **Allow** or **Deny**. Silence pauses the run. ✅ pausing · 🚧 answering from the phone needs the decision bot ([#21](https://github.com/FarukValjevac/AI_Factory/issues/21))
+
 ### Step 4: Review and merge
 
 The Implementer opens a pull request, CI runs every gate, and the Reviewer checks the diff against the spec. You get a merge card when everything is green. ✅ gates and PR flow · 🚧 agents [#8](https://github.com/FarukValjevac/AI_Factory/issues/8)

@@ -77,3 +77,45 @@ describe("post-edit", () => {
     expect(spawnSync("cat", [file], { encoding: "utf8" }).stdout).toBe('{ "a": 1, "b": 2 }\n');
   });
 });
+
+describe("permission-bridge", () => {
+  const request = {
+    hook_event_name: "PermissionRequest",
+    tool_name: "Bash",
+    tool_input: { command: "rm -rf data" },
+  };
+  // A temp HOME and no Telegram variables: the test can never reach the owner's real bot.
+  const offline = {
+    HOME: mkdtempSync(join(tmpdir(), "factory-home-")),
+    FACTORY_TELEGRAM_BOT_TOKEN: "",
+    FACTORY_TELEGRAM_OWNER_ID: "",
+    CLAUDE_PROJECT_DIR: resolve("."),
+  };
+
+  it("stays out of interactive sessions", () => {
+    const r = runHook("permission-bridge.mjs", request, { ...offline, FACTORY_HEADLESS: "" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("");
+  });
+
+  it("pauses a headless run when the owner cannot be reached", () => {
+    const r = runHook("permission-bridge.mjs", request, { ...offline, FACTORY_HEADLESS: "1" });
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout).hookSpecificOutput.decision).toMatchObject({
+      behavior: "deny",
+      interrupt: true,
+    });
+  }, 60_000);
+
+  it("fails closed when the bridge script is missing", () => {
+    const r = runHook("permission-bridge.mjs", request, {
+      ...offline,
+      FACTORY_HEADLESS: "1",
+      CLAUDE_PROJECT_DIR: mkdtempSync(join(tmpdir(), "no-bridge-")),
+    });
+    expect(JSON.parse(r.stdout).hookSpecificOutput.decision).toMatchObject({
+      behavior: "deny",
+      interrupt: true,
+    });
+  }, 60_000);
+});
