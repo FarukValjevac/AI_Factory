@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildJobArgs,
+  leadAgent,
   classifyRun,
   jobPrompt,
   pauseMarker,
@@ -46,6 +47,18 @@ describe("job prompt and args", () => {
     const args = buildJobArgs(issue, "2026-12-18", 3.5);
     expect(args).toEqual(expect.arrayContaining(["--agent", "lead", "--max-budget-usd", "3.50"]));
     expect(args).not.toContain("--dangerously-skip-permissions");
+    expect(buildJobArgs(issue, "2026-12-18", 3.5, "factory:lead")).toEqual(
+      expect.arrayContaining(["--agent", "factory:lead"]),
+    );
+  });
+
+  it("uses the project's own Lead when it has one, else the plugin's", () => {
+    const root = mkdtempSync(join(tmpdir(), "lead-"));
+    expect(leadAgent(root)).toBe("factory:lead");
+    mkdirSync(join(root, ".claude", "agents"), { recursive: true });
+    writeFileSync(join(root, ".claude", "agents", "lead.md"), "---\nname: lead\n---\n");
+    expect(leadAgent(root)).toBe("lead");
+    expect(leadAgent(resolve("."))).toBe("lead");
   });
 });
 
