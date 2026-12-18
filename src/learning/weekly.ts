@@ -2,7 +2,7 @@
 // (labelled with its role), never merges. Afterwards the code checks the PRs and sends the owner a digest.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { JOB_ALLOWED_TOOLS } from "../jobs/job.js";
+import { DECISION_WAIT_MS, JOB_ALLOWED_TOOLS } from "../jobs/job.js";
 import { parseClaudeOutput } from "../evals/run.js";
 
 export type WeeklyRole = "coach" | "gardener";
@@ -30,8 +30,7 @@ export const ROLES: Record<WeeklyRole, RoleSpec> = {
   },
 };
 
-/** Longest a Bash call may wait for an owner decision: the policy timeout plus a minute. */
-export const DECISION_WAIT_MS = 241 * 60_000;
+export { DECISION_WAIT_MS } from "../jobs/job.js";
 
 export const WEEKLY_ALLOWED_TOOLS = [...JOB_ALLOWED_TOOLS, "Bash(gh issue create *)", "Bash(gh run view *)"];
 

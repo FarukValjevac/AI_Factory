@@ -46,6 +46,9 @@ export interface JobDeps {
   now: () => Date;
 }
 
+/** How long a Bash call may wait for the owner: the decision policy timeout (4 h) plus a minute. */
+export const DECISION_WAIT_MS = 241 * 60_000;
+
 export const JOB_ALLOWED_TOOLS = [
   "Read",
   "Grep",
@@ -183,7 +186,13 @@ export function runJob(root: string, issue: Issue, budgets: Budgets, deps: JobDe
       break;
     }
     attempts++;
-    const stdout = deps.claude(buildJobArgs(issue, day, cap), { FACTORY_HEADLESS: "1" });
+    const stdout = deps.claude(buildJobArgs(issue, day, cap), {
+      FACTORY_HEADLESS: "1",
+      // The Clerk sends decision cards through Bash and a card waits up to the policy timeout (4 h);
+      // without this, Bash cuts the wait off after 2 minutes. The job's budget and the runner's timeout still bound it.
+      BASH_DEFAULT_TIMEOUT_MS: String(DECISION_WAIT_MS),
+      BASH_MAX_TIMEOUT_MS: String(DECISION_WAIT_MS),
+    });
     writeFileSync(join(dir, `attempt-${attempts}.jsonl`), stdout);
     const usage = parseClaudeOutput(stdout);
     calls.push(...parseStream(stdout).calls);

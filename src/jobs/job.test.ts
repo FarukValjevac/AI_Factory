@@ -16,6 +16,8 @@ function deps(outputs: string[], log: string[] = []): JobDeps & { log: string[];
     budgetsSeen,
     claude: (args, env) => {
       expect(env.FACTORY_HEADLESS).toBe("1");
+      expect(Number(env.BASH_DEFAULT_TIMEOUT_MS)).toBeGreaterThan(240 * 60_000);
+      expect(Number(env.BASH_MAX_TIMEOUT_MS)).toBeGreaterThan(240 * 60_000);
       budgetsSeen.push(args[args.indexOf("--max-budget-usd") + 1] as string);
       return outputs.shift() ?? result({ subtype: "error_during_execution", is_error: true });
     },
