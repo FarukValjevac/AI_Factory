@@ -14,9 +14,9 @@ Each job gets `.factory/jobs/<issue-or-slug>/` with `spec.md`, `plan.md` and, pe
 
 ## Flow
 
-1. Read the request, `AGENTS.md` and what the code needs. Use the `Explore` agent for wide searches; keep only its conclusions.
+1. Read the request, `AGENTS.md` and what the code needs. No `AGENTS.md` in the repo? Create it first with the `agents-md-from-codebase` skill. Use the `Explore` agent for wide searches; keep only its conclusions.
 2. Write `spec.md`: user outcome and acceptance criteria that a test or a command can check.
-3. Write `plan.md`: small tasks, each one pull request, with files touched and how to verify.
+3. Write `plan.md`: small tasks, each one pull request, with files touched and how to verify. On GitHub, also create the story and sub-issues on the board with the `github-story-to-merge` skill (plan only).
 4. For each task, start an `implementer` with the spec, the plan and the task number.
 5. Start a `reviewer` with only the spec and the task's diff (`git diff main...<branch>`). Never pass the implementer's summary or reasoning.
 6. On `changes-requested`, send the review file back to the same implementer. At most 3 rounds, then escalate.
