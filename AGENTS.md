@@ -56,3 +56,7 @@ Run `npm run check` before every pull request. Never open a PR on red.
 - Shell scripts: use `set -eo pipefail`; `cmd | tail` hides a failing `cmd`.
 - TypeScript majors are held in Dependabot until typescript-eslint supports them.
 - Proving a gate: open a throwaway PR that must fail, check it fails for the right reason, close it.
+- `a && b` does not trip `set -e`: gate on exit codes with `if cmd; then`.
+- Eval runs copy `.claude/` and `factory/` from the checkout per task: during a run, work in a git worktree.
+- Recorded agent output holds local paths and session ids: strip it to the needed fields before committing.
+- More lessons, with evidence: `factory/lessons.md` (cold context, read when improving the factory).
