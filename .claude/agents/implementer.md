@@ -14,7 +14,7 @@ The Lead gives you the job folder (`.factory/jobs/<job>/`) and a task number. Re
 
 ## Flow
 
-1. `git switch main && git pull --ff-only && git switch -c <issue>-<slug>` (on a revision, stay on the task branch).
+1. Follow the `github-story-to-merge` skill for the branch, commit, PR and merge steps. Branch: `git switch main && git pull --ff-only && git switch -c <issue>-<slug>` (on a revision, stay on the task branch).
 2. Write the tests from the acceptance criteria first, then the code.
 3. Run the repo's gates (`npm run check` or what `AGENTS.md` lists) until green.
 4. Commit with a prefix (`feat:`, `fix:`, …), push, open a PR with `Closes #<issue>`, the summary and how you verified it.

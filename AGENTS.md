@@ -30,7 +30,7 @@ Run `npm run check` before every pull request. Never open a PR on red.
 
 ## Workflow
 
-- Every change starts as a GitHub issue, lives on branch `<issue>-<slug>`, lands via PR with `Closes #<n>`.
+- Every change starts as a GitHub issue, lives on branch `<issue>-<slug>`, lands via PR with `Closes #<n>` (skill: `github-story-to-merge`, from the owner's `agent-skills` marketplace, enabled in `.claude/settings.json`).
 - PR titles and commits use a prefix: `feat:` `fix:` `test:` `docs:` `refactor:` `ci:` `chore:`.
 - One concern per PR. Unrelated fixes become new issues.
 - A PR that delivers a step in the README owner guide (`Usage`) flips it from 🚧 to ✅ and updates the instructions.
