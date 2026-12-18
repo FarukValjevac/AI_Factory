@@ -3,7 +3,7 @@
 // Interactive sessions are untouched: no output means Claude Code shows its normal permission dialog.
 // Runs the factory CLI from the project (factory/bin, after `factory init`) or from the installed plugin.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 if (process.env.FACTORY_HEADLESS !== "1") process.exit(0);
@@ -14,6 +14,13 @@ const cli = [
 ].find((p) => existsSync(p));
 
 function pause(reason) {
+  // Tell the job runner this was a pause, not a crash (Claude Code does not show the message in the output).
+  try {
+    mkdirSync(join(root, ".factory", "state"), { recursive: true });
+    writeFileSync(join(root, ".factory", "state", "paused.json"), JSON.stringify({ reason }) + "\n");
+  } catch {
+    // best effort
+  }
   // Fail closed: if the bridge cannot run, pause the run rather than let the call through.
   process.stdout.write(
     JSON.stringify({

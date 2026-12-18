@@ -1,4 +1,6 @@
 // The approval bridge: a PermissionRequest from a headless run, answered by the owner on Telegram.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { askOwner, notifyOwner } from "./ask.js";
 import { logDecision } from "./log.js";
 import {
@@ -17,7 +19,28 @@ const ALLOW: HookDecision = {
   hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } },
 };
 
+/** Leaves a marker for the job runner whenever the reply stops the run. */
+function recordPause(root: string, req: PermissionRequest, d: HookDecision): HookDecision {
+  const decision = d.hookSpecificOutput.decision;
+  if (decision.behavior === "deny" && decision.interrupt) {
+    mkdirSync(join(root, ".factory", "state"), { recursive: true });
+    writeFileSync(
+      join(root, ".factory", "state", "paused.json"),
+      `${JSON.stringify({ tool: req.tool_name, reason: decision.message })}\n`,
+    );
+  }
+  return d;
+}
+
 export async function answerPermission(
+  root: string,
+  req: PermissionRequest,
+  tg: Telegram | undefined,
+): Promise<HookDecision> {
+  return recordPause(root, req, await decidePermission(root, req, tg));
+}
+
+async function decidePermission(
   root: string,
   req: PermissionRequest,
   tg: Telegram | undefined,

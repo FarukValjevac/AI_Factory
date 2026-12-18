@@ -1,8 +1,17 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildJobArgs, classifyRun, jobPrompt, readLedger, runJob, spentOn, type JobDeps } from "./job.js";
+import {
+  buildJobArgs,
+  classifyRun,
+  jobPrompt,
+  pauseMarker,
+  readLedger,
+  runJob,
+  spentOn,
+  type JobDeps,
+} from "./job.js";
 import { parseClaudeOutput } from "../evals/run.js";
 
 const issue = { number: 42, title: "Export invoices as CSV", body: "Finance needs a CSV export.", url: "u" };
@@ -43,16 +52,19 @@ describe("job prompt and args", () => {
 describe("classifyRun", () => {
   it("separates success, budget stops, owner pauses and crashes", () => {
     const ok = result({ subtype: "success", is_error: false, total_cost_usd: 1 });
-    expect(classifyRun(parseClaudeOutput(ok), ok)).toEqual({ status: "done", retry: false });
+    expect(classifyRun(parseClaudeOutput(ok), false)).toEqual({ status: "done", retry: false });
     const budget = result({ subtype: "error_max_budget_usd", is_error: true });
-    expect(classifyRun(parseClaudeOutput(budget), budget)).toEqual({
+    expect(classifyRun(parseClaudeOutput(budget), false)).toEqual({
       status: "budget_exceeded",
       retry: false,
     });
     const paused = `{"type":"user","message":"Paused: the owner has not approved this yet."}\n${result({ subtype: "error_during_execution", is_error: true })}`;
-    expect(classifyRun(parseClaudeOutput(paused), paused)).toEqual({ status: "paused", retry: false });
+    expect(classifyRun(parseClaudeOutput(paused), true)).toEqual({ status: "paused", retry: false });
     const crash = result({ subtype: "error_during_execution", is_error: true });
-    expect(classifyRun(parseClaudeOutput(crash), crash)).toEqual({ status: "failed", retry: true });
+    expect(classifyRun(parseClaudeOutput(crash), false)).toEqual({ status: "failed", retry: true });
+    // Quoting the pause text (e.g. reading the README) is not a pause; only the bridge's marker is.
+    const quoted = `{"type":"user","message":"the line that says Paused: waiting"}\n${result({ subtype: "error_during_execution", is_error: true })}`;
+    expect(classifyRun(parseClaudeOutput(quoted), false)).toEqual({ status: "failed", retry: true });
   });
 });
 
@@ -77,6 +89,25 @@ describe("runJob", () => {
     const r = runJob(root, issue, budgets, d);
     expect(r).toMatchObject({ status: "budget_exceeded", attempts: 1 });
     expect(d.log.some((l) => l.startsWith("notify budget_warning"))).toBe(true);
+  });
+
+  it("pauses when the approval bridge left its marker, and ignores a stale one", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    mkdirSync(join(root, ".factory", "state"), { recursive: true });
+    writeFileSync(pauseMarker(root), "{}\n"); // left over from an earlier run: must not count
+    const interrupted = result({ subtype: "error_during_execution", is_error: true, total_cost_usd: 1 });
+    const d = deps([]);
+    let calls = 0;
+    d.claude = () => {
+      calls++;
+      expect(existsSync(pauseMarker(root))).toBe(false);
+      if (calls === 1)
+        return result({ subtype: "error_during_execution", is_error: true, total_cost_usd: 1 });
+      writeFileSync(pauseMarker(root), "{}\n"); // the bridge stopped this attempt for the owner
+      return interrupted;
+    };
+    const r = runJob(root, issue, budgets, d);
+    expect(r).toMatchObject({ status: "paused", attempts: 2 });
   });
 
   it("retries a crash once, with only the budget that is left", () => {
