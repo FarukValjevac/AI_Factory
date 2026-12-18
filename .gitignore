@@ -8,3 +8,4 @@ evals/workdirs/
 *.log
 .DS_Store
 evals/results/smoke-*/
+.factory/state/

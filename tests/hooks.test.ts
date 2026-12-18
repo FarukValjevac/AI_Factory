@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -44,6 +44,25 @@ describe("guard-main", () => {
     });
     expect(r.status).toBe(2);
   });
+
+  it.each([
+    "git push --force",
+    "git push -f origin 7-x",
+    "git push --force-with-lease",
+    "git push origin +7-x",
+    "git push -uf origin 7-x",
+  ])("blocks force push: %s", (command) => {
+    const r = runHook("guard-main.mjs", { cwd: repoOn("7-feature"), tool_input: { command } });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/force push/);
+  });
+
+  it.each(["git push -u origin 7-feature", "git push --follow-tags origin 7-feature"])(
+    "allows a normal push: %s",
+    (command) => {
+      expect(runHook("guard-main.mjs", { cwd: repoOn("7-feature"), tool_input: { command } }).status).toBe(0);
+    },
+  );
 
   it("ignores unrelated commands", () => {
     const r = runHook("guard-main.mjs", { cwd: repoOn("main"), tool_input: { command: "npm test" } });
@@ -118,4 +137,81 @@ describe("permission-bridge", () => {
       interrupt: true,
     });
   }, 60_000);
+});
+
+describe("guard-implementers", () => {
+  function project(cap: number): string {
+    const dir = mkdtempSync(join(tmpdir(), "factory-cap-"));
+    mkdirSync(join(dir, "factory"));
+    writeFileSync(join(dir, "factory", "activation.yml"), `caps:\n  max_parallel_implementers: ${cap}\n`);
+    return dir;
+  }
+  const start = (root: string, id: string, isolation?: string) =>
+    runHook(
+      "guard-implementers.mjs",
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "Agent",
+        tool_use_id: id,
+        tool_input: { subagent_type: "implementer", ...(isolation ? { isolation } : {}) },
+      },
+      { CLAUDE_PROJECT_DIR: root },
+    );
+  const launched = (root: string, id: string, agentId: string) =>
+    runHook(
+      "guard-implementers.mjs",
+      {
+        hook_event_name: "PostToolUse",
+        tool_name: "Agent",
+        tool_use_id: id,
+        tool_input: { subagent_type: "implementer" },
+        tool_response: { isAsync: true, status: "async_launched", agentId },
+      },
+      { CLAUDE_PROJECT_DIR: root },
+    );
+  const stopped = (root: string, agentId: string) =>
+    runHook(
+      "guard-implementers.mjs",
+      { hook_event_name: "SubagentStop", agent_id: agentId },
+      { CLAUDE_PROJECT_DIR: root },
+    );
+
+  it("enforces the cap and frees a slot when an implementer stops", () => {
+    const root = project(2);
+    expect(start(root, "t1").status).toBe(0);
+    launched(root, "t1", "a1");
+    expect(start(root, "t2", "worktree").status).toBe(0);
+    launched(root, "t2", "a2");
+    const third = start(root, "t3", "worktree");
+    expect(third.status).toBe(2);
+    expect(third.stderr).toMatch(/cap 2/);
+    stopped(root, "a1");
+    expect(start(root, "t3", "worktree").status).toBe(0);
+  });
+
+  it("requires a worktree for an implementer that runs next to another one", () => {
+    const root = project(4);
+    start(root, "t1");
+    launched(root, "t1", "a1");
+    const r = start(root, "t2");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/isolation: "worktree"/);
+  });
+
+  it("ignores other subagents", () => {
+    const root = project(1);
+    start(root, "t1");
+    launched(root, "t1", "a1");
+    const r = runHook(
+      "guard-implementers.mjs",
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "Agent",
+        tool_use_id: "r1",
+        tool_input: { subagent_type: "reviewer" },
+      },
+      { CLAUDE_PROJECT_DIR: root },
+    );
+    expect(r.status).toBe(0);
+  });
 });
