@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run context:check",
-    "context:check": "tsx scripts/check-context.ts"
+    "context:check": "tsx scripts/check-context.ts",
+    "factory": "tsx scripts/factory.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,0 +1,113 @@
+import { z } from "zod";
+
+/** Minimal Telegram Bot API client over fetch. Only allowlisted users' updates are ever returned. */
+export interface TelegramConfig {
+  token: string;
+  ownerId: number;
+  apiBase?: string;
+  fetchImpl?: typeof fetch;
+}
+
+const UserSchema = z.object({ id: z.number() });
+const MessageSchema = z.object({
+  message_id: z.number(),
+  from: UserSchema.optional(),
+  chat: z.object({ id: z.number() }),
+  text: z.string().optional(),
+  reply_to_message: z.object({ message_id: z.number() }).optional(),
+});
+const UpdateSchema = z.object({
+  update_id: z.number(),
+  message: MessageSchema.optional(),
+  callback_query: z
+    .object({
+      id: z.string(),
+      from: UserSchema,
+      data: z.string().optional(),
+      message: MessageSchema.optional(),
+    })
+    .optional(),
+});
+export type Update = z.infer<typeof UpdateSchema>;
+
+export class TelegramError extends Error {}
+
+export function telegram(cfg: TelegramConfig) {
+  const base = `${cfg.apiBase ?? "https://api.telegram.org"}/bot${cfg.token}`;
+  const doFetch = cfg.fetchImpl ?? fetch;
+
+  async function call<T>(
+    method: string,
+    body: Record<string, unknown> | FormData,
+    timeoutMs = 30_000,
+  ): Promise<T> {
+    const isForm = body instanceof FormData;
+    const res = await doFetch(`${base}/${method}`, {
+      method: "POST",
+      headers: isForm ? undefined : { "content-type": "application/json" },
+      body: isForm ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const json = (await res.json()) as { ok: boolean; result?: T; description?: string };
+    // Never include the URL in errors: it contains the token.
+    if (!json.ok) throw new TelegramError(`Telegram ${method} failed: ${json.description ?? res.status}`);
+    return json.result as T;
+  }
+
+  return {
+    async sendMessage(text: string, replyMarkup?: unknown): Promise<number> {
+      const r = await call<{ message_id: number }>("sendMessage", {
+        chat_id: cfg.ownerId,
+        text,
+        parse_mode: "HTML",
+        link_preview_options: { is_disabled: true },
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      });
+      return r.message_id;
+    },
+
+    async sendPhoto(png: Uint8Array, caption: string, replyMarkup?: unknown): Promise<number> {
+      const form = new FormData();
+      form.set("chat_id", String(cfg.ownerId));
+      form.set("caption", caption.slice(0, 1024));
+      form.set("parse_mode", "HTML");
+      if (replyMarkup) form.set("reply_markup", JSON.stringify(replyMarkup));
+      form.set("photo", new Blob([new Uint8Array(png)], { type: "image/png" }), "diagram.png");
+      return (await call<{ message_id: number }>("sendPhoto", form)).message_id;
+    },
+
+    async answerCallback(id: string, text: string): Promise<void> {
+      await call("answerCallbackQuery", { callback_query_id: id, text });
+    },
+
+    async clearButtons(messageId: number): Promise<void> {
+      await call("editMessageReplyMarkup", {
+        chat_id: cfg.ownerId,
+        message_id: messageId,
+        reply_markup: { inline_keyboard: [] },
+      });
+    },
+
+    /** Long-polls for updates; drops anything not from the owner. */
+    async getUpdates(offset: number, timeoutSec = 25): Promise<{ updates: Update[]; nextOffset: number }> {
+      const raw = await call<unknown[]>(
+        "getUpdates",
+        { offset, timeout: timeoutSec, allowed_updates: ["message", "callback_query"] },
+        (timeoutSec + 10) * 1000,
+      );
+      const all = z.array(UpdateSchema).parse(raw);
+      const nextOffset = all.length ? Math.max(...all.map((u) => u.update_id)) + 1 : offset;
+      const fromOwner = (u: Update) => (u.callback_query?.from.id ?? u.message?.from?.id) === cfg.ownerId;
+      return { updates: all.filter(fromOwner), nextOffset };
+    },
+  };
+}
+export type Telegram = ReturnType<typeof telegram>;
+
+/** Reads FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID; returns undefined when not configured. */
+export function telegramConfigFromEnv(env = process.env): TelegramConfig | undefined {
+  const token = env.FACTORY_TELEGRAM_BOT_TOKEN;
+  const owner = Number(env.FACTORY_TELEGRAM_OWNER_ID);
+  if (!token || !Number.isSafeInteger(owner) || owner <= 0) return undefined;
+  return { token, ownerId: owner };
+}
