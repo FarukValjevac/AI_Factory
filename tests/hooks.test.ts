@@ -82,6 +82,52 @@ describe("guard-secrets", () => {
   });
 });
 
+describe("guard-factory", () => {
+  const headless = { FACTORY_HEADLESS: "1", FACTORY_SELF_EDIT: "" };
+  const edit = (file_path: string, env = headless) =>
+    runHook("guard-factory.mjs", { tool_name: "Edit", tool_input: { file_path } }, env);
+  const bash = (command: string, env = headless) =>
+    runHook("guard-factory.mjs", { tool_name: "Bash", tool_input: { command } }, env);
+
+  it.each([
+    "/repo/.claude/hooks/guard-main.mjs",
+    "/repo/.claude/settings.json",
+    "/repo/.claude/settings.local.json",
+    "/repo/plugin/hooks.json",
+    "/repo/factory/bin/factory.mjs",
+    "/repo/factory/decisions.yml",
+    "/repo/factory/activation.yml",
+  ])("blocks a headless job from editing %s", (file) => {
+    const r = edit(file);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("guards or budgets this run");
+  });
+
+  it.each([
+    "echo '{}' > .claude/settings.json",
+    "sed -i '' 's/2/0/' .claude/hooks/guard-main.mjs",
+    "rm .claude/hooks/guard-secrets.mjs",
+    "git checkout old-branch -- .claude/hooks",
+    "cp /tmp/x factory/activation.yml",
+    "npm run build:bin",
+  ])("blocks a headless job from running: %s", (command) => {
+    expect(bash(command).status).toBe(2);
+  });
+
+  it("allows reading them, other files, interactive sessions and owner-approved self edits", () => {
+    expect(bash("cat .claude/settings.json").status).toBe(0);
+    expect(bash("grep -n budget factory/activation.yml").status).toBe(0);
+    expect(edit("/repo/src/app.ts").status).toBe(0);
+    expect(edit("/repo/factory/templates/spec.md").status).toBe(0);
+    expect(edit("/repo/.claude/settings.json", { FACTORY_HEADLESS: "", FACTORY_SELF_EDIT: "" }).status).toBe(
+      0,
+    );
+    expect(
+      edit("/repo/.claude/settings.json", { FACTORY_HEADLESS: "1", FACTORY_SELF_EDIT: "1" }).status,
+    ).toBe(0);
+  });
+});
+
 describe("post-edit", () => {
   it("formats an edited file", () => {
     const dir = mkdtempSync(join(tmpdir(), "factory-fmt-"));
