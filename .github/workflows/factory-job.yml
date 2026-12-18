@@ -68,7 +68,7 @@ jobs:
       # The daily budget needs today's earlier spend: keep the ledger in the Actions cache.
       - id: day
         run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: .factory/runs/ledger.jsonl
           key: factory-ledger-${{ steps.day.outputs.day }}-${{ github.run_id }}
@@ -78,7 +78,7 @@ jobs:
         id: job
         run: npm run -s factory -- run-issue ${{ github.event.issue.number }}
 
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: always()
         with:
           path: .factory/runs/ledger.jsonl
