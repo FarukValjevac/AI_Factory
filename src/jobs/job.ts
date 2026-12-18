@@ -107,12 +107,17 @@ export function jobPrompt(issue: Issue, day: string): string {
   ].join("\n");
 }
 
-export function buildJobArgs(issue: Issue, day: string, maxUsd: number): string[] {
+/** The project's own Lead (.claude/agents/lead.md), else the plugin's, which Claude Code names factory:lead. */
+export function leadAgent(root: string): string {
+  return existsSync(join(root, ".claude", "agents", "lead.md")) ? "lead" : "factory:lead";
+}
+
+export function buildJobArgs(issue: Issue, day: string, maxUsd: number, agent = "lead"): string[] {
   return [
     "-p",
     jobPrompt(issue, day),
     "--agent",
-    "lead",
+    agent,
     "--output-format",
     "stream-json",
     "--verbose",
@@ -198,7 +203,7 @@ export function runJob(root: string, issue: Issue, budgets: Budgets, deps: JobDe
     }
     attempts++;
     rmSync(pauseMarker(root), { force: true });
-    const stdout = deps.claude(buildJobArgs(issue, day, cap), {
+    const stdout = deps.claude(buildJobArgs(issue, day, cap, leadAgent(root)), {
       FACTORY_HEADLESS: "1",
       // The Clerk sends decision cards through Bash and a card waits up to the policy timeout (4 h);
       // without this, Bash cuts the wait off after 2 minutes. The job's budget and the runner's timeout still bound it.
