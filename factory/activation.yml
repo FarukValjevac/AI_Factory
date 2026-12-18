@@ -23,8 +23,9 @@ roles:
   reviewer: L3
   implementer: L2
   clerk: L1
-  # Weekly self-improvement runs (npm run factory -- coach); not part of any job type.
+  # Weekly self-improvement runs (npm run factory -- coach | garden); not part of any job type.
   coach: L3
+  gardener: L2
 
 # Roles on trial (docs/role-trials.md). The Lead never uses them: `npm run eval -- trial <role>` adds one to
 # its job types in the eval copy only. The owner keeps (move it to roles and job_types) or drops it.

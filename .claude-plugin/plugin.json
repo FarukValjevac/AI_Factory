@@ -5,6 +5,7 @@
   "agents": [
     "./.claude/agents/clerk.md",
     "./.claude/agents/coach.md",
+    "./.claude/agents/gardener.md",
     "./.claude/agents/implementer.md",
     "./.claude/agents/lead.md",
     "./.claude/agents/reviewer.md"

@@ -4,11 +4,41 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { JOB_ALLOWED_TOOLS } from "../jobs/job.js";
 import { parseClaudeOutput } from "../evals/run.js";
-import { citedFailures, type Failure } from "./failures.js";
 
-export type WeeklyRole = "coach";
+export type WeeklyRole = "coach" | "gardener";
+
+interface RoleSpec {
+  title: string;
+  /** What one input item is called in the digest. */
+  noun: string;
+  /** PR bodies cite the items they act on as `<cite>: <id>`. */
+  cite: string;
+  /** Most PRs one run may open. */
+  maxPullRequests: number;
+  /** Skip the run when a PR with the role's label was opened in the last week. */
+  oncePerWeek: boolean;
+}
+
+export const ROLES: Record<WeeklyRole, RoleSpec> = {
+  coach: { title: "Agent Coach", noun: "failure", cite: "Failure", maxPullRequests: 3, oncePerWeek: false },
+  gardener: {
+    title: "Context Gardener",
+    noun: "finding",
+    cite: "Evidence",
+    maxPullRequests: 1,
+    oncePerWeek: true,
+  },
+};
+
+/** Longest a Bash call may wait for an owner decision: the policy timeout plus a minute. */
+export const DECISION_WAIT_MS = 241 * 60_000;
 
 export const WEEKLY_ALLOWED_TOOLS = [...JOB_ALLOWED_TOOLS, "Bash(gh issue create *)", "Bash(gh run view *)"];
+
+export interface WeeklyItem {
+  id: string;
+  summary: string;
+}
 
 export interface PullRequest {
   number: number;
@@ -19,7 +49,7 @@ export interface PullRequest {
 
 export interface WeeklyDeps {
   claude: (args: string[], env: Record<string, string>) => string;
-  /** Pull requests carrying the role's label, opened at or after `since` (ISO time). */
+  /** Pull requests carrying the label, opened at or after `since` (ISO time). */
   pullRequests: (label: string, since: string) => PullRequest[];
   notify: (event: string, text: string) => void;
   now: () => Date;
@@ -27,10 +57,10 @@ export interface WeeklyDeps {
 
 export interface WeeklyResult {
   role: WeeklyRole;
-  status: "done" | "failed";
+  status: "done" | "skipped" | "failed";
   costUsd: number;
   pullRequests: string[];
-  /** PRs that cite no failure from this run's input. */
+  /** PRs that cite no item from this run's input. */
   uncited: string[];
 }
 
@@ -61,65 +91,99 @@ export function buildWeeklyArgs(role: WeeklyRole, prompt: string, maxUsd: number
   ];
 }
 
-/** Every Coach PR must cite at least one failure it fixes, by an id from this run's input. */
-export function uncitedPullRequests(prs: PullRequest[], failures: Failure[]): PullRequest[] {
-  const known = new Set(failures.map((f) => f.id));
-  return prs.filter((pr) => !citedFailures(pr.body ?? "").some((id) => known.has(id)));
+/** Ids a pull request body cites as `<keyword>: <id>` lines. */
+export function citedIds(body: string, keyword: string): string[] {
+  return [...body.matchAll(new RegExp(`^${keyword}: (\\S+)`, "gm"))].map((m) => m[1] as string);
 }
 
-export function coachDigest(
-  failures: Failure[],
-  prs: PullRequest[],
-  uncited: PullRequest[],
-  ok: boolean,
-): string {
-  const bySource = failures.reduce<Record<string, number>>(
-    (m, f) => ({ ...m, [f.source]: (m[f.source] ?? 0) + 1 }),
-    {},
-  );
-  const counts = Object.entries(bySource)
+/** PRs that cite no item of this run's input. */
+export function uncitedPullRequests(prs: PullRequest[], items: WeeklyItem[], keyword: string): PullRequest[] {
+  const known = new Set(items.map((f) => f.id));
+  return prs.filter((pr) => !citedIds(pr.body ?? "", keyword).some((id) => known.has(id)));
+}
+
+export interface DigestInput {
+  items: (WeeklyItem & { source?: string; kind?: string })[];
+  prs: PullRequest[];
+  uncited: PullRequest[];
+  tooMany: boolean;
+  ok: boolean;
+}
+
+export function digest(role: WeeklyRole, d: DigestInput): string {
+  const spec = ROLES[role];
+  const groups = d.items.reduce<Record<string, number>>((m, f) => {
+    const k = f.source ?? f.kind ?? "other";
+    return { ...m, [k]: (m[k] ?? 0) + 1 };
+  }, {});
+  const counts = Object.entries(groups)
     .map(([s, n]) => `${n} ${s}`)
     .join(", ");
   return [
-    `Agent Coach: ${failures.length ? `${failures.length} failure(s) this week (${counts})` : "no failures this week"}.`,
-    prs.length
-      ? `Pull requests:\n${prs.map((p) => `- ${p.title} ${p.html_url}`).join("\n")}`
+    `${spec.title}: ${d.items.length ? `${d.items.length} ${spec.noun}(s) this week (${counts})` : `no ${spec.noun}s this week`}.`,
+    d.prs.length
+      ? `Pull requests:\n${d.prs.map((p) => `- ${p.title} ${p.html_url}`).join("\n")}`
       : "No pull requests.",
-    ...(uncited.length
-      ? [`Cite no failure (check them): ${uncited.map((p) => `#${p.number}`).join(", ")}`]
+    ...(d.uncited.length
+      ? [`Cite no ${spec.noun} (check them): ${d.uncited.map((p) => `#${p.number}`).join(", ")}`]
       : []),
-    ...(ok ? [] : ["The run did not finish cleanly; see the workflow log."]),
+    ...(d.tooMany ? [`More than ${spec.maxPullRequests} pull request(s) in one run.`] : []),
+    ...(d.ok ? [] : ["The run did not finish cleanly; see the workflow log."]),
   ].join("\n");
 }
 
-export function runCoach(root: string, failures: Failure[], maxUsd: number, deps: WeeklyDeps): WeeklyResult {
+export function runWeekly(
+  root: string,
+  role: WeeklyRole,
+  items: WeeklyItem[],
+  maxUsd: number,
+  deps: WeeklyDeps,
+): WeeklyResult {
+  const spec = ROLES[role];
   const start = deps.now();
-  const day = start.toISOString().slice(0, 10);
-  const dir = join(root, ".factory", "runs", "weekly", "coach");
+  if (spec.oncePerWeek) {
+    const weekAgo = new Date(start.getTime() - 7 * 86_400_000).toISOString();
+    const recent = deps.pullRequests(role, weekAgo);
+    if (recent.length) {
+      deps.notify(
+        "run_finished",
+        `${spec.title}: skipped, a ${role} pull request was already opened this week (${recent.map((p) => p.html_url).join(", ")}).`,
+      );
+      return {
+        role,
+        status: "skipped",
+        costUsd: 0,
+        pullRequests: recent.map((p) => p.html_url),
+        uncited: [],
+      };
+    }
+  }
+  const dir = join(root, ".factory", "runs", "weekly", role);
   mkdirSync(dir, { recursive: true });
-  const input = ".factory/runs/weekly/coach/failures.json";
-  writeFileSync(join(root, input), `${JSON.stringify(failures, null, 2)}\n`);
+  const input = `.factory/runs/weekly/${role}/input.json`;
+  writeFileSync(join(root, input), `${JSON.stringify(items, null, 2)}\n`);
 
   let costUsd = 0;
   let ok = true;
-  if (failures.length) {
-    const stdout = deps.claude(
-      buildWeeklyArgs("coach", weeklyPrompt("coach", input, day, failures.length), maxUsd),
-      {
-        FACTORY_HEADLESS: "1",
-      },
-    );
+  if (items.length) {
+    const prompt = weeklyPrompt(role, input, start.toISOString().slice(0, 10), items.length);
+    const stdout = deps.claude(buildWeeklyArgs(role, prompt, maxUsd), {
+      FACTORY_HEADLESS: "1",
+      // A decision card waits up to the policy timeout (4 h); the agent sends it through Bash.
+      BASH_MAX_TIMEOUT_MS: String(DECISION_WAIT_MS),
+    });
     writeFileSync(join(dir, "run.jsonl"), stdout);
     const usage = parseClaudeOutput(stdout);
     costUsd = usage.costUsd;
     ok = usage.ok;
   }
-  const prs = deps.pullRequests("coach", start.toISOString());
-  const uncited = uncitedPullRequests(prs, failures);
-  deps.notify("run_finished", coachDigest(failures, prs, uncited, ok));
+  const prs = deps.pullRequests(role, start.toISOString());
+  const uncited = uncitedPullRequests(prs, items, spec.cite);
+  const tooMany = prs.length > spec.maxPullRequests;
+  deps.notify("run_finished", digest(role, { items, prs, uncited, tooMany, ok }));
   return {
-    role: "coach",
-    status: ok && !uncited.length ? "done" : "failed",
+    role,
+    status: ok && !uncited.length && !tooMany ? "done" : "failed",
     costUsd,
     pullRequests: prs.map((p) => p.html_url),
     uncited: uncited.map((p) => p.html_url),

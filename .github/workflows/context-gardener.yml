@@ -1,0 +1,75 @@
+name: Context Gardener
+
+# Weekly: keep the factory's context lean, fresh and consistent (stale paths, dead commands, duplicate rules,
+# ablation verdicts, contradictions as decision cards). At most one PR a week, labelled `gardener`; never merges.
+on:
+  schedule:
+    - cron: "0 7 * * 1" # Mondays, 07:00 UTC, after the Agent Coach
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+
+concurrency:
+  group: context-gardener
+  cancel-in-progress: false
+
+jobs:
+  garden:
+    name: Garden the context
+    runs-on: ubuntu-latest
+    # Long enough for contradiction cards to wait for the owner (4 h policy timeout).
+    timeout-minutes: 330
+    env:
+      # Either the owner's subscription (claude setup-token) or an API key.
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # A fine-grained token so CI runs on the gardener's pull request (see factory-job.yml).
+      GH_TOKEN: ${{ secrets.FACTORY_GH_TOKEN || github.token }}
+      FACTORY_TELEGRAM_BOT_TOKEN: ${{ secrets.FACTORY_TELEGRAM_BOT_TOKEN }}
+      FACTORY_TELEGRAM_OWNER_ID: ${{ secrets.FACTORY_TELEGRAM_OWNER_ID }}
+    steps:
+      - name: Require Claude credentials
+        if: env.CLAUDE_CODE_OAUTH_TOKEN == '' && env.ANTHROPIC_API_KEY == ''
+        run: |
+          echo "::error::Add the CLAUDE_CODE_OAUTH_TOKEN repository secret (from claude setup-token; README, Step 1d)."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.FACTORY_GH_TOKEN || github.token }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Claude Code and the owner's skills
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude plugin marketplace add FarukValjevac/agent-skills
+          for p in engineering-standards github-story-to-merge; do
+            claude plugin install "$p@faruk-agent-skills"
+          done
+
+      - name: Git identity and label
+        run: |
+          git config user.name "ai-factory[bot]"
+          git config user.email "ai-factory@users.noreply.github.com"
+          gh label create gardener --color 0e8a16 --description "Opened by the weekly Context Gardener" --force
+
+      - name: Run the gardener
+        run: npm run -s factory -- garden
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: context-gardener
+          path: .factory/runs/weekly/
+          retention-days: 14

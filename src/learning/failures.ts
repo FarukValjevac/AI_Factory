@@ -111,8 +111,3 @@ export function overrideFailures(root: string, recent: Recent): Failure[] {
   }
   return out;
 }
-
-/** Ids cited by a pull request body as `Failure: <id>` lines. */
-export function citedFailures(body: string): string[] {
-  return [...body.matchAll(/^Failure: (\S+)/gm)].map((m) => m[1] as string);
-}

@@ -5,6 +5,7 @@
 //   npm run factory -- usage-check <usage.jsonl>  FYI on a cache break; exit 4 when broken
 //   npm run factory -- run-issue <n>          headless job: issue → PR within budgets; exit 0 done, 5 paused, 1 otherwise
 //   npm run factory -- coach [--days 7] [--dry-run]  weekly Agent Coach: failures → PRs (never merged) + digest
+//   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
@@ -32,7 +33,17 @@ import {
   reviewFailures,
   type WorkflowRun,
 } from "../src/learning/failures.js";
-import { runCoach, type PullRequest } from "../src/learning/weekly.js";
+import { runWeekly, type PullRequest, type WeeklyItem, type WeeklyRole } from "../src/learning/weekly.js";
+import {
+  ablationFindings,
+  deadCommands,
+  duplicateRules,
+  expandGlobs,
+  knownCommands,
+  stalePaths,
+} from "../src/learning/garden.js";
+import { loadBudgetConfig } from "../src/context/budgets.js";
+import { loadAblationConfig } from "../src/evals/ablate.js";
 
 const envFile = join(homedir(), ".config", "ai-factory", ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -67,6 +78,36 @@ function claudeHeadless(a: string[], env: Record<string, string>): string {
       stdio: ["ignore", "pipe", "inherit"],
     }).stdout ?? ""
   );
+}
+
+/** The Coach's input: failed evals, red CI, review blockers and owner overrides of the last `days` days. */
+function collectFailures(days: number): WeeklyItem[] {
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const changed = changedInLastDays(days);
+  const recent = (p: string) => changed.has(p);
+  const runs = (
+    JSON.parse(ghApi(`repos/{owner}/{repo}/actions/runs?created=>=${since.slice(0, 10)}&per_page=100`)) as {
+      workflow_runs: WorkflowRun[];
+    }
+  ).workflow_runs;
+  return [
+    ...evalFailures(root, recent),
+    ...ciFailures(runs),
+    ...reviewFailures(root, recent),
+    ...overrideFailures(root, recent),
+  ];
+}
+
+/** The Gardener's input: stale paths and dead commands in context and docs, duplicate rules, ablation verdicts. */
+function collectFindings(): WeeklyItem[] {
+  const context = expandGlobs(root, loadBudgetConfig(root).prefix_files);
+  const documented = expandGlobs(root, [...loadBudgetConfig(root).prefix_files, "README.md", "docs/*.md"]);
+  return [
+    ...stalePaths(root, documented),
+    ...deadCommands(root, documented, knownCommands(root)),
+    ...duplicateRules(root, context),
+    ...ablationFindings(root, loadAblationConfig(root)),
+  ];
 }
 
 function client() {
@@ -222,35 +263,24 @@ switch (command) {
     out({ status: "ok", ...initProject(factorySource(dirname(fileURLToPath(import.meta.url))), root) });
     break;
   }
-  case "coach": {
-    // Weekly Agent Coach: collect the week's failures, let the coach open fix PRs, check them, send a digest.
+  case "coach":
+  case "garden": {
+    // Weekly self-improvement: coach = the week's failures → fix PRs; garden = stale, dead, duplicate and
+    // ablated context → one PR. Both never merge; the owner gets a digest. --dry-run only prints the input.
     const { values } = parseArgs({
       args,
       options: { days: { type: "string", default: "7" }, "dry-run": { type: "boolean", default: false } },
     });
-    const days = Number(values.days);
-    const since = new Date(Date.now() - days * 86_400_000).toISOString();
-    const changed = changedInLastDays(days);
-    const recent = (p: string) => changed.has(p);
-    const runs = (
-      JSON.parse(ghApi(`repos/{owner}/{repo}/actions/runs?created=>=${since.slice(0, 10)}&per_page=100`)) as {
-        workflow_runs: WorkflowRun[];
-      }
-    ).workflow_runs;
-    const failures = [
-      ...evalFailures(root, recent),
-      ...ciFailures(runs),
-      ...reviewFailures(root, recent),
-      ...overrideFailures(root, recent),
-    ];
+    const role: WeeklyRole = command === "coach" ? "coach" : "gardener";
+    const items: WeeklyItem[] = role === "coach" ? collectFailures(Number(values.days)) : collectFindings();
     if (values["dry-run"]) {
-      out({ since, failures });
+      out({ role, items });
       break;
     }
     const tgConfig = telegramConfigFromEnv();
     const tg = tgConfig ? telegram(tgConfig) : undefined;
     const pending: Promise<unknown>[] = [];
-    const result = runCoach(root, failures, loadActivation(root).budgets.job_max_usd, {
+    const result = runWeekly(root, role, items, loadActivation(root).budgets.job_max_usd, {
       claude: claudeHeadless,
       pullRequests: (label, from) =>
         (
@@ -270,7 +300,7 @@ switch (command) {
     });
     await Promise.allSettled(pending);
     out(result);
-    process.exit(result.status === "done" ? 0 : 1);
+    process.exit(result.status === "failed" ? 1 : 0);
     break;
   }
   case "telegram-whoami": {
@@ -293,7 +323,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | permission | init | lead-prompt | telegram-whoami",
+      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | lead-prompt | telegram-whoami",
     );
     process.exit(2);
 }
