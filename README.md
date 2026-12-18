@@ -22,6 +22,11 @@ A multi-agent software factory: a small team of AI agents that plans, builds, te
 | 3 · Scale | [US-07](https://github.com/FarukValjevac/AI_Factory/issues/35) headless runs · [US-08](https://github.com/FarukValjevac/AI_Factory/issues/40) new roles · [US-09](https://github.com/FarukValjevac/AI_Factory/issues/46) self-improvement |
 | v1 | [US-10](https://github.com/FarukValjevac/AI_Factory/issues/50) acceptance run |
 
+## Documents
+
+- [docs/PLAN.md](docs/PLAN.md): the v1 plan
+- [docs/adr/](docs/adr/): architecture decisions (first one: [TypeScript as the first stack](docs/adr/0001-first-stack.md))
+
 ## Workflow
 
 Every change starts as an issue, lives on its own branch (`<issue>-<slug>`), and lands through a pull request with a prefixed title (`feat:`, `fix:`, `docs:` …), `Closes #<n>` and green CI.
