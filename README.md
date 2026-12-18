@@ -76,11 +76,16 @@ Results and `scorecard.md` land in `evals/results/<run>/`, with a per-call usage
 
 ### Step 6: Let it improve
 
-Once a week the Agent Coach turns failures into fixes and the Context Gardener trims stale context. Both open pull requests; changes to agents and skills need passing evals and your approval. 🚧 [#46](https://github.com/FarukValjevac/AI_Factory/issues/46)
+Once a week the Agent Coach turns failures into fixes and the Context Gardener trims stale context. Both open pull requests; changes to agents and skills need passing evals and your approval. ✅ code, workflows and the merge gate · 🚧 first scheduled runs not yet observed ([#46](https://github.com/FarukValjevac/AI_Factory/issues/46))
 
 - Every failure (failed eval task, red CI, review blocker, your override) is classified as knowledge, skill, overload or judgment with [`factory/templates/failure-triage.md`](factory/templates/failure-triage.md), which also says where the fix belongs. The Reviewer tags each blocker with its category. ✅
 - **Agent Coach**, every Monday (workflow `Agent Coach`, or run it now from the Actions tab): collects the week's failed eval tasks, red CI runs, review blockers and decisions where you overrode the recommendation, then opens one pull request per fix, labelled `coach`, each citing the failures it fixes (`Failure: <id>`). It never merges. You get a Telegram digest with the PR links. Needs the same secrets as Step 2's hands-off runs. Locally: `npm run factory -- coach --dry-run` lists the failures it would work on. ✅ code and workflow · 🚧 first scheduled run not yet observed
 - **Context Gardener**, every Monday after the Coach (workflow `Context Gardener`): code finds documented paths and commands that no longer exist, near-duplicate rules, and committed ablation verdicts (`evals/results/ablations/*/verdict.json`) saying a piece of context can go (`delete`, `was-hurting`; never the `protected` list in `factory/ablation.yml`). The gardener fixes them and reads the context for contradictions, which reach you as decision cards (`context_contradiction`). Everything lands in **one** pull request a week, labelled `gardener`, each change citing its finding (`Evidence: <id>`); the run is skipped if a gardener PR was already opened that week. Locally: `npm run factory -- garden --dry-run` lists the findings. ✅ code and workflow · 🚧 first scheduled run not yet observed
+- **Merge gate** (check `Agent and skill gate` on every PR): a PR that changes `.claude/agents/`, `.claude/skills/` or `factory/golden-examples/` stays red until its description has
+  - `Eval: evals/results/<run>/scorecard.md`: an eval run committed in the PR, scored against the baseline (`npm run eval -- run --name <run>`, then `npm run eval -- score <run> --against baseline-v1`). Red if the pass rate is worse, any task newly fails, or a security task fails. A deletion can cite an ablation verdict instead (`evals/results/ablations/<id>/verdict.json`, `delete` or `was-hurting`).
+  - `Approval: docs/decisions/<file>.md`: your answer to an `agent_or_skill_change` card where you chose an option starting with "Approve" (`npm run factory -- decide <card.json>` logs it; commit the log).
+
+  Any PR that makes the always-loaded context bigger also needs `Budget: <why>` (one in, one out). CI never runs the paid evals; it checks the evidence. Without paid branch protection the red check does not lock the merge button: the factory's merge flow refuses red CI. ✅
 
 ## Developing the factory
 
@@ -99,7 +104,7 @@ npm run check   # format, lint, typecheck, tests, context budgets: the same gate
 | `npm test`                           | Vitest                                                        |
 | `npm run context:check -- --verbose` | Tokens per context file against `factory/context-budgets.yml` |
 
-What runs automatically: **hooks** while editing (format, typecheck, block commits on `main`, block `.env*` and key files); **CI** on every PR (quality gates, context budgets, secret scan, dependency audit, PR guardrail); **Dependabot** weekly. Set `ANTHROPIC_API_KEY` for exact token counts in `context:check`; otherwise it uses a conservative estimate.
+What runs automatically: **hooks** while editing (format, typecheck, block commits on `main`, block `.env*` and key files); **CI** on every PR (quality gates, context budgets, secret scan, dependency audit, PR guardrail, factory gate); **Dependabot** weekly. Set `ANTHROPIC_API_KEY` for exact token counts in `context:check`; otherwise it uses a conservative estimate.
 
 ## Documents
 
