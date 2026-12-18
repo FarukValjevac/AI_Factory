@@ -118,8 +118,9 @@ describe("role trial arms (dry run with a dummy role)", () => {
     const path = join(root, "factory/activation.yml");
     writeFileSync(
       path,
+      // Added next to any roles already on trial.
       readFileSync(path, "utf8").replace(
-        "trials: {}",
+        /^trials:( \{\})?$/m,
         'trials:\n  dummy: { level: L1, job_types: [bug_fix], issue: 41, hypothesis: "dry run of the protocol" }',
       ),
     );
@@ -150,7 +151,7 @@ describe("role trial arms (dry run with a dummy role)", () => {
       expect(withArm.roleFile).toBe(true);
       expect(withArm.activation.roles.dummy).toBe("L1");
       expect(withArm.activation.job_types.bug_fix?.roles).toContain("dummy");
-      expect(withArm.activation.trials).toEqual({});
+      expect(withArm.activation.trials).not.toHaveProperty("dummy");
 
       const without = seen(root, { exclude: [".claude/agents/dummy.md"] });
       expect(without.roleFile).toBe(false);
