@@ -46,7 +46,7 @@ Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `
 - After Edit/Write: Prettier on the file; `tsc --noEmit` for `.ts` (errors come back to you).
 - Blocked: `git commit`/`git push` on `main`, pushes to `main`, reading or editing `.env*` (except `.env.example`) and key files.
 - Parallel implementers: at most `caps.max_parallel_implementers` at once; a second one needs `isolation: "worktree"`. Force pushes are blocked.
-- Headless runs (`FACTORY_HEADLESS=1`): a permission request becomes a Telegram card for the owner; no answer or no Telegram pauses the run. Interactive sessions keep the normal dialog.
+- Headless runs (`FACTORY_HEADLESS=1`): a risky permission request (delete, merge, dependency, deploy) becomes a Telegram card; no answer or no Telegram pauses the run. Other off-allowlist calls are refused. Interactive sessions keep the normal dialog.
 
 ## Context rules
 

@@ -4,6 +4,7 @@ import { logDecision } from "./log.js";
 import {
   eventFor,
   hookDecision,
+  NOT_ALLOWLISTED,
   permissionCard,
   UNREACHABLE,
   type HookDecision,
@@ -22,6 +23,7 @@ export async function answerPermission(
   tg: Telegram | undefined,
 ): Promise<HookDecision> {
   const event = eventFor(req);
+  if (event === "tool_permission") return NOT_ALLOWLISTED;
   const c = classify(loadDecisionPolicy(root), event);
   if (c.class === "never") return ALLOW;
   if (!tg) return UNREACHABLE;

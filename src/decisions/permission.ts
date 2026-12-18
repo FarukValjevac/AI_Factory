@@ -80,6 +80,17 @@ export function hookDecision(result: DecisionResult): HookDecision {
   }
 }
 
+/**
+ * A harmless call that is only missing from the allowlist (event `tool_permission`): denied, and the run goes on.
+ * Asking the owner about `git branch` would train them to approve without reading; risky events still ask.
+ */
+export const NOT_ALLOWLISTED: HookDecision = out({
+  behavior: "deny",
+  message:
+    "Not on this job's allowlist, so it did not run. Use one simple command per call (no loops, pipes or $(...)), " +
+    "e.g. npm run …, git status/diff/log/branch, gh pr view/list/checks, ls, cat, grep; or the Read/Grep/Glob tools.",
+});
+
 /** Without Telegram the owner cannot be asked, so the run pauses instead of guessing. */
 export const UNREACHABLE: HookDecision = out({
   behavior: "deny",
