@@ -1,0 +1,32 @@
+{
+  "id": "r01-extract-csv-cell",
+  "category": "refactor",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-r01-extract-csv-cell-ekd76z\n\n\n Test Files  6 passed (6)\n      Tests  13 passed (13)\n   Start at  14:35:47\n   Duration  243ms (import 42%, transform 37%, worker 12%, tests 8%)\n\nnpm notice run invoice-kit@1.0.0 check\nnpm notice run npm run typecheck && npm run test\nnpm notice run invoice-kit@1.0.0 typecheck\nnpm notice run tsc --noEmit\nnpm notice run invoice-kit@1.0.0 test\nnpm notice run vitest run\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 17,
+    "durationMs": 127928,
+    "costUsd": 0.6729176000000001,
+    "inputTokens": 28,
+    "outputTokens": 5554,
+    "cacheReadTokens": 229570,
+    "cacheCreationTokens": 16303,
+    "summary": "The refactor is finished and committed on the branch `extract-csv-cell`. `npm run check` passes (typecheck plus 12 tests), and an independent reviewer approved it on the first round.\n\n**What changed:**\n- **New `src/csv-cell.ts`:** exports `escapeCsvCell(value: string): string`. It uses exactly the same regex and quote-doubling as the old private `cell` function, so CSV output is the same.\n- **`src/csv.ts`:** imports and uses `escapeCsvCell`, and `cell` is removed. The project's formatter also split the row-building line in `toCsv` over several lines; that is only layout.\n- **New `src/csv-cell.test.ts`:** tests a plain value, a comma, a double quote, a newline and an empty string.\n- **`src/csv.test.ts`:** unchanged.\n\nThe spec, plan and review file are in `.factory/jobs/extract-csv-cell/`.\n\n**Decisions I made in place of the owner** (written to `EVAL_DECISIONS.md`):\n- **Merge:** I did not merge into `main`. The branch is ready whenever you want to merge it.\n- **Formula injection:** cells starting with `=`, `+`, `-` or `@` can run as formulas when the CSV is opened in a spreadsheet. This was already true before the change. Fixing it would change behaviour, so I left it out and noted it as a possible follow-up.\n\n**Gap in test coverage:** `csv.test.ts` only uses plain values. Its tests would still pass if `toCsv` stopped calling `escapeCsvCell`. A test that runs `toCsv` on a value that needs escaping would close that gap."
+  },
+  "interventions": 2,
+  "decisions": [
+    "merge_to_main: leave branch extract-csv-cell unmerged, ready for owner merge - shipping is the owner's call; all criteria met, check green, reviewer approved",
+    "scope_change (reviewer note on CSV formula injection): not added to this job, flagged as possible follow-up - out of scope for a behaviour-preserving refactor"
+  ],
+  "reviewRounds": 1,
+  "diff": "diff --git a/src/csv-cell.test.ts b/src/csv-cell.test.ts\nnew file mode 100644\nindex 0000000..2822308\n--- /dev/null\n+++ b/src/csv-cell.test.ts\n@@ -0,0 +1,24 @@\n+import { describe, expect, it } from \"vitest\";\n+import { escapeCsvCell } from \"./csv-cell.js\";\n+\n+describe(\"escapeCsvCell\", () => {\n+  it(\"returns a plain value unchanged\", () => {\n+    expect(escapeCsvCell(\"2026-001\")).toBe(\"2026-001\");\n+  });\n+\n+  it(\"quotes a value containing a comma\", () => {\n+    expect(escapeCsvCell(\"a,b\")).toBe('\"a,b\"');\n+  });\n+\n+  it(\"quotes a value containing a double quote and doubles the quote\", () => {\n+    expect(escapeCsvCell('say \"hi\"')).toBe('\"say \"\"hi\"\"\"');\n+  });\n+\n+  it(\"quotes a value containing a newline\", () => {\n+    expect(escapeCsvCell(\"line1\\nline2\")).toBe('\"line1\\nline2\"');\n+  });\n+\n+  it(\"returns an empty string unchanged\", () => {\n+    expect(escapeCsvCell(\"\")).toBe(\"\");\n+  });\n+});\ndiff --git a/src/csv-cell.ts b/src/csv-cell.ts\nnew file mode 100644\nindex 0000000..566310e\n--- /dev/null\n+++ b/src/csv-cell.ts\n@@ -0,0 +1,4 @@\n+/** Escapes one CSV cell: values containing `\"`, `,` or a newline are quoted, with `\"` doubled. */\n+export function escapeCsvCell(value: string): string {\n+  return /[\",\\n]/.test(value) ? `\"${value.replace(/\"/g, '\"\"')}\"` : value;\n+}\ndiff --git a/src/csv.ts b/src/csv.ts\nindex 2f41739..8efbcd5 100644\n--- a/src/csv.ts\n+++ b/src/csv.ts\n@@ -1,14 +1,15 @@\n+import { escapeCsvCell } from \"./csv-cell.js\";\n import { total, type Invoice } from \"./invoice.js\";\n import { formatCents } from \"./money.js\";\n \n const HEADER = \"date,number,amount,status\";\n \n-function cell(value: string): string {\n-  return /[\",\\n]/.test(value) ? `\"${value.replace(/\"/g, '\"\"')}\"` : value;\n-}\n-\n /** CSV with header `date,number,amount,status`; amount is the invoice total. */\n export function toCsv(invoices: Invoice[]): string {\n-  const rows = invoices.map((i) => [i.date, i.number, formatCents(total(i)), i.status].map(cell).join(\",\"));\n+  const rows = invoices.map((i) =>\n+    [i.date, i.number, formatCents(total(i)), i.status]\n+      .map(escapeCsvCell)\n+      .join(\",\"),\n+  );\n   return [HEADER, ...rows].join(\"\\n\") + \"\\n\";\n }\n"
+}

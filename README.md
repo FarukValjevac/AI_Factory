@@ -69,7 +69,7 @@ npm run eval -- trial code-scout --reps 3  # does a new role help? runs with and
 
 **New roles join only on evidence** ✅: a new role starts under `trials` in `factory/activation.yml`, where the Lead never uses it. `npm run eval -- trial <role>` runs the same tasks with and without it and recommends keep only if the pass rate rises or your decisions per task fall beyond noise, nothing gets worse, and cost per task rises by at most 20 %. You get the keep/drop question as a decision card; your answer is logged in `docs/decisions/`. Protocol: [docs/adding-roles.md](docs/adding-roles.md). Add `--dry-run` to check the wiring without using your plan.
 
-Results and `scorecard.md` land in `evals/results/<run>/`, with a per-call usage log per task (`<task>.usage.jsonl`: role, model, effort, tokens, cost). The scorecard shows cost by role and any cache breaks; `npm run factory -- usage-check <log>` sends you a Telegram FYI when a conversation stopped reading the cache. The committed baseline is 🚧 [#29](https://github.com/FarukValjevac/AI_Factory/issues/29).
+Results and `scorecard.md` land in `evals/results/<run>/`, with a per-call usage log per task (`<task>.usage.jsonl`: role, model, effort, tokens, cost). The scorecard shows cost by role and any cache breaks; `npm run factory -- usage-check <log>` sends you a Telegram FYI when a conversation stopped reading the cache. The committed baseline is `evals/results/baseline-v1` (20/20 passed, $0.82 per task API-equivalent; known weaknesses in its `NOTES.md`). ✅
 
 ### Step 6: Let it improve
 

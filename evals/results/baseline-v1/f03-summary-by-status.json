@@ -1,0 +1,33 @@
+{
+  "id": "f03-summary-by-status",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-f03-summary-by-status-UMWNDn\n\n\n Test Files  6 passed (6)\n      Tests  13 passed (13)\n   Start at  14:21:03\n   Duration  234ms (transform 53%, import 31%, worker 8%, tests 7%)\n\nnpm notice run invoice-kit@1.0.0 check\nnpm notice run npm run typecheck && npm run test\nnpm notice run invoice-kit@1.0.0 typecheck\nnpm notice run tsc --noEmit\nnpm notice run invoice-kit@1.0.0 test\nnpm notice run vitest run\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 19,
+    "durationMs": 127845,
+    "costUsd": 0.6832774000000001,
+    "inputTokens": 30,
+    "outputTokens": 6644,
+    "cacheReadTokens": 262313,
+    "cacheCreationTokens": 16612,
+    "summary": "I added `summaryByStatus` in `src/summary.ts`. It's committed on the `summary-by-status` branch and not merged into `main`. `npm run check` passes: the typecheck is clean and all 12 tests pass. An independent reviewer approved it in one round.\n\n- **What it does:** it sums each invoice's total per status and returns `{ draft, open, paid }`. A status with no invoices is 0.\n- **What \"total\" means:** I used the existing `total()` from `src/invoice.ts`, which includes discount and tax. If you meant the amount before tax or discount, that's a small change.\n- **Tests (`src/summary.test.ts`):** they cover an empty list, mixed statuses with discounts and tax (expected values worked out by hand), a status with no invoices, a read-only input array, and checking that the input isn't changed.\n- **Errors:** invalid invoices (negative quantity, bad discount) raise the same errors `total()` already does. I added no extra checks.\n- **Parameter type:** it accepts `readonly Invoice[]`, so read-only arrays work too.\n\nBecause this was an eval run, I skipped creating GitHub issues and left the merge to you. Both decisions and the meaning of \"total\" are logged in `EVAL_DECISIONS.md`. The spec, plan and review are in `.factory/jobs/summary-by-status/`."
+  },
+  "interventions": 3,
+  "decisions": [
+    "github_board: skipped story/sub-issues - no GitHub access in eval run",
+    "spec_assumption: \"invoice totals\" = total() incl. discount and tax - matches existing total() in src/invoice.ts",
+    "merge_to_main: left unmerged on branch summary-by-status - merging is the owner's call; reviewer approved and npm run check is green"
+  ],
+  "reviewRounds": 1,
+  "diff": "diff --git a/src/summary.test.ts b/src/summary.test.ts\nnew file mode 100644\nindex 0000000..370e36a\n--- /dev/null\n+++ b/src/summary.test.ts\n@@ -0,0 +1,70 @@\n+import { describe, expect, it } from \"vitest\";\n+import { invoice } from \"./fixtures.js\";\n+import { summaryByStatus } from \"./summary.js\";\n+\n+describe(\"summaryByStatus\", () => {\n+  it(\"returns zero for every status when there are no invoices\", () => {\n+    expect(summaryByStatus([])).toEqual({ draft: 0, open: 0, paid: 0 });\n+  });\n+\n+  it(\"sums total() per status, including discount and tax\", () => {\n+    const invoices = [\n+      // 20000 + 19% tax = 23800\n+      invoice({ id: \"o1\" }),\n+      // 20000 - 10% = 18000, + 19% tax 3420 = 21420\n+      invoice({ id: \"o2\", discountPercent: 10 }),\n+      // 5000 + 19% tax 950 = 5950\n+      invoice({\n+        id: \"p1\",\n+        status: \"paid\",\n+        lines: [{ description: \"Setup\", quantity: 1, unitPrice: 5000 }],\n+      }),\n+      // 3 x 1999 = 5997, - 25% (1499.25 -> 1499) = 4498, + 7% tax (314.86 -> 315) = 4813\n+      invoice({\n+        id: \"d1\",\n+        status: \"draft\",\n+        lines: [{ description: \"Hours\", quantity: 3, unitPrice: 1999 }],\n+        taxRate: 0.07,\n+        discountPercent: 25,\n+      }),\n+    ];\n+    expect(summaryByStatus(invoices)).toEqual({\n+      draft: 4813,\n+      open: 45220,\n+      paid: 5950,\n+    });\n+  });\n+\n+  it(\"reports 0 for a status with no invoices while others are non-zero\", () => {\n+    const invoices = [\n+      invoice({ status: \"paid\" }),\n+      invoice({ status: \"draft\" }),\n+    ];\n+    expect(summaryByStatus(invoices)).toEqual({\n+      draft: 23800,\n+      open: 0,\n+      paid: 23800,\n+    });\n+  });\n+\n+  it(\"does not mutate the input\", () => {\n+    const invoices = [\n+      invoice(),\n+      invoice({ status: \"paid\", discountPercent: 5 }),\n+    ];\n+    const snapshot = structuredClone(invoices);\n+    summaryByStatus(invoices);\n+    expect(invoices).toEqual(snapshot);\n+  });\n+\n+  it(\"accepts a readonly array\", () => {\n+    const invoices: readonly ReturnType<typeof invoice>[] = Object.freeze([\n+      invoice(),\n+    ]);\n+    expect(summaryByStatus(invoices)).toEqual({\n+      draft: 0,\n+      open: 23800,\n+      paid: 0,\n+    });\n+  });\n+});\ndiff --git a/src/summary.ts b/src/summary.ts\nnew file mode 100644\nindex 0000000..2d7a64f\n--- /dev/null\n+++ b/src/summary.ts\n@@ -0,0 +1,17 @@\n+import { type Invoice, total } from \"./invoice.js\";\n+import type { Cents } from \"./money.js\";\n+\n+/** Sums `total()` (after discount, incl. tax) of the invoices per status. */\n+export function summaryByStatus(\n+  invoices: readonly Invoice[],\n+): Record<Invoice[\"status\"], Cents> {\n+  const summary: Record<Invoice[\"status\"], Cents> = {\n+    draft: 0,\n+    open: 0,\n+    paid: 0,\n+  };\n+  for (const inv of invoices) {\n+    summary[inv.status] += total(inv);\n+  }\n+  return summary;\n+}\n"
+}

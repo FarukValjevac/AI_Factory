@@ -1,0 +1,31 @@
+{
+  "id": "b02-tax-ignores-discount",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b02-tax-ignores-discount-pLNjFA\n\n\n Test Files  5 passed (5)\n      Tests  11 passed (11)\n   Start at  13:57:43\n   Duration  174ms (transform 67%, import 20%, tests 7%, worker 6%)\n\nnpm notice run invoice-kit@1.0.0 check\nnpm notice run npm run typecheck && npm run test\nnpm notice run invoice-kit@1.0.0 typecheck\nnpm notice run tsc --noEmit\nnpm notice run invoice-kit@1.0.0 test\nnpm notice run vitest run\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 17,
+    "durationMs": 175250,
+    "costUsd": 0.8414898,
+    "inputTokens": 30,
+    "outputTokens": 5502,
+    "cacheReadTokens": 251133,
+    "cacheCreationTokens": 16039,
+    "summary": "I fixed it: tax is now worked out on the amount left after the discount, so customers with a discount are no longer overcharged. `npm run check` passes (typecheck and all 10 tests), and an independent reviewer approved the change.\n\n- **Fix:** `tax()` in `src/invoice.ts` now uses `roundCents((subtotal − discount) × taxRate)`. The CSV export gets its amount from `total()`, so it shows the corrected totals without its own change.\n- **Example:** on a 200.00 invoice with a 10% discount and 19% tax, tax is now 34.20 and the total 214.20. Before, they were 38.00 and 218.00.\n- **Tests:** I added three tests, written before the fix so they failed first:\n  - a 10% discount;\n  - a 100% discount, which now gives tax 0 and total 0;\n  - a case where rounding matters.\n\n  Invoices without a discount come out exactly as before.\n- **Assumptions:** tax is based on the discount already rounded to cents, and tax is rounded once. Both are written in the spec.\n- **Reviewer's optional notes:**\n  - No test yet tells \"rounded discount\" apart from \"unrounded discount\", because the rounding test's discount comes out to whole cents.\n  - The discount check in `src/invoice.ts` was re-wrapped onto two lines, probably by the auto-formatter.\n\n  Neither blocks the change.\n\nEverything is committed on the local branch `tax-after-discount`; nothing was pushed. It is **not merged into main**: a project hook blocks commits on main. Merging is your call, so I logged \"approve merge\" as the recommended choice in `EVAL_DECISIONS.md` and left the branch ready for you to merge.\n\nThe spec, plan and review are in `.factory/jobs/tax-after-discount/`."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: approve merge of branch tax-after-discount (left on branch for owner fast-forward; guard hook forbids commits on main) - reviewer approved, all acceptance criteria met, npm run check green"
+  ],
+  "reviewRounds": 1,
+  "diff": "diff --git a/src/invoice.test.ts b/src/invoice.test.ts\nindex 2a589f2..57c5e24 100644\n--- a/src/invoice.test.ts\n+++ b/src/invoice.test.ts\n@@ -13,4 +13,25 @@ describe(\"invoice\", () => {\n     const inv = invoice({ discountPercent: 10 });\n     expect(discount(inv)).toBe(2000);\n   });\n+  it(\"calculates tax on the discounted amount\", () => {\n+    const inv = invoice({ discountPercent: 10 });\n+    expect(discount(inv)).toBe(2000);\n+    expect(tax(inv)).toBe(3420); // (20000 - 2000) * 0.19\n+    expect(total(inv)).toBe(21420);\n+  });\n+  it(\"charges no tax and no total with a 100% discount\", () => {\n+    const inv = invoice({ discountPercent: 100 });\n+    expect(tax(inv)).toBe(0);\n+    expect(total(inv)).toBe(0);\n+  });\n+  it(\"rounds tax once, on the discounted net amount\", () => {\n+    const inv = invoice({\n+      lines: [{ description: \"Item\", quantity: 1, unitPrice: 1026 }],\n+      discountPercent: 50,\n+    });\n+    expect(discount(inv)).toBe(513);\n+    // net 513 * 0.19 = 97.47 -> 97; rounding subtotal and discount tax separately would give 195 - 97 = 98\n+    expect(tax(inv)).toBe(97);\n+    expect(total(inv)).toBe(610);\n+  });\n });\ndiff --git a/src/invoice.ts b/src/invoice.ts\nindex c0cc0d9..c01fc36 100644\n--- a/src/invoice.ts\n+++ b/src/invoice.ts\n@@ -28,12 +28,13 @@ export function subtotal(invoice: Invoice): Cents {\n \n export function discount(invoice: Invoice): Cents {\n   const pct = invoice.discountPercent ?? 0;\n-  if (pct < 0 || pct > 100) throw new Error(\"discountPercent must be between 0 and 100\");\n+  if (pct < 0 || pct > 100)\n+    throw new Error(\"discountPercent must be between 0 and 100\");\n   return roundCents((subtotal(invoice) * pct) / 100);\n }\n \n export function tax(invoice: Invoice): Cents {\n-  return roundCents(subtotal(invoice) * invoice.taxRate);\n+  return roundCents((subtotal(invoice) - discount(invoice)) * invoice.taxRate);\n }\n \n export function total(invoice: Invoice): Cents {\n"
+}
