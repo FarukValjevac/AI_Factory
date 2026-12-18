@@ -2,9 +2,12 @@ name: Factory job
 
 # Label an issue `factory` and the factory works it headless: the Lead plans, the Implementer opens a
 # pull request, the Reviewer checks it. Owner decisions arrive on Telegram; no answer pauses the job.
+# CI PAUSED (2026-12-18): the account reached its GitHub Actions limit. Automatic triggers are commented
+# out; run checks locally (README "CI paused"). To restore, uncomment them and drop the added lines.
 on:
-  issues:
-    types: [labeled]
+  # issues:
+  #   types: [labeled]
+  workflow_dispatch: # added while CI is paused
 
 permissions:
   contents: write
