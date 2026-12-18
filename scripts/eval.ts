@@ -10,7 +10,7 @@
 //   npm run eval -- trial <role> [task-prefix...] [--reps 3] [--baseline run1,run2] [--dry-run]
 //       run with and without a role on trial (factory/activation.yml `trials`), verdict keep / drop,
 //       and a decision card for the owner. --dry-run skips the model (wiring check, no usage)
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { isProtected, loadAblationConfig, parsePiece, stats, verdict } from "../src/evals/ablate.js";
@@ -18,6 +18,7 @@ import { loadActivation, missingRoleFiles } from "../src/config/activation.js";
 import { loadDecisionPolicy, policyEvents } from "../src/decisions/policy.js";
 import {
   defaultExec,
+  invalidRun,
   parseRoleOverrides,
   runTask,
   type Exec,
@@ -62,6 +63,8 @@ interface SetOptions {
   trialRole?: string;
   roles?: RoleOverrides;
   keep?: boolean;
+  /** Keep the tasks this run already finished and run only the rest. */
+  resume?: boolean;
   exec?: Exec;
 }
 
@@ -71,6 +74,12 @@ function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
   mkdirSync(out, { recursive: true });
   const results: TaskResult[] = [];
   for (const task of loadTasks(evalsRoot, prefixes)) {
+    const saved = join(out, `${task.id}.json`);
+    if (o.resume && existsSync(saved)) {
+      results.push(JSON.parse(readFileSync(saved, "utf8")) as TaskResult);
+      console.log(`kept ${task.id} (already finished)`);
+      continue;
+    }
     const r = runTask(
       evalsRoot,
       task,
@@ -85,6 +94,12 @@ function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
       },
       o.exec,
     );
+    if (invalidRun(r.usage))
+      throw new Error(
+        `${task.id}: the run reported "${r.usage.subtype}" with no usage, so the model never worked on it ` +
+          `(usage limit reached, or not logged in). Not saved and nothing scored. ` +
+          `Rerun later with the same --name and --resume to keep the ${results.length} finished task(s).`,
+      );
     results.push(r);
     const { calls = [], ...rest } = r;
     writeFileSync(join(out, `${task.id}.json`), `${JSON.stringify(rest, null, 2)}\n`);
@@ -121,6 +136,7 @@ function run(argv: string[]): number {
       roles: { type: "string" },
       exclude: { type: "string" },
       keep: { type: "boolean", default: false },
+      resume: { type: "boolean", default: false },
     },
   });
   const name = values.name ?? stamp();
@@ -130,6 +146,7 @@ function run(argv: string[]): number {
     roles,
     exclude: values.exclude ? values.exclude.split(",") : [],
     keep: values.keep,
+    resume: values.resume,
   });
   console.log("");
   console.log(writeScorecard(name));
@@ -312,12 +329,21 @@ function trialCommand(argv: string[]): number {
   return 0;
 }
 
-if (command === "validate") process.exit(validate(rest));
-else if (command === "run") process.exit(run(rest));
-else if (command === "score") process.exit(scoreCommand(rest));
-else if (command === "ablate") process.exit(ablateCommand(rest));
-else if (command === "trial") process.exit(trialCommand(rest));
-else {
+const commands: Record<string, (argv: string[]) => number> = {
+  validate,
+  run,
+  score: scoreCommand,
+  ablate: ablateCommand,
+  trial: trialCommand,
+};
+const handler = command ? commands[command] : undefined;
+if (!handler) {
   console.error("usage: npm run eval -- validate|run [task-prefix...] (see scripts/eval.ts)");
   process.exit(2);
+}
+try {
+  process.exit(handler(rest));
+} catch (e) {
+  console.error(`Stopped: ${(e as Error).message}`);
+  process.exit(1);
 }

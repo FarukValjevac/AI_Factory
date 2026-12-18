@@ -77,6 +77,7 @@ npm run eval -- run --name my-run          # all 28 tasks, headless, about $1 ea
 npm run eval -- run h --roles implementer=sonnet,lead=:medium   # cheaper roles for this run only (cost benchmark)
 npm run eval -- run b0 --name bugs-only    # only tasks whose id starts with b0
 npm run eval -- run h --name hard-only     # only the 8 hard tasks (h01-h08)
+npm run eval -- run h --name hard-only --resume   # after a stop: keep finished tasks, run the rest
 npm run eval -- score my-run               # re-print a scorecard
 npm run eval -- ablate .claude/agents/lead.md#Flow b0 --reps 2   # does this context earn its tokens?
 npm run eval -- trial code-scout --reps 3  # does a new role help? runs with and without it, verdict keep/drop
@@ -84,7 +85,7 @@ npm run eval -- trial code-scout --reps 3  # does a new role help? runs with and
 
 **New roles join only on evidence** ✅: a new role starts under `trials` in `factory/activation.yml`, where the Lead never uses it. `npm run eval -- trial <role>` runs the same tasks with and without it and recommends keep only if the pass rate rises or your decisions per task fall beyond noise, nothing gets worse, and cost per task rises by at most 20 %. You get the keep/drop question as a decision card; your answer is logged in `docs/decisions/`. Protocol: [docs/adding-roles.md](docs/adding-roles.md). Add `--dry-run` to check the wiring without using your plan.
 
-Results and `scorecard.md` land in `evals/results/<run>/`, with a per-call usage log per task (`<task>.usage.jsonl`: role, model, effort, tokens, cost). The scorecard shows cost by role and any cache breaks; `npm run factory -- usage-check <log>` sends you a Telegram FYI when a conversation stopped reading the cache. The committed baseline is `evals/results/baseline-v1` (20/20 passed, $0.82 per task API-equivalent; known weaknesses in its `NOTES.md`). ✅
+If your plan's usage limit is reached mid-run, the run stops instead of scoring tasks the model never worked on; rerun later with the same `--name` and `--resume`. Results and `scorecard.md` land in `evals/results/<run>/`, with a per-call usage log per task (`<task>.usage.jsonl`: role, model, effort, tokens, cost). The scorecard shows cost by role and any cache breaks; `npm run factory -- usage-check <log>` sends you a Telegram FYI when a conversation stopped reading the cache. The committed baseline is `evals/results/baseline-v1` (20/20 passed, $0.82 per task API-equivalent; known weaknesses in its `NOTES.md`). ✅
 
 **Hard subset** ✅: the 20 original tasks are at the ceiling (100 %), so an ablation or role trial there can only show harm. The tasks `h01`-`h08` are harder (multi-file features, a spec that implies more than it says, a bug far from its symptom, a refactor across 8 files, untrusted input, a performance limit) and are meant to pass only partly. Use them for ablations and trials: `npm run eval -- trial <role> h --reps 3`.
 
