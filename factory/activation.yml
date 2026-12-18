@@ -1,0 +1,51 @@
+# Which roles work on which kind of job, how many at once, and how problems escalate.
+# Read by the Lead; validated by src/config/activation.test.ts.
+# Roles must exist as .claude/agents/<role>.md (or be built-in, like Explore).
+
+caps:
+  max_active_agents: 8
+  max_parallel_implementers: 4
+  max_review_rounds: 3
+
+levels:
+  L3: { model: opus, effort: high }
+  L2: { model: opus, effort: medium }
+  L1: { model: haiku, effort: low }
+
+roles:
+  lead: L3
+  reviewer: L3
+  implementer: L2
+  clerk: L1
+
+job_types:
+  bug_fix:
+    description: Fix a defect with a failing test first
+    roles: [lead, implementer, reviewer, clerk]
+    max_implementers: 1
+  feature:
+    description: New behaviour in an existing codebase
+    roles: [lead, implementer, reviewer, clerk]
+    max_implementers: 2
+  refactor:
+    description: Behaviour-preserving change; tests must not change meaning
+    roles: [lead, implementer, reviewer, clerk]
+    max_implementers: 2
+  new_app:
+    description: A new small application from a request
+    roles: [lead, implementer, reviewer, clerk]
+    max_implementers: 3
+  incident:
+    description: Production problem; smallest safe fix first
+    roles: [lead, implementer, reviewer, clerk]
+    max_implementers: 1
+
+# Who takes over when a level is stuck. `owner` means a decision card via the clerk.
+escalation:
+  L1: L2
+  L2: L3
+  L3: owner
+triggers:
+  review_rounds_exceeded: escalate
+  gate_failures_in_a_row: 3
+  task_over_budget: escalate
