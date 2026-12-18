@@ -22,6 +22,8 @@ A multi-agent software factory: a small team of AI agents that plans, builds, te
 | 3 · Scale         | [US-07](https://github.com/FarukValjevac/AI_Factory/issues/35) headless runs · [US-08](https://github.com/FarukValjevac/AI_Factory/issues/40) new roles · [US-09](https://github.com/FarukValjevac/AI_Factory/issues/46) self-improvement            |
 | v1                | [US-10](https://github.com/FarukValjevac/AI_Factory/issues/50) acceptance run                                                                                                                                                                        |
 
+> **CI paused (since 2026-12-18):** the account reached its GitHub Actions limit, so the automatic triggers in `.github/workflows/` are commented out and Dependabot opens no PRs. Until they are restored ([#152](https://github.com/FarukValjevac/AI_Factory/issues/152)), run the same checks locally before merging: `npm run check`, `npm audit --audit-level=high`, and `BASE_SHA=$(git merge-base origin/main HEAD) PR_BODY="$(gh pr view --json body -q .body)" npm run -s gate:pr`. Hands-off jobs from the `factory` label and the weekly Coach and Gardener do not run either; use `run-issue`, `coach` and `garden` from the terminal.
+
 ## Usage: building software with the factory
 
 This is the owner's guide. ✅ = works today · 🚧 = planned, with the issue that delivers it.
