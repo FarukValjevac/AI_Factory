@@ -48,6 +48,8 @@ export interface RunOptions {
   removeSections?: string[];
   /** Role trial, "with" arm: the trial role becomes a core role in the workdir's factory/activation.yml. */
   trialRole?: string;
+  /** Per-role model/effort for this run only (cost benchmark), e.g. `{ implementer: { model: "sonnet" } }`. */
+  roles?: RoleOverrides;
   model?: string;
   agent?: string;
   allowedTools?: string[];
@@ -206,6 +208,43 @@ export function agentEfforts(work: string): Record<string, string> {
   return out;
 }
 
+export type RoleOverrides = Record<string, { model?: string; effort?: string }>;
+
+const MODELS = new Set(["opus", "sonnet", "haiku"]);
+const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
+
+/** Parses `implementer=sonnet,lead=:medium,reviewer=sonnet:high` into overrides; throws on bad values. */
+export function parseRoleOverrides(spec: string): RoleOverrides {
+  const out: RoleOverrides = {};
+  for (const part of spec.split(",").filter(Boolean)) {
+    const m = /^([a-z][a-z-]*)=([a-z]*)(?::([a-z]+))?$/.exec(part.trim());
+    if (!m) throw new Error(`bad role override "${part}": use role=model[:effort]`);
+    const [, role, model, effort] = m as unknown as [string, string, string, string | undefined];
+    if (model && !MODELS.has(model)) throw new Error(`unknown model "${model}" for ${role}`);
+    if (effort && !EFFORTS.has(effort)) throw new Error(`unknown effort "${effort}" for ${role}`);
+    if (!model && !effort) throw new Error(`override for ${role} sets nothing`);
+    out[role] = { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+  }
+  return out;
+}
+
+/** Applies role overrides to the agent files of a workdir (front matter `model:` / `effort:` lines). */
+export function applyRoleOverrides(work: string, roles: RoleOverrides): void {
+  for (const [role, o] of Object.entries(roles)) {
+    const path = join(work, ".claude", "agents", `${role}.md`);
+    if (!existsSync(path)) throw new Error(`no role "${role}" (.claude/agents/${role}.md)`);
+    const [, fm = "", body = ""] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(readFileSync(path, "utf8")) ?? [];
+    let lines = fm.split("\n");
+    for (const key of ["model", "effort"] as const) {
+      const value = o[key];
+      if (!value) continue;
+      lines = lines.filter((l) => !l.startsWith(`${key}:`));
+      lines.push(`${key}: ${value}`);
+    }
+    writeFileSync(path, `---\n${lines.join("\n")}\n---\n${body}`);
+  }
+}
+
 /** Rewrites the workdir's activation so the trial role is used like a core role (comments are dropped). */
 export function activateTrialRole(work: string, role: string): void {
   const path = join(work, "factory", "activation.yml");
@@ -227,6 +266,7 @@ export function runTask(
     beforeCommit: (w) => {
       for (const piece of opts.removeSections ?? []) applySectionPiece(w, piece);
       if (opts.trialRole) activateTrialRole(w, opts.trialRole);
+      if (opts.roles) applyRoleOverrides(w, opts.roles);
     },
   });
   try {

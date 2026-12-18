@@ -1,11 +1,18 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import { ActivationSchema } from "../config/activation.js";
-import { buildClaudeArgs, parseClaudeOutput, readDecisions, runTask } from "./run.js";
+import {
+  applyRoleOverrides,
+  buildClaudeArgs,
+  parseClaudeOutput,
+  parseRoleOverrides,
+  readDecisions,
+  runTask,
+} from "./run.js";
 import { loadTasks } from "./task.js";
 
 const evalsRoot = join(process.cwd(), "evals");
@@ -153,4 +160,32 @@ describe("role trial arms (dry run with a dummy role)", () => {
       rmSync(root, { recursive: true, force: true });
     }
   }, 120_000);
+});
+
+describe("role overrides", () => {
+  it("parses role=model[:effort] and rejects bad values", () => {
+    expect(parseRoleOverrides("implementer=sonnet,lead=:medium,reviewer=sonnet:high")).toEqual({
+      implementer: { model: "sonnet" },
+      lead: { effort: "medium" },
+      reviewer: { model: "sonnet", effort: "high" },
+    });
+    expect(() => parseRoleOverrides("implementer=gpt")).toThrow(/unknown model/);
+    expect(() => parseRoleOverrides("lead=:huge")).toThrow(/unknown effort/);
+    expect(() => parseRoleOverrides("lead=")).toThrow(/sets nothing/);
+  });
+
+  it("rewrites only the front matter of the role in the workdir copy", () => {
+    const work = mkdtempSync(join(tmpdir(), "roles-"));
+    mkdirSync(join(work, ".claude", "agents"), { recursive: true });
+    const file = join(work, ".claude", "agents", "implementer.md");
+    writeFileSync(
+      file,
+      "---\nname: implementer\nmodel: opus\neffort: medium\n---\nBody mentions model: opus.\n",
+    );
+    applyRoleOverrides(work, { implementer: { model: "sonnet" } });
+    expect(readFileSync(file, "utf8")).toBe(
+      "---\nname: implementer\neffort: medium\nmodel: sonnet\n---\nBody mentions model: opus.\n",
+    );
+    expect(() => applyRoleOverrides(work, { ghost: { model: "haiku" } })).toThrow(/no role "ghost"/);
+  });
 });
