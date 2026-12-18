@@ -50,6 +50,11 @@ export function loadDecisionPolicy(root: string, path = "factory/decisions.yml")
   return DecisionPolicySchema.parse(parse(readFileSync(join(root, path), "utf8")));
 }
 
+/** Every event the policy names, in any class. */
+export function policyEvents(policy: DecisionPolicy): Set<string> {
+  return new Set([...policy.ask, ...policy.fyi, ...policy.never].map((e) => e.event));
+}
+
 /** Classifies an event. Unknown events are `ask`: when in doubt, the owner decides. */
 export function classify(policy: DecisionPolicy, event: string): Classification {
   const timeout = policy.defaults.timeout_minutes;

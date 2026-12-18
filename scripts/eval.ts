@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { isProtected, loadAblationConfig, parsePiece, stats, verdict } from "../src/evals/ablate.js";
 import { loadActivation, missingRoleFiles } from "../src/config/activation.js";
+import { loadDecisionPolicy, policyEvents } from "../src/decisions/policy.js";
 import { defaultExec, runTask, type Exec, type TaskResult } from "../src/evals/run.js";
 import { armRun, trialCard, trialVerdict } from "../src/evals/trial.js";
 import { loadRun, renderMarkdown, score } from "../src/evals/scorecard.js";
@@ -141,9 +142,10 @@ function previousRun(name: string): string | undefined {
 
 function writeScorecard(name: string, against?: string): string {
   const dir = join(evalsRoot, "results", name);
-  const card = score(name, loadRun(dir));
+  const known = policyEvents(loadDecisionPolicy(process.cwd()));
+  const card = score(name, loadRun(dir), known);
   const prevName = against ?? previousRun(name);
-  const prev = prevName ? score(prevName, loadRun(join(evalsRoot, "results", prevName))) : undefined;
+  const prev = prevName ? score(prevName, loadRun(join(evalsRoot, "results", prevName)), known) : undefined;
   const md = renderMarkdown(card, prev);
   writeFileSync(join(dir, "scorecard.json"), `${JSON.stringify(card, null, 2)}\n`);
   writeFileSync(join(dir, "scorecard.md"), md);
