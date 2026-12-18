@@ -27,6 +27,8 @@ function result(id: string, passed: boolean, extra: Partial<TaskResult> = {}): T
     interventions: 0,
     decisions: [],
     reviewRounds: 1,
+    byAgent: { lead: { calls: 2, costUsd: 0.6, input: 1, output: 1, cacheRead: 80, cacheCreation: 10 } },
+    cacheBreaks: [],
     diff: "",
     ...extra,
   };
@@ -54,6 +56,20 @@ describe("score", () => {
       failedChecks: { "npm run check": 1 },
     });
     expect(card.byCategory).toEqual({ bug: { passed: 1, tasks: 2 }, security: { passed: 1, tasks: 1 } });
+  });
+
+  it("adds up cost by role and lists cache breaks", () => {
+    const c = score("r", [result("b01", true), result("b02", true, { cacheBreaks: ["reviewer"] })]);
+    expect(c.byAgent.lead).toMatchObject({ calls: 4, costUsd: 1.2 });
+    expect(c.cacheBreaks).toEqual(["b02: reviewer"]);
+    expect(renderMarkdown(c)).toContain("| lead | 4 | $1.20 |");
+  });
+
+  it("reads older results without per-role usage", () => {
+    const old = result("b01", true) as Partial<TaskResult>;
+    delete old.byAgent;
+    delete old.cacheBreaks;
+    expect(score("old", [old as TaskResult]).byAgent).toEqual({});
   });
 
   it("has no cost per passed task when nothing passed", () => {

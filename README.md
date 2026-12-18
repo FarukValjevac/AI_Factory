@@ -62,7 +62,7 @@ npm run eval -- score my-run               # re-print a scorecard
 npm run eval -- ablate .claude/agents/lead.md#Flow b0 --reps 2   # does this context earn its tokens?
 ```
 
-Results and `scorecard.md` land in `evals/results/<run>/`. The committed baseline is 🚧 [#29](https://github.com/FarukValjevac/AI_Factory/issues/29).
+Results and `scorecard.md` land in `evals/results/<run>/`, with a per-call usage log per task (`<task>.usage.jsonl`: role, model, effort, tokens, cost). The scorecard shows cost by role and any cache breaks; `npm run factory -- usage-check <log>` sends you a Telegram FYI when a conversation stopped reading the cache. The committed baseline is 🚧 [#29](https://github.com/FarukValjevac/AI_Factory/issues/29).
 
 ### Step 6: Let it improve
 

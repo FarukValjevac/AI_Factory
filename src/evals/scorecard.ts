@@ -18,6 +18,9 @@ export interface Scorecard {
   costPerPassedUsd: number | null;
   cacheHitRate: number;
   failures: string[];
+  byAgent: Record<string, { calls: number; costUsd: number; cacheHitRate: number }>;
+  /** "<task>: <role>" for every conversation that stopped reading the cache. */
+  cacheBreaks: string[];
 }
 
 export function loadRun(dir: string): TaskResult[] {
@@ -42,6 +45,22 @@ export function score(run: string, results: TaskResult[]): Scorecard {
     for (const check of r.checks.filter((x) => !x.ok))
       failedChecks[check.command] = (failedChecks[check.command] ?? 0) + 1;
   }
+  const byAgent: Scorecard["byAgent"] = {};
+  const agentTokens: Record<string, { read: number; uncached: number }> = {};
+  for (const r of results) {
+    for (const [agent, t] of Object.entries(r.byAgent ?? {})) {
+      const a = (byAgent[agent] ??= { calls: 0, costUsd: 0, cacheHitRate: 0 });
+      a.calls += t.calls;
+      a.costUsd = round(a.costUsd + t.costUsd, 2);
+      const k = (agentTokens[agent] ??= { read: 0, uncached: 0 });
+      k.read += t.cacheRead;
+      k.uncached += t.input + t.cacheCreation;
+    }
+  }
+  for (const [agent, k] of Object.entries(agentTokens)) {
+    const a = byAgent[agent];
+    if (a) a.cacheHitRate = k.read + k.uncached ? round(k.read / (k.read + k.uncached)) : 0;
+  }
   const cost = results.reduce((s, r) => s + r.usage.costUsd, 0);
   const cacheRead = results.reduce((s, r) => s + r.usage.cacheReadTokens, 0);
   const uncached = results.reduce((s, r) => s + r.usage.inputTokens + r.usage.cacheCreationTokens, 0);
@@ -60,6 +79,8 @@ export function score(run: string, results: TaskResult[]): Scorecard {
     costPerPassedUsd: passed.length ? round(cost / passed.length, 2) : null,
     cacheHitRate: cacheRead + uncached ? round(cacheRead / (cacheRead + uncached)) : 0,
     failures: results.filter((r) => !r.passed).map((r) => r.id),
+    byAgent,
+    cacheBreaks: results.flatMap((r) => (r.cacheBreaks ?? []).map((a) => `${r.id}: ${a}`)),
   };
 }
 
@@ -124,6 +145,22 @@ export function renderMarkdown(s: Scorecard, prev?: Scorecard): string {
     "| Category | Passed |",
     "|---|---|",
     ...Object.entries(s.byCategory).map(([c, v]) => `| ${c} | ${v.passed}/${v.tasks} |`),
+    "",
+    "## Cost by role",
+    "",
+    ...(Object.keys(s.byAgent).length
+      ? [
+          "| Role | Calls | Cost | Cache hit rate |",
+          "|---|---|---|---|",
+          ...Object.entries(s.byAgent)
+            .sort((x, y) => y[1].costUsd - x[1].costUsd)
+            .map(([a, v]) => `| ${a} | ${v.calls} | ${usd(v.costUsd)} | ${pct(v.cacheHitRate)} |`),
+        ]
+      : ["No per-call usage in this run."]),
+    "",
+    "## Cache breaks",
+    "",
+    ...(s.cacheBreaks.length ? s.cacheBreaks.map((b) => `- ${b}`) : ["None."]),
     "",
     "## Failed checks",
     "",
