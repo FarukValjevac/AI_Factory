@@ -10,16 +10,20 @@ import { expandGlobs } from "../src/learning/garden.js";
 import { checkGate } from "../src/learning/gate.js";
 
 const root = process.cwd();
-const base = process.env.BASE_SHA;
-if (!base) {
-  console.error("Set BASE_SHA to the pull request's base commit.");
-  process.exit(2);
-}
 const git = (...a: string[]) => {
   const r = spawnSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`git ${a.join(" ")} failed: ${r.stderr.trim()}`);
   return r.stdout;
 };
+const baseSha = process.env.BASE_SHA;
+if (!baseSha) {
+  console.error("Set BASE_SHA to the pull request's base commit.");
+  process.exit(2);
+}
+// In a pull_request run HEAD is GitHub's test merge (current main + the PR), while BASE_SHA can be an older main.
+// Compare with the merge's first parent, so changes that reached main meanwhile are not counted as this PR's.
+const parents = git("rev-list", "--parents", "-n", "1", "HEAD").trim().split(" ");
+const base = (parents.length === 3 && parents[1]) || baseSha;
 const tokens = async (texts: string[]) =>
   (await Promise.all(texts.map(estimateTokens))).reduce((s, t) => s + t.tokens, 0);
 
