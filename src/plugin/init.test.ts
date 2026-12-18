@@ -30,6 +30,21 @@ describe("initProject", () => {
   });
 });
 
+describe("OS junk", () => {
+  it("is never copied", () => {
+    const src = mkdtempSync(join(tmpdir(), "init-src-"));
+    for (const item of INIT_ITEMS) {
+      mkdirSync(join(src, item), { recursive: true });
+      writeFileSync(join(src, item, "keep.txt"), "x");
+      writeFileSync(join(src, item, ".DS_Store"), "junk");
+    }
+    const target = mkdtempSync(join(tmpdir(), "init-"));
+    initProject(src, target);
+    expect(existsSync(join(target, "factory", "templates", "keep.txt"))).toBe(true);
+    expect(existsSync(join(target, "factory", "templates", ".DS_Store"))).toBe(false);
+  });
+});
+
 describe("factorySource", () => {
   it("finds factory/ from the bundled CLI and from the dev script", () => {
     expect(factorySource(resolve("factory", "bin"))).toBe(resolve("factory"));

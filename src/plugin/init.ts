@@ -6,6 +6,8 @@ import { basename, dirname, join, relative } from "node:path";
 import { addProject, loadRegister } from "../projects/register.js";
 
 export const INIT_ITEMS = ["decisions.yml", "activation.yml", "templates", "golden-examples", "bin"];
+/** Files an OS leaves in folders; never copied into a project. */
+const OS_JUNK = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 const IGNORES = [".factory/runs/", ".factory/state/"];
 
 export interface InitReport {
@@ -34,7 +36,7 @@ export function initProject(source: string, target: string, reg?: RegisterTarget
       report.kept.push(`factory/${item}`);
       continue;
     }
-    cpSync(from, to, { recursive: true });
+    cpSync(from, to, { recursive: true, filter: (src) => !OS_JUNK.has(basename(src)) });
     report.copied.push(`factory/${item}`);
   }
   const gi = join(target, ".gitignore");
