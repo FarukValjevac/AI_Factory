@@ -5,14 +5,15 @@ This file is an index: must-know facts and pointers. Details live in skills and 
 
 ## Commands
 
-| Command                                           | Use                                                                          |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `npm ci`                                          | Install                                                                      |
-| `npm run check`                                   | All gates CI runs: format, lint, typecheck, tests, context budgets           |
-| `npm run format`                                  | Prettier, write                                                              |
-| `npm run lint` / `npm run typecheck` / `npm test` | Single gates                                                                 |
-| `npm run context:check -- --verbose`              | Token budget per context file                                                |
-| `npm run factory -- decide <card.json>`           | Send a decision card to the owner, wait, log the answer in `docs/decisions/` |
+| Command                                           | Use                                                                                         |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `npm ci`                                          | Install                                                                                     |
+| `npm run check`                                   | All gates CI runs: format, lint, typecheck, tests, context budgets                          |
+| `npm run format`                                  | Prettier, write                                                                             |
+| `npm run lint` / `npm run typecheck` / `npm test` | Single gates                                                                                |
+| `npm run context:check -- --verbose`              | Token budget per context file                                                               |
+| `npm run factory -- decide <card.json>`           | Send a decision card to the owner, wait, log the answer in `docs/decisions/`                |
+| Evals: validate tasks / run / score / ablate      | `npm run eval -- validate` · `run [prefix] --name <run>` · `score <run>` · `ablate <piece>` |
 
 Run `npm run check` before every pull request. Never open a PR on red.
 

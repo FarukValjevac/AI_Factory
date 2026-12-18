@@ -71,6 +71,8 @@ export interface PrepareOptions {
   factoryRoot?: string;
   /** Paths (relative to the factory root) to leave out, for ablation. */
   exclude?: string[];
+  /** Runs on the workdir before the baseline commit (ablation edits sections here). */
+  beforeCommit?: (work: string) => void;
 }
 
 /**
@@ -96,6 +98,7 @@ export function prepareWorkdir(evalsRoot: string, task: Task, opts: PrepareOptio
       });
     }
   }
+  opts.beforeCommit?.(work);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: work, stdio: "ignore" });
   git("init", "-q", "-b", "main");
   git("add", "-A");
