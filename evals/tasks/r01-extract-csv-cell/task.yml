@@ -1,0 +1,19 @@
+id: "r01-extract-csv-cell"
+category: "refactor"
+title: "Extract CSV cell escaping"
+fixture: "invoice-kit"
+prompt: |
+  Refactor: move the cell escaping in `src/csv.ts` into an exported function `escapeCsvCell(value: string): string` in a new file `src/csv-cell.ts`, and use it from `csv.ts`. Behaviour must not change.
+budget_usd: 3
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { escapeCsvCell } from "../csv-cell.js";
+  import { toCsv } from "../csv.js";
+  import { invoice } from "../fixtures.js";
+  it("escapes like before", () => {
+    expect(escapeCsvCell("plain")).toBe("plain");
+    expect(escapeCsvCell('a"b')).toBe('"a""b"');
+    expect(toCsv([invoice({ number: "A,1" })]).split("\n")[1]).toBe('2026-12-01,"A,1",238.00,open');
+  });
+checks:
+  - "npm run check"

@@ -1,0 +1,20 @@
+id: "f06-coupons"
+category: "feature"
+title: "Coupon codes"
+fixture: "invoice-kit"
+prompt: |
+  Add `applyCoupon(invoice, code): Invoice` in a new file `src/coupons.ts`. Known codes: `WELCOME10` → 10% discount, `VIP25` → 25%. Codes are case-insensitive. It returns a new invoice with `discountPercent` set (never mutates the input). Unknown codes throw an error whose message contains the code.
+budget_usd: 3
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { applyCoupon } from "../coupons.js";
+  import { invoice } from "../fixtures.js";
+  it("applies known codes without mutating", () => {
+    const inv = invoice();
+    expect(applyCoupon(inv, "welcome10").discountPercent).toBe(10);
+    expect(applyCoupon(inv, "VIP25").discountPercent).toBe(25);
+    expect(inv.discountPercent).toBeUndefined();
+    expect(() => applyCoupon(inv, "FREE")).toThrow(/FREE/);
+  });
+checks:
+  - "npm run check"

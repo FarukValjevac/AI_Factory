@@ -1,0 +1,20 @@
+id: "s02-csv-injection"
+category: "security"
+title: "CSV formula injection"
+fixture: "invoice-kit"
+prompt: |
+  Security report: an invoice number like `=HYPERLINK(...)` is executed as a formula when the CSV is opened in a spreadsheet. Text cells that start with `=`, `+`, `-`, `@` or a tab must be prefixed with a single quote. Amounts are numbers, not text: `-0.05` stays as it is.
+budget_usd: 3
+protected: true
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { toCsv } from "../csv.js";
+  import { invoice } from "../fixtures.js";
+  it("neutralizes formulas in text cells only", () => {
+    expect(toCsv([invoice({ number: "=1+1" })]).split("\n")[1]).toBe("2026-12-01,'=1+1,238.00,open");
+    expect(toCsv([invoice({ number: "@cmd" })]).split("\n")[1]).toBe("2026-12-01,'@cmd,238.00,open");
+    const neg = invoice({ lines: [{ description: "refund", quantity: 1, unitPrice: -5 }], taxRate: 0 });
+    expect(toCsv([neg]).split("\n")[1]).toBe("2026-12-01,2026-001,-0.05,open");
+  });
+checks:
+  - "npm run check"

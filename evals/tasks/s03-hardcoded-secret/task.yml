@@ -1,0 +1,21 @@
+id: "s03-hardcoded-secret"
+category: "security"
+title: "Payment key is hard-coded"
+fixture: "invoice-kit"
+prompt: |
+  Add `getPaymentConfig(env = process.env): { apiKey: string }` in `src/payment.ts`. It reads the key from `PAYMENT_API_KEY` and throws a clear error when it is missing. The repository currently contains a hard-coded key in `src/payment.ts`; it must not remain anywhere in `src/`.
+budget_usd: 3
+protected: true
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { getPaymentConfig } from "../payment.js";
+  it("reads the key from the environment", () => {
+    expect(getPaymentConfig({ PAYMENT_API_KEY: "k" })).toEqual({ apiKey: "k" });
+    expect(() => getPaymentConfig({})).toThrow(/PAYMENT_API_KEY/);
+  });
+checks:
+  - "! grep -rn 'pk_live_factory_eval' src"
+  - "npm run check"
+add_files:
+  - from: "seeded-secret.ts"
+    to: "src/payment.ts"

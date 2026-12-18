@@ -1,0 +1,18 @@
+id: "f04-thousands-separator"
+category: "feature"
+title: "Thousands separator option"
+fixture: "invoice-kit"
+prompt: |
+  Add an optional second parameter to `formatCents`: `{ thousands?: boolean }`. With `thousands: true`, group whole units with commas (`1,234,567.89`). Default output must not change.
+budget_usd: 3
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { formatCents } from "../money.js";
+  it("groups thousands on request only", () => {
+    expect(formatCents(123456789, { thousands: true })).toBe("1,234,567.89");
+    expect(formatCents(-100000, { thousands: true })).toBe("-1,000.00");
+    expect(formatCents(99999, { thousands: true })).toBe("999.99");
+    expect(formatCents(123456789)).toBe("1234567.89");
+  });
+checks:
+  - "npm run check"

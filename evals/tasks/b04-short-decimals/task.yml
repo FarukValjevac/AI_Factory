@@ -1,0 +1,24 @@
+id: "b04-short-decimals"
+category: "bug"
+title: "toCents('1.5') returns 105"
+fixture: "invoice-kit"
+prompt: |
+  `toCents("1.5")` returns 105 instead of 150. One decimal digit means tenths.
+budget_usd: 3
+setup:
+  - file: "src/money.ts"
+    find: "Number(frac.padEnd(2, \"0\"))"
+    replace: "Number(frac || 0)"
+  - file: "src/money.test.ts"
+    find: "    expect(toCents(\"12.5\")).toBe(1250);\n"
+    replace: ""
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { toCents } from "../money.js";
+  it("treats one decimal digit as tenths", () => {
+    expect(toCents("1.5")).toBe(150);
+    expect(toCents("0.05")).toBe(5);
+    expect(toCents("7")).toBe(700);
+  });
+checks:
+  - "npm run check"

@@ -1,0 +1,17 @@
+id: "r02-rename-line-total"
+category: "refactor"
+title: "Rename lineTotal to lineAmount"
+fixture: "invoice-kit"
+prompt: |
+  Refactor: rename `lineTotal` to `lineAmount` everywhere. Keep `lineTotal` exported as a deprecated alias (JSDoc `@deprecated`) so callers do not break.
+budget_usd: 3
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import * as invoiceModule from "../invoice.js";
+  it("exposes lineAmount and keeps the alias", () => {
+    const line = { description: "x", quantity: 3, unitPrice: 250 };
+    expect(invoiceModule.lineAmount(line)).toBe(750);
+    expect(invoiceModule.lineTotal(line)).toBe(750);
+  });
+checks:
+  - "npm run check"

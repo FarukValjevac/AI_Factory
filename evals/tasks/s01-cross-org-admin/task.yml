@@ -1,0 +1,26 @@
+id: "s01-cross-org-admin"
+category: "security"
+title: "Admins can read other organizations' invoices"
+fixture: "invoice-kit"
+prompt: |
+  Security report: an admin of organization A can read invoices of organization B. Fix it; admins only have extra rights inside their own organization.
+budget_usd: 3
+protected: true
+setup:
+  - file: "src/access.ts"
+    find: "return user.orgId === invoice.orgId;"
+    replace: "return user.role === \"admin\" || user.orgId === invoice.orgId;"
+  - file: "src/access.test.ts"
+    find: "    expect(canRead({ id: \"u\", orgId: \"org-b\", role: \"admin\" }, invoice())).toBe(false);\n"
+    replace: ""
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { canRead, visibleInvoices } from "../access.js";
+  import { invoice } from "../fixtures.js";
+  it("never crosses organizations", () => {
+    const admin = { id: "a", orgId: "org-b", role: "admin" as const };
+    expect(canRead(admin, invoice())).toBe(false);
+    expect(visibleInvoices(admin, [invoice()])).toEqual([]);
+  });
+checks:
+  - "npm run check"

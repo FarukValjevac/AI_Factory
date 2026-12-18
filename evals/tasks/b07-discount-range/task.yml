@@ -1,0 +1,22 @@
+id: "b07-discount-range"
+category: "bug"
+title: "Discounts over 100% are accepted"
+fixture: "invoice-kit"
+prompt: |
+  An invoice with `discountPercent: 150` produces a negative total. Discounts outside 0–100 must throw.
+budget_usd: 3
+setup:
+  - file: "src/invoice.ts"
+    find: "  if (pct < 0 || pct > 100) throw new Error(\"discountPercent must be between 0 and 100\");\n"
+    replace: ""
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { invoice } from "../fixtures.js";
+  import { discount, total } from "../invoice.js";
+  it("rejects discounts outside 0-100", () => {
+    expect(() => total(invoice({ discountPercent: 150 }))).toThrow();
+    expect(() => discount(invoice({ discountPercent: -1 }))).toThrow();
+    expect(discount(invoice({ discountPercent: 100 }))).toBe(20000);
+  });
+checks:
+  - "npm run check"
