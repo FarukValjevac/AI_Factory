@@ -1,0 +1,9 @@
+# Ablation settings (npm run eval -- ablate). Pieces are paths or markdown sections: "AGENTS.md#Pitfalls".
+# A pass-rate change counts only when it exceeds both this and the spread of the repeated runs.
+min_effect: 0.05
+# Rules the evals cannot judge well. Never proposed for deletion, whatever the numbers say.
+protected:
+  - .claude/hooks
+  - .claude/settings.json
+  - factory/decisions.yml
+  - AGENTS.md#Hooks (enforced, not optional)

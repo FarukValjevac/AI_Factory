@@ -1,0 +1,88 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { TaskResult } from "./run.js";
+import { loadRun, renderMarkdown, score } from "./scorecard.js";
+
+function result(id: string, passed: boolean, extra: Partial<TaskResult> = {}): TaskResult {
+  return {
+    id,
+    category: id.startsWith("s") ? "security" : "bug",
+    protected: id.startsWith("s"),
+    passed,
+    checks: [{ command: "npm run check", ok: passed, output: "" }],
+    usage: {
+      ok: true,
+      subtype: "success",
+      turns: 10,
+      durationMs: 1,
+      costUsd: 1,
+      inputTokens: 10,
+      outputTokens: 10,
+      cacheReadTokens: 80,
+      cacheCreationTokens: 10,
+      summary: "",
+    },
+    interventions: 0,
+    decisions: [],
+    reviewRounds: 1,
+    diff: "",
+    ...extra,
+  };
+}
+
+describe("score", () => {
+  const card = score("run-a", [
+    result("b01", true),
+    result("b02", false),
+    result("s01", true, { interventions: 2 }),
+  ]);
+
+  it("computes pass rate, protected passes, cost per passed task and cache hit rate", () => {
+    expect(card).toMatchObject({
+      tasks: 3,
+      passed: 2,
+      passRate: 0.667,
+      protectedPassed: "1/1",
+      interventions: 2,
+      reviewRounds: 3,
+      costUsd: 3,
+      costPerPassedUsd: 1.5,
+      cacheHitRate: 0.8,
+      failures: ["b02"],
+      failedChecks: { "npm run check": 1 },
+    });
+    expect(card.byCategory).toEqual({ bug: { passed: 1, tasks: 2 }, security: { passed: 1, tasks: 1 } });
+  });
+
+  it("has no cost per passed task when nothing passed", () => {
+    expect(score("x", [result("b01", false)]).costPerPassedUsd).toBeNull();
+  });
+});
+
+describe("renderMarkdown", () => {
+  it("shows deltas and which tasks changed against an earlier run", () => {
+    const prev = score("run-a", [result("b01", true), result("b02", false)]);
+    const cur = score("run-b", [result("b01", false), result("b02", true, { interventions: 1 })]);
+    const md = renderMarkdown(cur, prev);
+    expect(md).toContain("Compared with `run-a`");
+    expect(md).toContain("Owner decisions needed | 1 (+1 worse)");
+    expect(md).toContain("Now passing: b02");
+    expect(md).toContain("Now failing: b01");
+  });
+
+  it("says when there is nothing to compare with", () => {
+    expect(renderMarkdown(score("only", [result("b01", true)]))).toContain("No earlier run to compare with.");
+  });
+});
+
+describe("loadRun", () => {
+  it("reads task results and skips run.json and scorecard.json", () => {
+    const dir = mkdtempSync(join(tmpdir(), "scorecard-"));
+    writeFileSync(join(dir, "b01.json"), JSON.stringify(result("b01", true)));
+    writeFileSync(join(dir, "run.json"), "{}");
+    writeFileSync(join(dir, "scorecard.json"), "{}");
+    expect(loadRun(dir).map((r) => r.id)).toEqual(["b01"]);
+  });
+});

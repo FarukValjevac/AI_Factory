@@ -53,7 +53,16 @@ The Implementer opens a pull request, CI runs every gate, and the Reviewer check
 
 ### Step 5: Check how good the factory is
 
-Run the eval set to see pass rate, cost per completed task, cache hit rate and how often you had to step in. 🚧 [#25](https://github.com/FarukValjevac/AI_Factory/issues/25)
+Run the eval set to see pass rate, cost per completed task, cache hit rate and how often you had to step in. ✅
+
+```sh
+npm run eval -- run --name my-run          # all 20 tasks, headless, about $1 each; scorecard compares with the last run
+npm run eval -- run b0 --name bugs-only    # only tasks whose id starts with b0
+npm run eval -- score my-run               # re-print a scorecard
+npm run eval -- ablate .claude/agents/lead.md#Flow b0 --reps 2   # does this context earn its tokens?
+```
+
+Results and `scorecard.md` land in `evals/results/<run>/`. The committed baseline is 🚧 [#29](https://github.com/FarukValjevac/AI_Factory/issues/29).
 
 ### Step 6: Let it improve
 

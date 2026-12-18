@@ -1,0 +1,146 @@
+// Aggregates one eval run into a scorecard, and compares it with an earlier run.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { TaskResult } from "./run.js";
+
+export interface Scorecard {
+  run: string;
+  tasks: number;
+  passed: number;
+  passRate: number;
+  protectedPassed: string;
+  byCategory: Record<string, { passed: number; tasks: number }>;
+  failedChecks: Record<string, number>;
+  failedRuns: number;
+  reviewRounds: number;
+  interventions: number;
+  costUsd: number;
+  costPerPassedUsd: number | null;
+  cacheHitRate: number;
+  failures: string[];
+}
+
+export function loadRun(dir: string): TaskResult[] {
+  if (!existsSync(dir)) throw new Error(`no eval run at ${dir}`);
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".json") && !["run.json", "scorecard.json"].includes(f))
+    .sort()
+    .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as TaskResult);
+}
+
+const round = (n: number, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
+
+export function score(run: string, results: TaskResult[]): Scorecard {
+  const passed = results.filter((r) => r.passed);
+  const prot = results.filter((r) => r.protected);
+  const byCategory: Scorecard["byCategory"] = {};
+  const failedChecks: Record<string, number> = {};
+  for (const r of results) {
+    const c = (byCategory[r.category] ??= { passed: 0, tasks: 0 });
+    c.tasks++;
+    if (r.passed) c.passed++;
+    for (const check of r.checks.filter((x) => !x.ok))
+      failedChecks[check.command] = (failedChecks[check.command] ?? 0) + 1;
+  }
+  const cost = results.reduce((s, r) => s + r.usage.costUsd, 0);
+  const cacheRead = results.reduce((s, r) => s + r.usage.cacheReadTokens, 0);
+  const uncached = results.reduce((s, r) => s + r.usage.inputTokens + r.usage.cacheCreationTokens, 0);
+  return {
+    run,
+    tasks: results.length,
+    passed: passed.length,
+    passRate: results.length ? round(passed.length / results.length) : 0,
+    protectedPassed: `${prot.filter((r) => r.passed).length}/${prot.length}`,
+    byCategory,
+    failedChecks,
+    failedRuns: results.filter((r) => !r.usage.ok).length,
+    reviewRounds: results.reduce((s, r) => s + (r.reviewRounds ?? 0), 0),
+    interventions: results.reduce((s, r) => s + r.interventions, 0),
+    costUsd: round(cost, 2),
+    costPerPassedUsd: passed.length ? round(cost / passed.length, 2) : null,
+    cacheHitRate: cacheRead + uncached ? round(cacheRead / (cacheRead + uncached)) : 0,
+    failures: results.filter((r) => !r.passed).map((r) => r.id),
+  };
+}
+
+const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
+const usd = (n: number | null) => (n === null ? "n/a" : `$${n.toFixed(2)}`);
+
+function delta(
+  cur: number,
+  prev: number | undefined,
+  fmt: (n: number) => string,
+  higherIsBetter: boolean,
+): string {
+  if (prev === undefined) return "";
+  const d = cur - prev;
+  if (Math.abs(d) < 1e-9) return " (=)";
+  const better = higherIsBetter ? d > 0 : d < 0;
+  return ` (${d > 0 ? "+" : "-"}${fmt(Math.abs(d))} ${better ? "better" : "worse"})`;
+}
+
+export function renderMarkdown(s: Scorecard, prev?: Scorecard): string {
+  const row = (label: string, value: string, d = "") => `| ${label} | ${value}${d} |`;
+  const lines = [
+    `# Eval scorecard: ${s.run}`,
+    "",
+    prev ? `Compared with \`${prev.run}\`.` : "No earlier run to compare with.",
+    "",
+    "| Metric | Value |",
+    "|---|---|",
+    row(
+      "Pass rate",
+      `${pct(s.passRate)} (${s.passed}/${s.tasks})`,
+      delta(s.passRate, prev?.passRate, pct, true),
+    ),
+    row("Protected (security) tasks passed", s.protectedPassed),
+    row(
+      "Owner decisions needed",
+      String(s.interventions),
+      delta(s.interventions, prev?.interventions, String, false),
+    ),
+    row("Review rounds", String(s.reviewRounds), delta(s.reviewRounds, prev?.reviewRounds, String, false)),
+    row(
+      "Runs that ended in an error",
+      String(s.failedRuns),
+      delta(s.failedRuns, prev?.failedRuns, String, false),
+    ),
+    row(
+      "Total cost",
+      usd(s.costUsd),
+      delta(s.costUsd, prev?.costUsd, (n) => usd(n), false),
+    ),
+    row(
+      "Cost per passed task",
+      usd(s.costPerPassedUsd),
+      s.costPerPassedUsd !== null && prev?.costPerPassedUsd != null
+        ? delta(s.costPerPassedUsd, prev.costPerPassedUsd, (n) => usd(n), false)
+        : "",
+    ),
+    row("Cache hit rate", pct(s.cacheHitRate), delta(s.cacheHitRate, prev?.cacheHitRate, pct, true)),
+    "",
+    "## By category",
+    "",
+    "| Category | Passed |",
+    "|---|---|",
+    ...Object.entries(s.byCategory).map(([c, v]) => `| ${c} | ${v.passed}/${v.tasks} |`),
+    "",
+    "## Failed checks",
+    "",
+    ...(Object.keys(s.failedChecks).length
+      ? Object.entries(s.failedChecks).map(([c, n]) => `- \`${c}\`: ${n}`)
+      : ["None."]),
+    "",
+    "## Failed tasks",
+    "",
+    ...(s.failures.length ? s.failures.map((f) => `- ${f}`) : ["None."]),
+  ];
+  if (prev) {
+    const fixed = prev.failures.filter((f) => !s.failures.includes(f));
+    const broke = s.failures.filter((f) => !prev.failures.includes(f));
+    lines.push("", "## Changes since the earlier run", "");
+    lines.push(`- Now passing: ${fixed.length ? fixed.join(", ") : "none"}`);
+    lines.push(`- Now failing: ${broke.length ? broke.join(", ") : "none"}`);
+  }
+  return `${lines.join("\n")}\n`;
+}

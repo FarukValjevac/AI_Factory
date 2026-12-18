@@ -1,15 +1,26 @@
 // Eval CLI.
-//   npm run eval -- validate [task-prefix...]   prove each task: setup applies, hidden tests fail before, reference solution passes
-import { rmSync } from "node:fs";
+//   npm run eval -- validate [task-prefix...]
+//       prove each task: setup applies, hidden tests fail before, reference solution passes
+//   npm run eval -- run [task-prefix...] [--name <run>] [--model <m>] [--exclude <path,...>] [--keep]
+//       run the factory headless on each task; results and scorecard go to evals/results/<run>/
+//   npm run eval -- score <run> [--against <run>]
+//       scorecard for a run, compared with the previous (or named) run
+//   npm run eval -- ablate <path|file#Section> [task-prefix...] [--reps 3] [--baseline run1,run2]
+//       remove one piece of factory context, re-run, verdict keep / delete / was-hurting
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { isProtected, loadAblationConfig, parsePiece, stats, verdict } from "../src/evals/ablate.js";
+import { runTask, type TaskResult } from "../src/evals/run.js";
+import { loadRun, renderMarkdown, score } from "../src/evals/scorecard.js";
 import { applySolution, loadTasks, prepareWorkdir, runChecks } from "../src/evals/task.js";
 
 const evalsRoot = join(process.cwd(), "evals");
 const [command, ...rest] = process.argv.slice(2);
 
-if (command === "validate") {
+function validate(prefixes: string[]): number {
   let failures = 0;
-  for (const task of loadTasks(evalsRoot, rest)) {
+  for (const task of loadTasks(evalsRoot, prefixes)) {
     const before = prepareWorkdir(evalsRoot, task);
     const failsBefore = runChecks(task, before).some((c) => !c.ok);
     rmSync(before, { recursive: true, force: true });
@@ -28,8 +39,174 @@ if (command === "validate") {
     if (!passesAfter)
       for (const r of results.filter((c) => !c.ok)) console.log(`     ${r.command}\n${r.output}`);
   }
-  process.exit(failures ? 1 : 0);
-} else {
-  console.error("usage: npm run eval -- validate [task-prefix...]");
+  return failures ? 1 : 0;
+}
+
+interface SetOptions {
+  model?: string;
+  exclude?: string[];
+  removeSections?: string[];
+  keep?: boolean;
+}
+
+/** Runs the factory on a set of tasks and stores every result under evals/results/<name>/. */
+function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
+  const out = join(evalsRoot, "results", name);
+  mkdirSync(out, { recursive: true });
+  const results: TaskResult[] = [];
+  for (const task of loadTasks(evalsRoot, prefixes)) {
+    const r = runTask(evalsRoot, task, {
+      factoryRoot: process.cwd(),
+      exclude: o.exclude,
+      removeSections: o.removeSections,
+      model: o.model,
+      keepWorkdir: o.keep,
+    });
+    results.push(r);
+    writeFileSync(join(out, `${task.id}.json`), `${JSON.stringify(r, null, 2)}\n`);
+    console.log(
+      `${r.passed ? "pass" : "FAIL"} ${task.id}  $${r.usage.costUsd.toFixed(2)}  turns=${r.usage.turns}  ` +
+        `asks=${r.interventions}  reviews=${r.reviewRounds}  run=${r.usage.subtype}${r.workdir ? `  ${r.workdir}` : ""}`,
+    );
+  }
+  const meta = {
+    name,
+    model: o.model ?? "agent default",
+    exclude: o.exclude ?? [],
+    removeSections: o.removeSections ?? [],
+    prefixes,
+  };
+  writeFileSync(join(out, "run.json"), `${JSON.stringify(meta, null, 2)}\n`);
+  return results;
+}
+
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+
+function run(argv: string[]): number {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      name: { type: "string" },
+      model: { type: "string" },
+      exclude: { type: "string" },
+      keep: { type: "boolean", default: false },
+    },
+  });
+  const name = values.name ?? stamp();
+  const results = runSet(name, positionals, {
+    model: values.model,
+    exclude: values.exclude ? values.exclude.split(",") : [],
+    keep: values.keep,
+  });
+  console.log("");
+  console.log(writeScorecard(name));
+  return results.length ? 0 : 1;
+}
+
+/** The most recent other top-level run, to compare against. */
+function previousRun(name: string): string | undefined {
+  const root = join(evalsRoot, "results");
+  return readdirSync(root, { withFileTypes: true })
+    .filter(
+      (d) =>
+        d.isDirectory() &&
+        d.name !== name &&
+        d.name !== "ablations" &&
+        existsSync(join(root, d.name, "run.json")),
+    )
+    .map((d) => ({ name: d.name, t: statSync(join(root, d.name, "run.json")).mtimeMs }))
+    .sort((x, y) => y.t - x.t)[0]?.name;
+}
+
+function writeScorecard(name: string, against?: string): string {
+  const dir = join(evalsRoot, "results", name);
+  const card = score(name, loadRun(dir));
+  const prevName = against ?? previousRun(name);
+  const prev = prevName ? score(prevName, loadRun(join(evalsRoot, "results", prevName))) : undefined;
+  const md = renderMarkdown(card, prev);
+  writeFileSync(join(dir, "scorecard.json"), `${JSON.stringify(card, null, 2)}\n`);
+  writeFileSync(join(dir, "scorecard.md"), md);
+  return md;
+}
+
+function scoreCommand(argv: string[]): number {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { against: { type: "string" } },
+  });
+  const [name] = positionals;
+  if (!name) {
+    console.error("usage: npm run eval -- score <run> [--against <run>]");
+    return 2;
+  }
+  console.log(writeScorecard(name, values.against));
+  return 0;
+}
+
+function ablateCommand(argv: string[]): number {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      reps: { type: "string", default: "3" },
+      model: { type: "string" },
+      baseline: { type: "string" },
+    },
+  });
+  const [piece, ...prefixes] = positionals;
+  if (!piece) {
+    console.error(
+      "usage: npm run eval -- ablate <path|file#Section> [task-prefix...] [--reps 3] [--baseline run1,run2]",
+    );
+    return 2;
+  }
+  const { file, section } = parsePiece(piece);
+  if (!/^(\.claude|factory)\//.test(file)) {
+    console.error(`only factory context under .claude/ or factory/ is copied into eval runs; ${file} is not`);
+    return 2;
+  }
+  const config = loadAblationConfig(process.cwd());
+  if (isProtected(piece, config)) {
+    console.log(`${piece}: keep (protected). Protected pieces are never proposed for deletion; nothing run.`);
+    return 0;
+  }
+  const reps = Number(values.reps);
+  const rate = (rs: TaskResult[]) => (rs.length ? rs.filter((r) => r.passed).length / rs.length : 0);
+  const id = `${piece.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "")}-${stamp()}`;
+  const baseline = values.baseline
+    ? values.baseline.split(",").map((n) => rate(loadRun(join(evalsRoot, "results", n))))
+    : Array.from({ length: reps }, (_, i) =>
+        rate(runSet(`ablations/${id}/baseline-${i + 1}`, prefixes, { model: values.model })),
+      );
+  const ablated = Array.from({ length: reps }, (_, i) =>
+    rate(
+      runSet(`ablations/${id}/without-${i + 1}`, prefixes, {
+        model: values.model,
+        exclude: section ? [] : [file],
+        removeSections: section ? [piece] : [],
+      }),
+    ),
+  );
+  const v = verdict(baseline, ablated, config, piece);
+  const b = stats(baseline);
+  const a = stats(ablated);
+  const report = { piece, verdict: v, baseline: { runs: baseline, ...b }, without: { runs: ablated, ...a } };
+  const dir = join(evalsRoot, "results", "ablations", id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "verdict.json"), `${JSON.stringify(report, null, 2)}\n`);
+  console.log(
+    `${piece}: ${v}. Pass rate with ${b.mean.toFixed(2)} ± ${b.spread.toFixed(2)}, without ${a.mean.toFixed(2)} ± ${a.spread.toFixed(2)}.`,
+  );
+  return 0;
+}
+
+if (command === "validate") process.exit(validate(rest));
+else if (command === "run") process.exit(run(rest));
+else if (command === "score") process.exit(scoreCommand(rest));
+else if (command === "ablate") process.exit(ablateCommand(rest));
+else {
+  console.error("usage: npm run eval -- validate|run [task-prefix...] (see scripts/eval.ts)");
   process.exit(2);
 }
