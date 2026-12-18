@@ -92,6 +92,7 @@ switch (command) {
     if (telegramConfigFromEnv()) await notifyOwner(client(), "cache_break", text);
     out({ status: "broken", agents: broken, notified: Boolean(telegramConfigFromEnv()) });
     process.exit(4);
+    break;
   }
   case "telegram-whoami": {
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;
