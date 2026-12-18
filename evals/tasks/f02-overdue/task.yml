@@ -1,0 +1,19 @@
+id: "f02-overdue"
+category: "feature"
+title: "Overdue invoices"
+fixture: "invoice-kit"
+prompt: |
+  Add `isOverdue(invoice, today: string, days = 30): boolean` in `src/invoice.ts`. An invoice is overdue when its status is `open` and `today` is after the due date (invoice date + days). Paid and draft invoices are never overdue.
+budget_usd: 3
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { invoice } from "../fixtures.js";
+  import { isOverdue } from "../invoice.js";
+  it("is overdue only when open and past due", () => {
+    expect(isOverdue(invoice({ date: "2026-11-01" }), "2026-12-02")).toBe(true);
+    expect(isOverdue(invoice({ date: "2026-11-01" }), "2026-12-01")).toBe(false);
+    expect(isOverdue(invoice({ date: "2026-01-01", status: "paid" }), "2026-12-01")).toBe(false);
+    expect(isOverdue(invoice({ date: "2026-01-01", status: "draft" }), "2026-12-01")).toBe(false);
+  });
+checks:
+  - "npm run check"

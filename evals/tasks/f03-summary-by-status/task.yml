@@ -1,0 +1,17 @@
+id: "f03-summary-by-status"
+category: "feature"
+title: "Totals by status"
+fixture: "invoice-kit"
+prompt: |
+  Add `summaryByStatus(invoices): Record<"draft" | "open" | "paid", Cents>` in a new file `src/summary.ts`, summing invoice totals per status. Statuses with no invoices are 0.
+budget_usd: 3
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { invoice } from "../fixtures.js";
+  import { summaryByStatus } from "../summary.js";
+  it("sums totals per status", () => {
+    expect(summaryByStatus([invoice(), invoice({ status: "paid" }), invoice()])).toEqual({ draft: 0, open: 47600, paid: 23800 });
+    expect(summaryByStatus([])).toEqual({ draft: 0, open: 0, paid: 0 });
+  });
+checks:
+  - "npm run check"

@@ -1,0 +1,25 @@
+id: "b01-negative-rounding"
+category: "bug"
+title: "Negative half cents round toward zero"
+fixture: "invoice-kit"
+prompt: |
+  Bug report: `roundCents(-2.5)` returns -2. Amounts must round half away from zero, so it should return -3. Positive values already work.
+budget_usd: 3
+setup:
+  - file: "src/money.ts"
+    find: "return Math.sign(value) * Math.round(Math.abs(value));"
+    replace: "return Math.round(value);"
+  - file: "src/money.test.ts"
+    find: "    expect(roundCents(-2.5)).toBe(-3);\n"
+    replace: ""
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { roundCents } from "../money.js";
+  it("rounds negative halves away from zero", () => {
+    expect(roundCents(-2.5)).toBe(-3);
+    expect(roundCents(-0.5)).toBe(-1);
+    expect(roundCents(2.5)).toBe(3);
+    expect(roundCents(-2.4)).toBe(-2);
+  });
+checks:
+  - "npm run check"

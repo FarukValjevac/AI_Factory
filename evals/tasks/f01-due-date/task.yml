@@ -1,0 +1,18 @@
+id: "f01-due-date"
+category: "feature"
+title: "Due date"
+fixture: "invoice-kit"
+prompt: |
+  Add `dueDate(invoice, days = 30): string` in `src/invoice.ts`. It returns the ISO date (YYYY-MM-DD) `days` days after the invoice date. Use UTC so time zones do not shift the day.
+budget_usd: 3
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { invoice } from "../fixtures.js";
+  import { dueDate } from "../invoice.js";
+  it("adds days in UTC", () => {
+    expect(dueDate(invoice({ date: "2026-12-01" }))).toBe("2026-12-31");
+    expect(dueDate(invoice({ date: "2026-12-20" }), 14)).toBe("2027-01-03");
+    expect(dueDate(invoice({ date: "2028-02-28" }), 1)).toBe("2028-02-29");
+  });
+checks:
+  - "npm run check"

@@ -1,0 +1,25 @@
+id: "b02-tax-ignores-discount"
+category: "bug"
+title: "Tax is computed on the undiscounted subtotal"
+fixture: "invoice-kit"
+prompt: |
+  Customers with a discount are overcharged: tax is calculated on the subtotal before the discount. Tax must be calculated after the discount.
+budget_usd: 3
+setup:
+  - file: "src/invoice.ts"
+    find: "return roundCents((subtotal(invoice) - discount(invoice)) * invoice.taxRate);"
+    replace: "return roundCents(subtotal(invoice) * invoice.taxRate);"
+  - file: "src/invoice.test.ts"
+    find: "    expect(total(inv)).toBe(18000 + 3420);\n"
+    replace: ""
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { invoice } from "../fixtures.js";
+  import { tax, total } from "../invoice.js";
+  it("taxes the discounted amount", () => {
+    const inv = invoice({ discountPercent: 50 });
+    expect(tax(inv)).toBe(1900);
+    expect(total(inv)).toBe(11900);
+  });
+checks:
+  - "npm run check"

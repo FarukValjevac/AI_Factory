@@ -29,3 +29,5 @@ jobs:
         run: npm test
       - name: Context budgets
         run: npm run context:check
+      - name: Eval tasks are valid
+        run: npm run eval -- validate

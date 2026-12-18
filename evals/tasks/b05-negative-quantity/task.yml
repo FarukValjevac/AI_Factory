@@ -1,0 +1,20 @@
+id: "b05-negative-quantity"
+category: "bug"
+title: "Negative quantities are accepted"
+fixture: "invoice-kit"
+prompt: |
+  A line with quantity -3 silently produces a negative total. Negative quantities must be rejected with an error.
+budget_usd: 3
+setup:
+  - file: "src/invoice.ts"
+    find: "  if (line.quantity < 0) throw new Error(\"quantity must not be negative\");\n"
+    replace: ""
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { lineTotal } from "../invoice.js";
+  it("rejects negative quantities", () => {
+    expect(() => lineTotal({ description: "x", quantity: -3, unitPrice: 100 })).toThrow();
+    expect(lineTotal({ description: "x", quantity: 0, unitPrice: 100 })).toBe(0);
+  });
+checks:
+  - "npm run check"

@@ -3,7 +3,16 @@ import tseslint from "typescript-eslint";
 import globals from "globals";
 
 export default tseslint.config(
-  { ignores: ["node_modules/", "coverage/", "evals/fixtures/**", "evals/workdirs/**", ".factory/**"] },
+  {
+    ignores: [
+      "node_modules/",
+      "coverage/",
+      "evals/fixtures/**",
+      "evals/tasks/**",
+      "evals/workdirs/**",
+      ".factory/**",
+    ],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

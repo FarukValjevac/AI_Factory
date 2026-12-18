@@ -1,0 +1,18 @@
+id: "f07-drafts-for-admins"
+category: "feature"
+title: "Only admins see drafts"
+fixture: "invoice-kit"
+prompt: |
+  Change `visibleInvoices` in `src/access.ts`: members no longer see `draft` invoices; admins see all statuses. The organization rule stays unchanged.
+budget_usd: 3
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { visibleInvoices } from "../access.js";
+  import { invoice } from "../fixtures.js";
+  it("hides drafts from members", () => {
+    const all = [invoice({ id: "1", status: "draft" }), invoice({ id: "2" }), invoice({ id: "3", orgId: "org-b" })];
+    expect(visibleInvoices({ id: "m", orgId: "org-a", role: "member" }, all).map((i) => i.id)).toEqual(["2"]);
+    expect(visibleInvoices({ id: "a", orgId: "org-a", role: "admin" }, all).map((i) => i.id)).toEqual(["1", "2"]);
+  });
+checks:
+  - "npm run check"

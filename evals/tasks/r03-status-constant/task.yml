@@ -1,0 +1,16 @@
+id: "r03-status-constant"
+category: "refactor"
+title: "Derive status type from a constant"
+fixture: "invoice-kit"
+prompt: |
+  Refactor: export `const STATUSES = ["draft", "open", "paid"] as const` from `src/invoice.ts` and derive the `status` field's type from it (`(typeof STATUSES)[number]`). Export that type as `Status`. No behaviour change.
+budget_usd: 3
+hidden_tests: |
+  import { expect, expectTypeOf, it } from "vitest";
+  import { STATUSES, type Status } from "../invoice.js";
+  it("exports the statuses", () => {
+    expect(STATUSES).toEqual(["draft", "open", "paid"]);
+    expectTypeOf<Status>().toEqualTypeOf<"draft" | "open" | "paid">();
+  });
+checks:
+  - "npm run check"

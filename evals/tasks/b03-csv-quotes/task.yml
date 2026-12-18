@@ -1,0 +1,21 @@
+id: "b03-csv-quotes"
+category: "bug"
+title: "Quotes in invoice numbers break the CSV"
+fixture: "invoice-kit"
+prompt: |
+  An invoice number like `A"1` produces a broken CSV row. Cells containing quotes, commas or newlines must be quoted and inner quotes doubled (RFC 4180).
+budget_usd: 3
+setup:
+  - file: "src/csv.ts"
+    find: "return /[\",\\n]/.test(value) ? `\"${value.replace(/\"/g, '\"\"')}\"` : value;"
+    replace: "return value;"
+hidden_tests: |
+  import { expect, it } from "vitest";
+  import { toCsv } from "../csv.js";
+  import { invoice } from "../fixtures.js";
+  it("escapes quotes and commas", () => {
+    expect(toCsv([invoice({ number: 'A"1' })]).split("\n")[1]).toBe('2026-12-01,"A""1",238.00,open');
+    expect(toCsv([invoice({ number: "A,1" })]).split("\n")[1]).toBe('2026-12-01,"A,1",238.00,open');
+  });
+checks:
+  - "npm run check"
