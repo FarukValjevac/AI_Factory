@@ -3,7 +3,7 @@ coverage/
 .env
 .env.*
 !.env.example
-.factory/
+.factory/runs/
 evals/workdirs/
 *.log
 .DS_Store
