@@ -63,7 +63,11 @@ function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
       keepWorkdir: o.keep,
     });
     results.push(r);
-    writeFileSync(join(out, `${task.id}.json`), `${JSON.stringify(r, null, 2)}\n`);
+    const { calls = [], ...rest } = r;
+    writeFileSync(join(out, `${task.id}.json`), `${JSON.stringify(rest, null, 2)}\n`);
+    writeFileSync(join(out, `${task.id}.usage.jsonl`), calls.map((c) => JSON.stringify(c)).join("\n") + "\n");
+    if (r.cacheBreaks.length)
+      console.log(`     cache break: ${r.cacheBreaks.join(", ")} stopped reading the cache`);
     console.log(
       `${r.passed ? "pass" : "FAIL"} ${task.id}  $${r.usage.costUsd.toFixed(2)}  turns=${r.usage.turns}  ` +
         `asks=${r.interventions}  reviews=${r.reviewRounds}  run=${r.usage.subtype}${r.workdir ? `  ${r.workdir}` : ""}`,

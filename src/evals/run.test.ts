@@ -30,7 +30,9 @@ const claudeJson = JSON.stringify({
 describe("buildClaudeArgs", () => {
   it("runs the lead headless with the task budget and eval instructions", () => {
     const args = buildClaudeArgs(task, { factoryRoot: "/f" });
-    expect(args).toEqual(expect.arrayContaining(["-p", "--agent", "lead", "--output-format", "json"]));
+    expect(args).toEqual(
+      expect.arrayContaining(["-p", "--agent", "lead", "--output-format", "stream-json", "--verbose"]),
+    );
     expect(args[args.indexOf("--max-budget-usd") + 1]).toBe(String(task.budget_usd));
     expect(args).not.toContain("--model");
     expect(buildClaudeArgs(task, { factoryRoot: "/f", model: "haiku" })).toEqual(

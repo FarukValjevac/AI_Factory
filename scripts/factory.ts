@@ -2,6 +2,7 @@
 //   npm run factory -- decide <card.json>     send a decision card, wait, log it, print the result as JSON
 //   npm run factory -- log-decision <card.json> '<result json>'   log an answer given in the session
 //   npm run factory -- notify <event> <text>  send an FYI (or skip if the policy says never)
+//   npm run factory -- usage-check <usage.jsonl>  FYI on a cache break; exit 4 when broken
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
@@ -13,6 +14,7 @@ import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
 import { classify, loadDecisionPolicy } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv } from "../src/telegram/client.js";
+import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 
 const envFile = join(homedir(), ".config", "ai-factory", ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -69,6 +71,29 @@ switch (command) {
     out({ status: "sent", class: c.class });
     break;
   }
+  case "usage-check": {
+    // Reads a per-call usage log (JSONL of CallUsage) and sends a cache_break FYI when a conversation
+    // stopped reading the cache. Exit 0 healthy, 4 broken (after notifying, if Telegram is set up).
+    const [logFile] = args;
+    if (!logFile) {
+      console.error("usage: npm run factory -- usage-check <run.usage.jsonl>");
+      process.exit(2);
+    }
+    const calls = readFileSync(logFile, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as CallUsage);
+    const broken = findCacheBreaks(calls);
+    if (!broken.length) {
+      out({ status: "healthy", calls: calls.length });
+      break;
+    }
+    const text = `Cache break in ${logFile}: ${broken.join(", ")} paid for the full prompt 3+ calls in a row. Something in the prefix changes between calls (a timestamp, a reordered tool list, an edited system file).`;
+    if (telegramConfigFromEnv()) await notifyOwner(client(), "cache_break", text);
+    out({ status: "broken", agents: broken, notified: Boolean(telegramConfigFromEnv()) });
+    process.exit(4);
+    break;
+  }
   case "telegram-whoami": {
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;
     if (!token) {
@@ -89,7 +114,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | telegram-whoami",
+      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | telegram-whoami",
     );
     process.exit(2);
 }

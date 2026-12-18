@@ -3,6 +3,13 @@ import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { existsSync, globSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import {
+  findCacheBreaks,
+  parseStream,
+  totalsByAgent,
+  type AgentTotals,
+  type CallUsage,
+} from "../usage/stream.js";
 import { applySectionPiece } from "./ablate.js";
 import { prepareWorkdir, runChecks, type CheckResult, type Task } from "./task.js";
 
@@ -85,6 +92,12 @@ export interface TaskResult {
   decisions: string[];
   /** Review files the Reviewer wrote in the job folder (review-<n>.md). */
   reviewRounds: number;
+  /** Cost and tokens per role, from the per-call usage log. */
+  byAgent: Record<string, AgentTotals>;
+  /** Roles whose conversation stopped reading the cache (see findCacheBreaks). */
+  cacheBreaks: string[];
+  /** Every API call of the run; written to <task>.usage.jsonl, not into the result JSON. */
+  calls?: CallUsage[];
   diff: string;
   workdir?: string;
 }
@@ -94,7 +107,8 @@ export function buildClaudeArgs(task: Task, opts: RunOptions): string[] {
     "-p",
     task.prompt,
     "--output-format",
-    "json",
+    "stream-json",
+    "--verbose",
     "--no-session-persistence",
     "--max-budget-usd",
     String(task.budget_usd),
@@ -111,7 +125,7 @@ export function buildClaudeArgs(task: Task, opts: RunOptions): string[] {
   return args;
 }
 
-/** Parses the JSON Claude Code prints; output that is not JSON counts as a failed run. */
+/** Parses what Claude Code prints (json or stream-json); output without a result counts as a failed run. */
 export function parseClaudeOutput(stdout: string): RunUsage {
   const empty: RunUsage = {
     ok: false,
@@ -125,12 +139,20 @@ export function parseClaudeOutput(stdout: string): RunUsage {
     cacheCreationTokens: 0,
     summary: stdout.slice(-500),
   };
+  // json format: one object. stream-json: the last `result` event (cost and turns are cumulative).
   let raw: unknown;
-  try {
-    raw = JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
-  } catch {
-    return empty;
+  for (const line of stdout.trim().split("\n").reverse()) {
+    try {
+      const o = JSON.parse(line) as { type?: string };
+      if (o.type === undefined || o.type === "result") {
+        raw = o;
+        break;
+      }
+    } catch {
+      // not JSON: keep looking
+    }
   }
+  if (raw === undefined) return empty;
   const parsed = ClaudeOutputSchema.safeParse(raw);
   if (!parsed.success) return empty;
   const o = parsed.data;
@@ -167,6 +189,18 @@ const defaultExec: Exec = (cmd, args, cwd, timeoutMs) =>
     env: { ...process.env, FACTORY_EVAL: "1" },
   });
 
+/** `effort:` from each agent file's front matter, keyed by agent name ("lead" for lead.md). */
+export function agentEfforts(work: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of globSync(".claude/agents/*.md", { cwd: work })) {
+    const front = readFileSync(join(work, f), "utf8").match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+    const name = front.match(/^name:\s*(\S+)/m)?.[1];
+    const effort = front.match(/^effort:\s*(\S+)/m)?.[1];
+    if (name && effort) out[name] = effort;
+  }
+  return out;
+}
+
 export function runTask(
   evalsRoot: string,
   task: Task,
@@ -183,6 +217,7 @@ export function runTask(
   try {
     const run = exec("claude", buildClaudeArgs(task, opts), work, opts.timeoutMs ?? 45 * 60_000);
     const usage = parseClaudeOutput(run.stdout ?? "");
+    const { calls } = parseStream(run.stdout ?? "", agentEfforts(work));
     const decisionsFile = join(work, "EVAL_DECISIONS.md");
     const decisions = existsSync(decisionsFile) ? readDecisions(readFileSync(decisionsFile, "utf8")) : [];
     const git = (...args: string[]) => exec("git", args, work, 60_000).stdout ?? "";
@@ -207,6 +242,9 @@ export function runTask(
       interventions: decisions.length,
       decisions,
       reviewRounds: globSync(".factory/jobs/*/review-*.md", { cwd: work }).length,
+      byAgent: totalsByAgent(calls),
+      cacheBreaks: findCacheBreaks(calls),
+      calls,
       diff: diff.slice(0, 200_000),
       workdir: opts.keepWorkdir ? work : undefined,
     };
