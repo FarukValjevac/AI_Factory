@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
 import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
-import { classify, loadDecisionPolicy } from "../src/decisions/policy.js";
+import { classify, loadDecisionPolicy, policyRoot } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv } from "../src/telegram/client.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadActivation } from "../src/config/activation.js";
@@ -125,7 +125,7 @@ function client() {
 switch (command) {
   case "decide": {
     const card = CardSchema.parse(JSON.parse(readFileSync(args[0] ?? "/dev/stdin", "utf8")));
-    const c = classify(loadDecisionPolicy(root), card.event);
+    const c = classify(loadDecisionPolicy(policyRoot(root)), card.event);
     if (c.class !== "ask") {
       out({ status: "not_needed", class: c.class, event: card.event });
       break;
@@ -149,7 +149,7 @@ switch (command) {
   }
   case "notify": {
     const [event = "note", ...words] = args;
-    const c = classify(loadDecisionPolicy(root), event);
+    const c = classify(loadDecisionPolicy(policyRoot(root)), event);
     if (c.class === "never") {
       out({ status: "skipped", class: "never" });
       break;
@@ -227,7 +227,7 @@ switch (command) {
           gh(`repos/{owner}/{repo}/issues/${issue}/comments`, "-X", "POST", "-f", `body=${text}`);
         },
         notify: (event, text) => {
-          if (tg && classify(loadDecisionPolicy(root), event).class !== "never")
+          if (tg && classify(loadDecisionPolicy(policyRoot(root)), event).class !== "never")
             pending.push(notifyOwner(tg, event, text));
         },
         now: () => new Date(),
@@ -293,7 +293,7 @@ switch (command) {
         ).filter((p) => p.created_at >= from.slice(0, 19) && p.labels.some((l) => l.name === label)),
       notify: (event, text) => {
         console.error(text);
-        if (tg && classify(loadDecisionPolicy(root), event).class !== "never")
+        if (tg && classify(loadDecisionPolicy(policyRoot(root)), event).class !== "never")
           pending.push(notifyOwner(tg, event, text));
       },
       now: () => new Date(),

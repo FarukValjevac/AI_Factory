@@ -21,7 +21,7 @@ describe("plugin manifest", () => {
 
   it("ships the same hooks as this repo, pointed at the plugin root", () => {
     const asPlugin = JSON.stringify(settings.hooks).replaceAll(
-      "$CLAUDE_PROJECT_DIR/.claude/hooks/",
+      "${FACTORY_PINNED_HOOKS:-$CLAUDE_PROJECT_DIR/.claude/hooks}/",
       "${CLAUDE_PLUGIN_ROOT}/.claude/hooks/",
     );
     expect(JSON.stringify(pluginHooks.hooks)).toBe(asPlugin);

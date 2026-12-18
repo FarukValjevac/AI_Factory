@@ -97,6 +97,7 @@ describe("guard-factory", () => {
     "/repo/factory/bin/factory.mjs",
     "/repo/factory/decisions.yml",
     "/repo/factory/activation.yml",
+    "/repo/.factory/runs/7-1/pinned-guards/hooks/guard-main.mjs",
   ])("blocks a headless job from editing %s", (file) => {
     const r = edit(file);
     expect(r.status).toBe(2);
@@ -259,5 +260,20 @@ describe("guard-implementers", () => {
       { CLAUDE_PROJECT_DIR: root },
     );
     expect(r.status).toBe(0);
+  });
+});
+
+describe("permission-bridge", () => {
+  it("runs the CLI a job pinned (FACTORY_CLI) rather than the one in the working tree", () => {
+    const root = mkdtempSync(join(tmpdir(), "factory-bridge-"));
+    mkdirSync(join(root, "factory", "bin"), { recursive: true });
+    writeFileSync(join(root, "factory", "bin", "factory.mjs"), 'process.stdout.write("tree")');
+    const pinned = join(root, "pinned.mjs");
+    writeFileSync(pinned, 'process.stdout.write("pinned")');
+    const env = { FACTORY_HEADLESS: "1", CLAUDE_PROJECT_DIR: root };
+    expect(runHook("permission-bridge.mjs", {}, { ...env, FACTORY_CLI: pinned }).stdout).toBe("pinned");
+    expect(runHook("permission-bridge.mjs", {}, { ...env, FACTORY_CLI: join(root, "gone.mjs") }).stdout).toBe(
+      "tree",
+    );
   });
 });
