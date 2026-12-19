@@ -12,12 +12,12 @@ This file is an index: must-know facts and pointers. Details live in skills and 
 | `npm run format`                                    | Prettier, write                                                                                              |
 | `npm run lint` / `npm run typecheck` / `npm test`   | Single gates                                                                                                 |
 | `npm run context:check -- --verbose`                | Token budget per context file                                                                                |
-| `npm run factory -- decide <card.json>`             | Send a decision card to the owner, wait, log the answer in `docs/decisions/`                                 |
+| `npm run factory -- decide <card.json>`             | Send a decision card to the owner, wait, log the answer in the factory home                                  |
 | Evals: validate / run / score / ablate / role trial | `npm run eval -- validate` · `run [prefix] --name <run>` · `score <run>` · `ablate <piece>` · `trial <role>` |
 | Cache-break check on a usage log (FYI to the owner) | `npm run factory -- usage-check <task>.usage.jsonl`                                                          |
 
 Run `npm run check` before every pull request. Never open a PR on red.
-Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `factory/bin/factory.mjs` (agents call it as `node factory/bin/factory.mjs …`).
+Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `factory/bin/factory.mjs` (jobs get its absolute path).
 
 ## Layout
 
@@ -28,7 +28,7 @@ Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `
   `stack-typescript` come from the owner's `faruk-agent-skills` marketplace (plugin `engineering-standards`); change them there.
 - `factory/`: `activation.yml` (roles per job type, roles on `trials`, caps, escalation), `context-budgets.yml`, `templates/` (spec, plan, review, failure triage), `golden-examples/`. Validated by tests.
 - Plugin: `.claude-plugin/` (manifest + marketplace `ai-factory`), `plugin/` (commands `/factory:init`, `/factory:start`; `hooks.json`, kept equal to `.claude/settings.json` hooks by a test). `factory/bin/factory.mjs` is generated: never edit it.
-- `.factory/jobs/<job>/`: a job's spec, plan and reviews, committed with its PR.
+- Factory home per project (`src/projects/home.ts`): config, notes, runs, decision log; never in the project (lesson 42).
 - `.claude/settings.json` + `.claude/hooks/`: hooks (below).
 - `docs/`: plan, ADRs (`docs/adr/`), branch protection, adding a role (`adding-roles.md`: trial before keep).
 - `.github/workflows/`: `ci.yml`, `security.yml`, `pr-guardrail.yml`, `factory-job.yml`, `factory-gate.yml`, `agent-coach.yml`, `context-gardener.yml` (weekly).

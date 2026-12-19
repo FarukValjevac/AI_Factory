@@ -50,7 +50,7 @@ Anything else is **drop**. Protected tasks (seeded vulnerabilities) count in the
 
 ## 6. Owner decision
 
-The verdict is a recommendation. Send the card: `npm run factory -- decide evals/results/trials/<id>/card.json` (event `agent_or_skill_change`, always `ask`). The answer is logged in `docs/decisions/`.
+The verdict is a recommendation. Send the card: `npm run factory -- decide evals/results/trials/<id>/card.json` (event `agent_or_skill_change`, always `ask`). The answer is logged in the factory home's `decision-log/` (copy it to `docs/decisions/` without your user id for the merge gate).
 
 ## 7. Record the outcome
 

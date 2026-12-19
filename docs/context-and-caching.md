@@ -27,7 +27,7 @@ Claude Code sends, in this order: **tools → system prompt (agent file, CLAUDE.
 | `Today is 2026-12-18.` <!-- prefix-check: ignore -->                           | The Lead's task message: `Date: <today>`                          |
 | `Current branch: !\`git branch --show-current\`` <!-- prefix-check: ignore --> | The Implementer runs `git branch --show-current` when it needs it |
 | `Last updated: 14:05` <!-- prefix-check: ignore -->                            | Nothing: git history records when a file changed                  |
-| Editing `AGENTS.md` during a job to note progress                              | Progress goes in `.factory/jobs/<job>/plan.md`                    |
+| Editing `AGENTS.md` during a job to note progress                              | Progress goes in the job folder's `plan.md` (factory home)        |
 
 A line can opt out with the comment `prefix-check: ignore` (only for documented examples like the ones above).
 
