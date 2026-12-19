@@ -6,6 +6,7 @@ import { findCacheBreaks, parseStream, type CallUsage } from "../usage/stream.js
 import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
 import { guardFingerprint, pinGuards } from "./pin.js";
 import { RUN_MARKER, type RunMarker } from "../watchdog/watchdog.js";
+import { checkoutWarning, cleanupCompose, type CheckoutState, type DockerDeps } from "./hygiene.js";
 
 export interface Budgets {
   job_max_usd: number;
@@ -30,6 +31,8 @@ export interface JobResult {
   summary: string;
   pullRequest?: string;
   cacheBreaks: string[];
+  /** Compose projects of job helpers removed after the run. */
+  composeRemoved?: string[];
 }
 
 export interface LedgerEntry {
@@ -53,6 +56,12 @@ export interface JobDeps {
   /** Tells the owner (Telegram). Nothing about the job is ever posted to the project (lesson 42). */
   notify: (event: string, text: string) => void;
   now: () => Date;
+  /** Docker, to remove the compose projects job helpers leave in worktrees; absent: no cleanup. */
+  docker?: DockerDeps;
+  /** The checkout's git state after the run, for a warning; undefined when it cannot be read. */
+  checkout?: () => CheckoutState | undefined;
+  /** The checkout's real path when it differs (symlinks): compose reports the path it was started from. */
+  realRoot?: string;
 }
 
 /** Where a job runs and where the factory keeps its files. */
@@ -152,7 +161,7 @@ export function jobPrompt(
     issue.body.trim() || "(no description)",
     "",
     `Deliver it as a pull request: branch ${issue.number}-<slug> (a slug from the issue, no other words), body with "Closes #${issue.number}", every check green.`,
-    "Never merge into the default branch: the owner merges that pull request. Task pull requests into this job's own branch may be merged once approved (gh pr merge --squash --delete-branch). Before finishing, remove the worktrees and local branches this job created, and stop the containers it started (docker compose down). Decisions that are the owner's go through decision cards.",
+    "Never merge into the default branch: the owner merges that pull request. Task pull requests into this job's own branch may be merged once approved (gh pr merge --squash --delete-branch). Do all edits in git worktrees: leave the main checkout on the default branch and clean (no switched branch, no uncommitted or untracked files). Before finishing, remove the worktrees and local branches this job created, and stop the containers it started (docker compose down). Decisions that are the owner's go through decision cards.",
     ...(home
       ? [
           `Job notes (spec, plan, reviews, cards): ${join(homePaths.jobs(home), String(issue.number))}/, outside the repository: never copy them into it or commit them. Templates: ${homePaths.templates(home)}/, golden examples: ${join(home, "golden-examples")}/, policy: ${homePaths.decisions(home)} and ${homePaths.activation(home)}. The factory CLI (<cli> in the instructions): node ${cli ?? "$FACTORY_CLI"} <command>, with the path written out.`,
@@ -286,6 +295,10 @@ export function runJob(
     attempt: 0,
   };
 
+  // Compose projects before the run: those that appear during it in a helper's worktree are removed after it.
+  const composeBefore = safe(() => deps.docker?.list());
+  let composeRemoved: string[] = [];
+
   try {
     while (attempts <= budgets.max_retries) {
       const cap = Math.min(budgets.job_max_usd - cost, remainingToday - cost);
@@ -350,7 +363,16 @@ export function runJob(
     }
   } finally {
     rmSync(join(dir, RUN_MARKER), { force: true });
+    if (deps.docker)
+      composeRemoved = cleanupCompose(deps.docker, composeBefore, [
+        root,
+        ...(deps.realRoot ? [deps.realRoot] : []),
+      ]);
   }
+
+  // The main checkout must stay on the default branch and clean; only warn, never reset or delete (lesson 46).
+  const warning = checkoutWarning(safe(() => deps.checkout?.()));
+  if (warning) summary = summary ? `${warning}\n\n${summary}` : warning;
 
   writeFileSync(join(dir, "usage.jsonl"), calls.map((c) => JSON.stringify(c)).join("\n") + "\n");
   appendFileSync(
@@ -369,14 +391,24 @@ export function runJob(
     refused_daily_cap: "Not started (daily cap).",
     failed: `Failed after ${attempts} attempt(s).`,
   };
-  const costLine = `Cost: $${cost.toFixed(2)} · attempts: ${attempts}`;
+  const costLine =
+    `Cost: $${cost.toFixed(2)} · attempts: ${attempts}` +
+    (composeRemoved.length ? ` · removed leftover containers: ${composeRemoved.join(", ")}` : "");
   deps.notify(
     status === "budget_exceeded" ? "budget_warning" : "run_finished",
     `#${issue.number}: ${headline[status]} ${costLine}${summary ? `\n\n${summary.slice(0, 1500)}` : ""}`,
   );
 
-  return { ...base, status, attempts, costUsd: cost, summary, pullRequest, cacheBreaks };
+  return { ...base, status, attempts, costUsd: cost, summary, pullRequest, cacheBreaks, composeRemoved };
 }
+
+const safe = <T>(f: () => T): T | undefined => {
+  try {
+    return f();
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * Did a run that ended cleanly really finish? Only if the job's final pull request exists (open or merged into the

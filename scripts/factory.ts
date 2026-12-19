@@ -23,7 +23,16 @@
 //   npm run factory -- projects set <name> [--status s] [--milestone m]
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
@@ -66,6 +75,7 @@ import {
 } from "../src/watchdog/watchdog.js";
 import { loadActivation } from "../src/config/activation.js";
 import { closesIssue, jobExitCode, pauseMarker, runJob } from "../src/jobs/job.js";
+import { parseComposeLs } from "../src/jobs/hygiene.js";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
@@ -382,6 +392,41 @@ switch (command) {
             pending.push(notifyOwner(tg, event, text, projectRepo()));
         },
         now: () => new Date(),
+        // Compose projects of job helpers in worktrees (lesson 45); docker absent or unreadable: no cleanup.
+        docker: {
+          list: () => {
+            const r = spawnSync("docker", ["compose", "ls", "-a", "--format", "json"], {
+              encoding: "utf8",
+              timeout: 30_000,
+            });
+            return r.status === 0 ? parseComposeLs(r.stdout) : undefined;
+          },
+          down: (name) => {
+            spawnSync("docker", ["compose", "-p", name, "down", "-v"], { stdio: "ignore", timeout: 180_000 });
+          },
+        },
+        realRoot: realpathSync(root),
+        // The main checkout's state after the run (lesson 46): read-only.
+        checkout: () => {
+          const git = (...a: string[]) => {
+            const r = spawnSync("git", a, { cwd: root, encoding: "utf8" });
+            if (r.status !== 0) throw new Error(r.stderr.trim());
+            return r.stdout;
+          };
+          const head = spawnSync("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], {
+            cwd: root,
+            encoding: "utf8",
+          });
+          const defaultBranch =
+            head.status === 0
+              ? head.stdout.trim().replace(/^origin\//, "")
+              : (JSON.parse(gh("repos/{owner}/{repo}")) as { default_branch: string }).default_branch;
+          return {
+            branch: git("rev-parse", "--abbrev-ref", "HEAD").trim(),
+            defaultBranch,
+            porcelain: git("status", "--porcelain"),
+          };
+        },
       },
       activation.jobs.extra_allowed_tools,
     );
@@ -556,6 +601,22 @@ switch (command) {
         return undefined;
       }
     };
+    // Collisions count only between pull requests into the default branch; it rarely changes, so it is read once.
+    const defaults = new Map<string, string>();
+    const defaultBranch = (repo: string): string | undefined => {
+      if (!defaults.has(repo)) {
+        const r = spawnSync(
+          "gh",
+          ["repo", "view", repo, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"],
+          {
+            encoding: "utf8",
+            timeout: 30_000,
+          },
+        );
+        if (r.status === 0 && r.stdout.trim()) defaults.set(repo, r.stdout.trim());
+      }
+      return defaults.get(repo);
+    };
     const watchState = loadWatchState(dir);
     let lastWatch = 0;
     const alerted = new Set<string>();
@@ -619,7 +680,7 @@ switch (command) {
       if (Date.now() - lastWatch > WATCH_EVERY_MS) {
         lastWatch = Date.now();
         try {
-          const found = watch(watched(), watchState, { now: new Date(), openPulls });
+          const found = watch(watched(), watchState, { now: new Date(), openPulls, defaultBranch });
           for (const f of freshFindings(found, watchState)) {
             if (f.wake) console.log(wakeLine(f));
             if (f.telegram) await say(findingHtml(f));

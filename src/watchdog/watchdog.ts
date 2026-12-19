@@ -213,22 +213,26 @@ export interface OpenPull {
 }
 
 /**
- * Open pull requests into the same branch that change the same files: one finding per group of pull requests,
- * naming the files they share. A task pull request into a job branch overlaps its job's pull request by design,
- * so only pull requests with the same base are compared.
+ * Open pull requests into the default branch that change the same files: one finding per group of pull requests,
+ * naming the files they share. Task pull requests into a job's own integration branch overlap each other and the
+ * job's pull request by design (the job merges them in turn), so only pull requests into the default branch count.
  */
-export function checkCollisions(project: string, repo: string, pulls: OpenPull[]): Finding[] {
+export function checkCollisions(
+  project: string,
+  repo: string,
+  pulls: OpenPull[],
+  defaultBranch: string,
+): Finding[] {
   const byFile = new Map<string, number[]>();
   for (const p of [...pulls].sort((a, b) => a.number - b.number))
-    for (const f of new Set(p.files.map((x) => x.path))) {
-      const k = `${p.baseRefName}\n${f}`;
-      byFile.set(k, [...(byFile.get(k) ?? []), p.number]);
-    }
+    if (p.baseRefName === defaultBranch)
+      for (const f of new Set(p.files.map((x) => x.path)))
+        byFile.set(f, [...(byFile.get(f) ?? []), p.number]);
   const groups = new Map<string, string[]>();
   for (const [k, prs] of byFile) {
     if (prs.length < 2) continue;
     const g = prs.join(",");
-    groups.set(g, [...(groups.get(g) ?? []), k.split("\n")[1]!]);
+    groups.set(g, [...(groups.get(g) ?? []), k]);
   }
   return [...groups].map(([g, files]) => {
     const refs = g.split(",").map((n) => `${repo}#${n}`);
@@ -427,6 +431,8 @@ export interface WatchDeps {
   alive?: (pid: number) => boolean;
   /** Open pull requests with base branch and files (`gh pr list`); undefined when GitHub cannot be read. */
   openPulls: (repo: string) => OpenPull[] | undefined;
+  /** The repository's default branch; undefined when GitHub cannot be read (no collision check that round). */
+  defaultBranch: (repo: string) => string | undefined;
 }
 
 /** One watchdog round over every project. Updates `state.ledger`; dedup is the caller's (freshFindings). */
@@ -456,7 +462,10 @@ export function watch(projects: WatchProject[], state: WatchState, deps: WatchDe
     const fin = checkFinished(p.name, p.repo, ledger, state.ledger[p.name]);
     state.ledger[p.name] = fin.seen;
     findings.push(...fin.findings);
-    if (p.collisions) findings.push(...checkCollisions(p.name, p.repo, deps.openPulls(p.repo) ?? []));
+    if (p.collisions) {
+      const base = deps.defaultBranch(p.repo);
+      if (base) findings.push(...checkCollisions(p.name, p.repo, deps.openPulls(p.repo) ?? [], base));
+    }
   }
   return findings;
 }

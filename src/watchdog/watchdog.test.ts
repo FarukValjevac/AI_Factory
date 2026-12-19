@@ -122,19 +122,24 @@ describe("checks", () => {
   });
 
   it("collision: two open pull requests into the same branch changing the same file", () => {
-    const f = checkCollisions("demo", "owner/demo", PULLS);
+    const f = checkCollisions("demo", "owner/demo", PULLS, "main");
     expect(f).toHaveLength(1);
     expect(f[0]!.detail).toBe("owner/demo#179 and owner/demo#183 change factory/bin/factory.mjs");
     // A task pull request into a job branch overlaps the job's pull request by design.
     const nested = PULLS.map((p) => (p.number === 183 ? { ...p, baseRefName: "23-feature" } : p));
-    expect(checkCollisions("demo", "owner/demo", nested)).toEqual([]);
+    expect(checkCollisions("demo", "owner/demo", nested, "main")).toEqual([]);
+    // Task pull requests into the same job branch change the same files: the job merges them in turn.
+    const tasks = PULLS.map((p) => ({ ...p, baseRefName: "23-feature" }));
+    expect(checkCollisions("demo", "owner/demo", tasks, "main")).toEqual([]);
+    // Only the repository's default branch counts, whatever its name.
+    expect(checkCollisions("demo", "owner/demo", PULLS, "develop")).toEqual([]);
     // Several pull requests on one file: one alert for the group, not one per pair.
     const four = [140, 141, 142, 143].map((number) => ({
       number,
       baseRefName: "main",
       files: [{ path: "factory/activation.yml" }],
     }));
-    expect(checkCollisions("demo", "owner/demo", four).map((f) => f.text)).toEqual([
+    expect(checkCollisions("demo", "owner/demo", four, "main").map((f) => f.text)).toEqual([
       "⚔️ demo: owner/demo#140, owner/demo#141, owner/demo#142 and owner/demo#143 all change factory/activation.yml.",
     ]);
   });
@@ -179,7 +184,7 @@ describe("alerts", () => {
   });
 
   it("links owner/repo#n references and escapes HTML", () => {
-    const f = checkCollisions("demo", "owner/demo", PULLS)[0]!;
+    const f = checkCollisions("demo", "owner/demo", PULLS, "main")[0]!;
     expect(findingHtml(f)).toContain('<a href="https://github.com/owner/demo/issues/179">owner/demo#179</a>');
   });
 
@@ -228,9 +233,18 @@ describe("watch over a home", () => {
       now: NOW,
       alive: () => true,
       openPulls: () => PULLS,
+      defaultBranch: () => "main",
     });
     expect(found.map((f) => f.kind).sort()).toEqual(["cap", "collision", "stuck"]);
     expect(state.ledger).toEqual({ demo: 1 });
+    // Without the default branch (GitHub unreadable) the round skips the collision check.
+    const again = watch([{ name: "demo", repo: "owner/demo", home: h, collisions: true }], state, {
+      now: NOW,
+      alive: () => true,
+      openPulls: () => PULLS,
+      defaultBranch: () => undefined,
+    });
+    expect(again.map((f) => f.kind)).not.toContain("collision");
   });
 
   it("an open decision card means waiting, not stuck", () => {
@@ -245,6 +259,7 @@ describe("watch over a home", () => {
         now: NOW,
         alive: () => true,
         openPulls: () => undefined,
+        defaultBranch: () => "main",
       },
     );
     expect(found.map((f) => f.kind).sort()).toEqual(["cap", "question"]);
@@ -260,6 +275,7 @@ describe("watch over a home", () => {
         now: NOW,
         alive: () => false,
         openPulls: () => undefined,
+        defaultBranch: () => "main",
       },
     );
     expect(found.map((f) => f.kind)).toEqual(["died"]);
