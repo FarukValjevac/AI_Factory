@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { askOwner } from "./ask.js";
-import { type Card, CardSchema, keyboard, renderCard } from "./card.js";
+import { type Card, CardSchema, DESIGN_EVENT, fyiText, keyboard, linkRefs, renderCard } from "./card.js";
 import type { Telegram, Update } from "../telegram/client.js";
 
 const OWNER = 42;
@@ -124,5 +124,91 @@ describe("card rendering", () => {
     const opts = Array.from({ length: 5 }, (_, i) => ({ label: `o${i}` }));
     expect(CardSchema.safeParse({ ...card, options: opts }).success).toBe(false);
     expect(CardSchema.safeParse({ ...card, recommended: 3 }).success).toBe(false);
+  });
+});
+
+describe("links and examples", () => {
+  it("turns PR and issue references into links, and leaves URL fragments alone", () => {
+    expect(linkRefs("Fixed in #165, see AI_Factory#152 and other/repo#3.", "me/sharexp")).toBe(
+      'Fixed in <a href="https://github.com/me/sharexp/issues/165">#165</a>, see ' +
+        '<a href="https://github.com/me/AI_Factory/issues/152">AI_Factory#152</a> and ' +
+        '<a href="https://github.com/other/repo/issues/3">other/repo#3</a>.',
+    );
+    expect(linkRefs("PR (#9) a<b", "me/x")).toBe(
+      'PR (<a href="https://github.com/me/x/issues/9">#9</a>) a&lt;b',
+    );
+    expect(linkRefs("https://x.dev/page#12 and #4")).toBe("https://x.dev/page#12 and #4");
+    expect(fyiText("run_finished", "M0 merged in #20", "me/x")).toContain(
+      'href="https://github.com/me/x/issues/20"',
+    );
+  });
+
+  const design = {
+    id: "d1",
+    event: DESIGN_EVENT,
+    title: "Expense list layout",
+    context: "How should a group's expenses look on a phone?",
+    options: [{ label: "Cards" }, { label: "Compact table" }],
+    recommended: 0,
+  };
+
+  it("refuses a design_choice card without an example for every option", () => {
+    expect(CardSchema.safeParse(design).success).toBe(false);
+    expect(CardSchema.safeParse({ ...design, examples: [{ option: 0, image: "shots/a.png" }] }).success).toBe(
+      false,
+    );
+    expect(
+      CardSchema.safeParse({
+        ...design,
+        examples: [
+          { option: 0, image: "shots/a.png" },
+          { option: 1, image: "shots/b.gif" },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      CardSchema.safeParse({
+        ...design,
+        options: [{ label: "Only" }],
+        examples: [{ option: 0, image: "a.png" }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("sends one captioned picture per option before the card", async () => {
+    const c = CardSchema.parse({
+      ...design,
+      examples: [
+        { option: 0, image: "shots/a.png", note: "Screenshot of #7" },
+        { option: 1, image: "shots/b.png" },
+      ],
+    });
+    const f = fakeTelegram([[tap("d1:1")]]);
+    const read: string[] = [];
+    const r = await askOwner(f.tg, c, {
+      timeoutMinutes: 10,
+      now: f.now,
+      repo: "me/x",
+      readImage: (p) => (read.push(p), new Uint8Array([1])),
+    });
+    expect(r).toMatchObject({ status: "answered", option: "Compact table" });
+    expect(read).toEqual(["shots/a.png", "shots/b.png"]);
+    expect(f.sent.map((s) => s.kind)).toEqual(["photo", "photo", "message"]);
+    expect(f.sent[0]!.text).toContain("<b>A)</b> Cards");
+    expect(f.sent[0]!.text).toContain('href="https://github.com/me/x/issues/7"');
+    expect(f.sent[2]!.text).toContain("Compact table 🖼");
+  });
+
+  it("refuses to send examples without an image reader", async () => {
+    const c = CardSchema.parse({
+      ...design,
+      examples: [
+        { option: 0, image: "a.png" },
+        { option: 1, image: "b.png" },
+      ],
+    });
+    const f = fakeTelegram([]);
+    await expect(askOwner(f.tg, c, { timeoutMinutes: 1, now: f.now })).rejects.toThrow(/image reader/);
+    expect(f.sent).toEqual([]);
   });
 });

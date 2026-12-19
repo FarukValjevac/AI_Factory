@@ -17,6 +17,8 @@ ask:
     timeout_minutes: 720
   - event: architecture_choice
     why: Hard to reverse; shapes everything after it
+  - event: design_choice
+    why: How the product looks or feels; the card must show an example image (e.g. a screenshot) for every option
   - event: new_dependency
     why: Cost, licence and supply-chain risk
   - event: spend_over_limit

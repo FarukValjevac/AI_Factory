@@ -69,6 +69,9 @@ Pick one of two ways:
 
 The factory sends a Telegram card only when `factory/decisions.yml` says the decision is yours (scope, architecture, new dependencies, spending, merging, deploying). Each card has options, a recommendation and often a diagram. Tap an option, or _Discuss_ to reply in text. No answer means the work pauses; it never picks for you. Every answer is logged in `docs/decisions/`. ✅ (after Step 1c; without Telegram the Lead asks in the terminal instead)
 
+- **Links:** every `#123`, `Repo#123` or `owner/repo#123` in a card or FYI is a link to that issue or pull request. ✅
+- **Design questions** (`design_choice`) come with a picture per option, e.g. a screenshot of each variant, sent above the card. A design card without an example for every option is refused before anything is sent. Cards add pictures with `examples: [{ "option": 0, "image": "docs/design/a.png", "note": "…" }]` (png, jpg or webp inside the project). ✅
+
 In headless runs (no terminal), anything the run is not allowed to do on its own (deleting data, pushing to main or merging, installing a package, deploying) also arrives as a card. A harmless command that is merely missing from the allowlist is refused without asking you, and the agent rephrases it: **Allow** or **Deny**. Silence pauses the run. ✅ pausing · 🚧 answering from the phone needs the decision bot ([#21](https://github.com/FarukValjevac/AI_Factory/issues/21)) A headless job also cannot change its own guards: hooks, settings, the factory CLI, `factory/decisions.yml` and the budgets in `factory/activation.yml`. Switching to another branch does not help it either: the job keeps the hooks it started with. When an issue is about the factory itself, run it with `FACTORY_SELF_EDIT=1`. ✅
 
 ### Step 4: Review and merge
