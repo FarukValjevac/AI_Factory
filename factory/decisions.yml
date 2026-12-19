@@ -38,6 +38,7 @@ ask:
     why: Two rules cannot both be followed; only the owner knows which one is meant
 
 fyi:
+  - event: job_stopped
   - event: pr_opened
   - event: ci_failed_repeatedly
   - event: run_finished
