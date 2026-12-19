@@ -1,7 +1,7 @@
 // The Telegram hub (`factory listen`): the only process that polls the decision bot while it runs. It spools every
 // update to a local file, so decision cards keep working (they read the spool instead of polling), passes the
-// owner's free-text messages to the Claude session as prompts, answers /usage and /status, and warns the owner
-// when the plan's usage runs out or a prompt is not picked up.
+// owner's free-text messages to the Claude session as prompts, answers /usage, /status and /jobs, warns the owner
+// when the plan's usage runs out or a prompt is not picked up, and runs the watchdog (src/watchdog/).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -70,7 +70,7 @@ export function spoolGetUpdates(
 }
 
 export type Incoming =
-  | { kind: "command"; name: "usage" | "status" | "help" }
+  | { kind: "command"; name: "usage" | "status" | "jobs" | "help" }
   | { kind: "prompt"; text: string }
   | { kind: "ignore" };
 
@@ -80,7 +80,8 @@ export function classifyIncoming(u: Update): Incoming {
   if (!m?.text || m.reply_to_message) return { kind: "ignore" };
   const text = m.text.trim();
   const cmd = /^\/(\w+)(@\w+)?\s*$/.exec(text)?.[1]?.toLowerCase();
-  if (cmd === "usage" || cmd === "status" || cmd === "help") return { kind: "command", name: cmd };
+  if (cmd === "usage" || cmd === "status" || cmd === "jobs" || cmd === "help")
+    return { kind: "command", name: cmd };
   if (cmd === "start") return { kind: "command", name: "help" };
   return text ? { kind: "prompt", text } : { kind: "ignore" };
 }
@@ -178,6 +179,7 @@ export const HELP_TEXT = [
   "Write any message: it goes to the Claude session as a prompt.",
   "/usage · Claude Code usage (session and week)",
   "/status · projects the factory works on",
+  "/jobs · running jobs: project, issue, minutes, spend",
   "/help · this list",
   "Decision cards: tap a button, or reply to the card.",
 ].join("\n");

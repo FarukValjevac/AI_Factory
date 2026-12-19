@@ -14,14 +14,15 @@
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 //   npm run factory -- kickoff [--list]       settle the project's formalities with the owner (Telegram); --list only prints the open ones
 //   npm run factory -- kickoff-answer <id> <answer>  record one kickoff answer given in the session
-//   npm run factory -- listen                 Telegram hub: owner messages → prompts (stdout), /usage, /status, alerts
+//   npm run factory -- listen                 Telegram hub: owner messages → prompts (stdout), /usage, /status, /jobs,
+//                                             alerts, watchdog every 5 min (WAKE lines on stdout)
 //   npm run factory -- inbox-ack <id>         mark a Telegram prompt as picked up by the session
 //   npm run factory -- projects [--json]      every registered project: status, milestone, jobs, cost, open work
 //   npm run factory -- projects add <owner/repo> [--name n] [--path p] [--status s] [--milestone m]
 //   npm run factory -- projects set <name> [--status s] [--milestone m]
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
@@ -47,6 +48,21 @@ import {
   writeHeartbeat,
 } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
+import {
+  closeQuestion,
+  findingHtml,
+  freshFindings,
+  jobsText,
+  loadWatchState,
+  openQuestion,
+  readJobs,
+  saveWatchState,
+  wakeLine,
+  watch,
+  WATCH_EVERY_MS,
+  type OpenPull,
+  type WatchProject,
+} from "../src/watchdog/watchdog.js";
 import { loadActivation } from "../src/config/activation.js";
 import { pauseMarker, runJob } from "../src/jobs/job.js";
 import { spawnSync } from "node:child_process";
@@ -54,7 +70,14 @@ import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
 import type { PermissionRequest } from "../src/decisions/permission.js";
 import { factorySource, initProject, migrateOut } from "../src/plugin/init.js";
-import { factoryHome, home as homePaths, isInside, projectRoot, remoteRepo } from "../src/projects/home.js";
+import {
+  factoryHome,
+  home as homePaths,
+  homesBase,
+  isInside,
+  projectRoot,
+  remoteRepo,
+} from "../src/projects/home.js";
 import { loadQuestions, openQuestions, recordAnswer, runKickoff } from "../src/kickoff/kickoff.js";
 import {
   addProject,
@@ -227,11 +250,18 @@ switch (command) {
       );
     }
     for (const ex of card.examples ?? []) readProjectImage(ex.image); // refuse before anything is sent
-    const result = await askOwner(client(), card, {
-      timeoutMinutes: c.timeoutMinutes,
-      repo: projectRepo(),
-      readImage: readProjectImage,
-    });
+    // While the card waits, the watchdog knows the job waits for the owner (not stuck) and reminds after 1 h.
+    const question = openQuestion(home, card.title, new Date());
+    let result;
+    try {
+      result = await askOwner(client(), card, {
+        timeoutMinutes: c.timeoutMinutes,
+        repo: projectRepo(),
+        readImage: readProjectImage,
+      });
+    } finally {
+      closeQuestion(question);
+    }
     const log = logDecision(home, card, result, "telegram");
     out({ ...result, event: card.event, title: card.title, log });
     break;
@@ -321,14 +351,20 @@ switch (command) {
       { number: raw.number, title: raw.title, body: raw.body ?? "", url: raw.html_url },
       activation.budgets,
       {
-        claude: (a, env) =>
-          spawnSync("claude", a, {
-            cwd: root,
-            encoding: "utf8",
-            env: { ...process.env, ...env },
-            maxBuffer: 256 * 1024 * 1024,
-            stdio: ["ignore", "pipe", "inherit"],
-          }).stdout ?? "",
+        claude: (a, env, logFile) => {
+          // stdout goes straight into the attempt log, so the watchdog sees the job's progress while it runs.
+          const fd = openSync(logFile, "w");
+          try {
+            spawnSync("claude", a, {
+              cwd: root,
+              env: { ...process.env, ...env },
+              stdio: ["ignore", fd, "inherit"],
+            });
+          } finally {
+            closeSync(fd);
+          }
+          return readFileSync(logFile, "utf8");
+        },
         findPullRequest: (issue) => {
           const pulls = JSON.parse(gh("repos/{owner}/{repo}/pulls?state=open&per_page=50")) as {
             html_url: string;
@@ -491,6 +527,34 @@ switch (command) {
       }
     };
     const bin = cliPath();
+    // The watchdog's view of the register: every project with a home; collisions only where work goes on.
+    const watched = (): WatchProject[] => {
+      try {
+        return loadRegister(register()).map((p) => ({
+          name: p.name,
+          repo: p.repo,
+          home: join(homesBase(), p.name),
+          collisions: p.status === "in_progress" || p.status === "paused",
+        }));
+      } catch (e) {
+        console.error((e as Error).message);
+        return [];
+      }
+    };
+    const openPulls = (repo: string): OpenPull[] | undefined => {
+      const r = spawnSync(
+        "gh",
+        ["pr", "list", "-R", repo, "--state", "open", "--limit", "50", "--json", "number,baseRefName,files"],
+        { encoding: "utf8", timeout: 60_000 },
+      );
+      try {
+        return r.status === 0 ? (JSON.parse(r.stdout) as OpenPull[]) : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    const watchState = loadWatchState(dir);
+    let lastWatch = 0;
     const alerted = new Set<string>();
     const stalled = new Set<number>();
     let usageFailed = false;
@@ -525,6 +589,14 @@ switch (command) {
               ? `<pre>${escapeHtml(usageSummary(t))}</pre>`
               : "Could not read the usage: is Claude Code logged in?",
           );
+        } else if (c.kind === "command" && c.name === "jobs") {
+          const now = new Date();
+          await say(
+            jobsText(
+              watched().flatMap((p) => readJobs(p.home, p.name, p.repo)),
+              now,
+            ),
+          );
         } else if (c.kind === "command" && c.name === "status") {
           const r = spawnSync(process.execPath, [bin, "projects"], {
             cwd: root,
@@ -540,6 +612,19 @@ switch (command) {
         await say(
           `⏳ Claude has not picked up your message (prompt ${i.id}) for 5 minutes: the session may have stopped or be busy. /usage shows whether the limit is the reason.`,
         );
+      }
+      if (Date.now() - lastWatch > WATCH_EVERY_MS) {
+        lastWatch = Date.now();
+        try {
+          const found = watch(watched(), watchState, { now: new Date(), openPulls });
+          for (const f of freshFindings(found, watchState)) {
+            if (f.wake) console.log(wakeLine(f));
+            if (f.telegram) await say(findingHtml(f));
+          }
+          saveWatchState(dir, watchState);
+        } catch (e) {
+          console.error(`watchdog: ${(e as Error).message}`);
+        }
       }
       if (Date.now() - lastUsage > 20 * 60_000) {
         lastUsage = Date.now();
