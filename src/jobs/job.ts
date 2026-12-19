@@ -5,6 +5,7 @@ import { home as homePaths } from "../projects/home.js";
 import { findCacheBreaks, parseStream, type CallUsage } from "../usage/stream.js";
 import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
 import { guardFingerprint, pinGuards } from "./pin.js";
+import { RUN_MARKER, type RunMarker } from "../watchdog/watchdog.js";
 
 export interface Budgets {
   job_max_usd: number;
@@ -39,8 +40,11 @@ export interface LedgerEntry {
 }
 
 export interface JobDeps {
-  /** Runs claude with these args in the repo; returns stdout. */
-  claude: (args: string[], env: Record<string, string>) => string;
+  /**
+   * Runs claude with these args in the repo; returns stdout. `logFile` is where the attempt's log goes: a runner
+   * that writes stdout there as it comes lets the watchdog follow the job live.
+   */
+  claude: (args: string[], env: Record<string, string>, logFile: string) => string;
   /** Open PR that closes this issue, if any. */
   findPullRequest: (issue: number) => string | undefined;
   /** Tells the owner (Telegram). Nothing about the job is ever posted to the project (lesson 42). */
@@ -249,44 +253,59 @@ export function runJob(
   const calls: CallUsage[] = [];
   // Every attempt runs the guards the job started with, whatever branch the job switches to.
   const pinned = pinGuards(root, dir, { home, cli: place.cli });
+  // The watchdog (src/watchdog/) sees a running job by this marker; it goes when the job ends.
+  const marker: RunMarker = {
+    pid: process.pid,
+    issue: issue.number,
+    startedAt: deps.now().toISOString(),
+    capUsd: Math.min(budgets.job_max_usd, remainingToday),
+    attempt: 0,
+  };
 
-  while (attempts <= budgets.max_retries) {
-    const cap = Math.min(budgets.job_max_usd - cost, remainingToday - cost);
-    if (cap <= 0.01) {
-      status = "budget_exceeded";
-      break;
+  try {
+    while (attempts <= budgets.max_retries) {
+      const cap = Math.min(budgets.job_max_usd - cost, remainingToday - cost);
+      if (cap <= 0.01) {
+        status = "budget_exceeded";
+        break;
+      }
+      if (attempts > 0 && guardFingerprint(root) !== pinned.fingerprint) {
+        // A new claude process would load the changed hook settings: fail closed instead of retrying.
+        summary = "The job changed .claude/settings.json or settings.local.json, so it was not retried.";
+        break;
+      }
+      attempts++;
+      rmSync(pauseMarker(home), { force: true });
+      writeFileSync(join(dir, RUN_MARKER), JSON.stringify({ ...marker, attempt: attempts }) + "\n");
+      const logFile = join(dir, `attempt-${attempts}.jsonl`);
+      const stdout = deps.claude(
+        buildJobArgs(issue, day, cap, leadAgent(root), extraTools, existsSync(join(root, "skills")), {
+          home,
+          pluginDir: place.pluginDir,
+          cli: pinned.env.FACTORY_CLI ?? place.cli,
+        }),
+        {
+          FACTORY_HEADLESS: "1",
+          FACTORY_HOME: home,
+          // The Clerk sends decision cards through Bash and a card waits up to the policy timeout (4 h);
+          // without this, Bash cuts the wait off after 2 minutes. The job's budget and the runner's timeout still bound it.
+          BASH_DEFAULT_TIMEOUT_MS: String(DECISION_WAIT_MS),
+          BASH_MAX_TIMEOUT_MS: String(DECISION_WAIT_MS),
+          ...pinned.env,
+        },
+        logFile,
+      );
+      writeFileSync(logFile, stdout);
+      const usage = parseClaudeOutput(stdout);
+      calls.push(...parseStream(stdout).calls);
+      cost += usage.costUsd;
+      summary = usage.summary;
+      const outcome = classifyRun(usage, existsSync(pauseMarker(home)));
+      status = outcome.status;
+      if (!outcome.retry) break;
     }
-    if (attempts > 0 && guardFingerprint(root) !== pinned.fingerprint) {
-      // A new claude process would load the changed hook settings: fail closed instead of retrying.
-      summary = "The job changed .claude/settings.json or settings.local.json, so it was not retried.";
-      break;
-    }
-    attempts++;
-    rmSync(pauseMarker(home), { force: true });
-    const stdout = deps.claude(
-      buildJobArgs(issue, day, cap, leadAgent(root), extraTools, existsSync(join(root, "skills")), {
-        home,
-        pluginDir: place.pluginDir,
-        cli: pinned.env.FACTORY_CLI ?? place.cli,
-      }),
-      {
-        FACTORY_HEADLESS: "1",
-        FACTORY_HOME: home,
-        // The Clerk sends decision cards through Bash and a card waits up to the policy timeout (4 h);
-        // without this, Bash cuts the wait off after 2 minutes. The job's budget and the runner's timeout still bound it.
-        BASH_DEFAULT_TIMEOUT_MS: String(DECISION_WAIT_MS),
-        BASH_MAX_TIMEOUT_MS: String(DECISION_WAIT_MS),
-        ...pinned.env,
-      },
-    );
-    writeFileSync(join(dir, `attempt-${attempts}.jsonl`), stdout);
-    const usage = parseClaudeOutput(stdout);
-    calls.push(...parseStream(stdout).calls);
-    cost += usage.costUsd;
-    summary = usage.summary;
-    const outcome = classifyRun(usage, existsSync(pauseMarker(home)));
-    status = outcome.status;
-    if (!outcome.retry) break;
+  } finally {
+    rmSync(join(dir, RUN_MARKER), { force: true });
   }
 
   writeFileSync(join(dir, "usage.jsonl"), calls.map((c) => JSON.stringify(c)).join("\n") + "\n");

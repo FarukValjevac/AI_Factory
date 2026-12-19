@@ -75,8 +75,14 @@ The factory sends a Telegram card only when the home's `decisions.yml` says the 
 
 - **Talk to the factory from Telegram (hub):** run `node <AI_Factory>/factory/bin/factory.mjs listen` on the machine where Claude Code runs (keep it running, e.g. `nohup … &`). It is then the only program that reads the decision bot; decision cards read its spool. ✅
   - Any text you send goes to the Claude session as a prompt (printed as `PROMPT <id> "<text>"`; the session watches the hub's output and runs `factory inbox-ack <id>` when it picks one up). The bot confirms with "📥 Passed to Claude".
-  - `/usage`: Claude Code's usage (session and week, reset times). `/status`: the projects in `factory/projects.yml`. `/help`.
+  - `/usage`: Claude Code's usage (session and week, reset times). `/status`: the projects in `factory/projects.yml`. `/jobs`: running jobs (project, issue, minutes running, spend of its cap, attempt, last activity). `/help`.
   - Alerts without asking: session or weekly usage at 90 % and 100 % (checked every 20 minutes), a message nobody picked up within 5 minutes (the session stopped or is stuck), and every job that ends `failed` or `budget_exceeded`.
+  - **Watchdog** (inside the hub, every 5 minutes, no AI, reads only; nothing is written to a project): for every project in the register it watches the jobs and tells you once per finding. ✅
+    - **Stuck:** a running job's log has not grown for 20 minutes (not while one of its decision cards waits for you). **Died:** the job's process is gone but it never finished.
+    - **Loop:** the same tool call (same input) 5 times among the job's last 40 calls. **Cap:** the job has spent 80 % of its cap. **Cache break:** a conversation in the job pays cache writes without reading the cache.
+    - **Question:** a decision card unanswered for 1 hour (one reminder). **Collision:** two open pull requests into the same branch change the same files. **Finished:** a job ended (the job itself sends you the result).
+    - Stuck, died, loop, cap, collision and finished also print `WAKE <project> <kind> <detail>` in the hub log, so a steering session can wake on events instead of polling. Already-sent alerts are remembered in `watchdog.json` in the hub's folder.
+    - 🚧 Starting a fresh headless steering session per `WAKE` line (optional follow-up).
   - Files: `~/.local/state/ai-factory/telegram/` (or `FACTORY_TELEGRAM_SPOOL`), readable only by you.
 - **Links:** every `#123`, `Repo#123` or `owner/repo#123` in a card or FYI is a link to that issue or pull request. ✅
 - **Design questions** (`design_choice`) come with a picture per option, e.g. a screenshot of each variant, sent above the card. A design card without an example for every option is refused before anything is sent. Cards add pictures with `examples: [{ "option": 0, "image": "docs/design/a.png", "note": "…" }]` (png, jpg or webp inside the project). ✅

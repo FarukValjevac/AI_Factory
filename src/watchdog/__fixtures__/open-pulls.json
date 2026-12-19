@@ -1,0 +1,22 @@
+[
+  {
+    "number": 183,
+    "baseRefName": "main",
+    "files": [
+      { "path": "factory/bin/factory.mjs" },
+      { "path": "src/jobs/job.test.ts" },
+      { "path": "src/jobs/job.ts" }
+    ]
+  },
+  { "number": 181, "baseRefName": "main", "files": [{ "path": "factory/lessons.md" }] },
+  {
+    "number": 179,
+    "baseRefName": "main",
+    "files": [
+      { "path": "factory/bin/factory.mjs" },
+      { "path": "factory/decisions.yml" },
+      { "path": "src/decisions/permission.test.ts" },
+      { "path": "src/decisions/permission.ts" }
+    ]
+  }
+]

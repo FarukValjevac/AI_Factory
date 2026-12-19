@@ -58,6 +58,7 @@ describe("hub heartbeat and spool", () => {
 describe("classifyIncoming", () => {
   it("separates commands, prompts and card traffic", () => {
     expect(classifyIncoming(msg("/usage"))).toEqual({ kind: "command", name: "usage" });
+    expect(classifyIncoming(msg("/jobs"))).toEqual({ kind: "command", name: "jobs" });
     expect(classifyIncoming(msg("/status@AI_factory_private_bot"))).toEqual({
       kind: "command",
       name: "status",

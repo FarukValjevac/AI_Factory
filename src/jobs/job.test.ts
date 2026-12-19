@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildJobArgs,
@@ -14,6 +14,7 @@ import {
   type JobDeps,
 } from "./job.js";
 import { parseClaudeOutput } from "../evals/run.js";
+import { RUN_MARKER, type RunMarker } from "../watchdog/watchdog.js";
 
 const issue = { number: 42, title: "Export invoices as CSV", body: "Finance needs a CSV export.", url: "u" };
 const budgets = { job_max_usd: 5, daily_max_usd: 8, max_retries: 1 };
@@ -202,5 +203,23 @@ describe("runJob", () => {
     );
     const runs = readFileSync(join(root, "home", "runs", "ledger.jsonl"), "utf8");
     expect(runs).toContain('"issue":42');
+  });
+
+  it("marks the run as running for the watchdog and hands the runner the live log file", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const seen: { logFile: string; marker: RunMarker }[] = [];
+    const d = deps([result({ subtype: "error_during_execution", is_error: true, total_cost_usd: 1 })]);
+    const inner = d.claude;
+    d.claude = (args, env, logFile) => {
+      const marker = JSON.parse(readFileSync(join(dirname(logFile), RUN_MARKER), "utf8")) as RunMarker;
+      seen.push({ logFile, marker });
+      return inner(args, env, logFile);
+    };
+    runJob(at(root), issue, budgets, d);
+    expect(seen.map((s) => basename(s.logFile))).toEqual(["attempt-1.jsonl", "attempt-2.jsonl"]);
+    expect(seen.map((s) => s.marker.attempt)).toEqual([1, 2]);
+    expect(seen[0]!.marker).toMatchObject({ pid: process.pid, issue: 42, capUsd: 5 });
+    expect(existsSync(join(dirname(seen[0]!.logFile), RUN_MARKER))).toBe(false); // gone when the job ends
+    expect(readFileSync(seen[1]!.logFile, "utf8")).toContain('"type":"result"');
   });
 });
