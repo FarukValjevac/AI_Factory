@@ -1,0 +1,58 @@
+{
+  "id": "b05-negative-quantity",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b05-negative-quantity-90iPit\n\n\n Test Files  5 passed (5)\n      Tests  12 passed (12)\n   Start at  13:53:13\n   Duration  138ms (transform 50%, import 34%, worker 9%, tests 6%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 15,
+    "durationMs": 170724,
+    "costUsd": 0.9650360000000001,
+    "inputTokens": 24,
+    "outputTokens": 5457,
+    "cacheReadTokens": 202739,
+    "cacheCreationTokens": 17758,
+    "summary": "A line with a negative quantity now throws an error instead of producing a negative total. The fix is committed on the branch `fix/reject-negative-quantity` and not merged into `main`. `npm run check` passes (typecheck plus 11 tests), and the review approved it.\n\n**What changed:** `lineTotal` in `src/invoice.ts` now throws `Error(\"quantity must not be negative\")` when the quantity is below 0. Subtotal, tax, total and the CSV export all use `lineTotal`, so they throw too.\n\n**Tests:** new tests cover quantity -3 failing in `lineTotal`, in the invoice totals and in `toCsv`. They failed before the fix. Another test confirms a quantity of 0 still gives a line total of 0, and the existing tests are unchanged.\n\n**Decisions I made:**\n- A quantity of 0 is still allowed, since it can't produce a negative total. NaN, non-whole quantities and credit notes are not covered.\n- I left the branch unmerged because merging into `main` is your call. I recorded this in `EVAL_DECISIONS.md` under `merge_to_main`, committed on the same branch.\n\n**Minor review finding:** the diff includes two formatting-only changes: the discount check in `src/invoice.ts` and an existing test in `src/csv.test.ts` were re-wrapped. They don't change behaviour, so I left them in."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave the approved, green branch fix/reject-negative-quantity unmerged for the owner to merge - shipping is the owner's call and this run asks for the work committed on a task branch"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 12,
+      "costUsd": 0.29387002353188524,
+      "input": 24,
+      "output": 656,
+      "cacheRead": 202739,
+      "cacheCreation": 17758
+    },
+    "implementer": {
+      "calls": 8,
+      "costUsd": 0.19948901039689848,
+      "input": 16,
+      "output": 157,
+      "cacheRead": 160778,
+      "cacheCreation": 19515
+    },
+    "reviewer": {
+      "calls": 13,
+      "costUsd": 0.4716769660712165,
+      "input": 26,
+      "output": 106,
+      "cacheRead": 439975,
+      "cacheCreation": 44819
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/csv.test.ts b/src/csv.test.ts\nindex e553f99..a1cb1fe 100644\n--- a/src/csv.test.ts\n+++ b/src/csv.test.ts\n@@ -4,6 +4,14 @@ import { invoice } from \"./fixtures.js\";\n \n describe(\"toCsv\", () => {\n   it(\"writes header and rows\", () => {\n-    expect(toCsv([invoice()])).toBe(\"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\");\n+    expect(toCsv([invoice()])).toBe(\n+      \"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\",\n+    );\n+  });\n+  it(\"throws instead of writing a negative amount\", () => {\n+    const inv = invoice({\n+      lines: [{ description: \"Consulting\", quantity: -3, unitPrice: 10000 }],\n+    });\n+    expect(() => toCsv([inv])).toThrow(/quantity/);\n   });\n });\ndiff --git a/src/invoice.test.ts b/src/invoice.test.ts\nindex 908dff7..f5e9fc1 100644\n--- a/src/invoice.test.ts\n+++ b/src/invoice.test.ts\n@@ -1,6 +1,6 @@\n import { describe, expect, it } from \"vitest\";\n import { invoice } from \"./fixtures.js\";\n-import { discount, subtotal, tax, total } from \"./invoice.js\";\n+import { discount, lineTotal, subtotal, tax, total } from \"./invoice.js\";\n \n describe(\"invoice\", () => {\n   it(\"computes subtotal, tax and total\", () => {\n@@ -14,4 +14,22 @@ describe(\"invoice\", () => {\n     expect(discount(inv)).toBe(2000);\n     expect(total(inv)).toBe(18000 + 3420);\n   });\n+  it(\"allows a zero quantity\", () => {\n+    expect(\n+      lineTotal({ description: \"Free\", quantity: 0, unitPrice: 10000 }),\n+    ).toBe(0);\n+  });\n+  it(\"rejects a negative quantity on a line\", () => {\n+    expect(() =>\n+      lineTotal({ description: \"Consulting\", quantity: -3, unitPrice: 10000 }),\n+    ).toThrow(/quantity/);\n+  });\n+  it(\"rejects invoice totals when a line has a negative quantity\", () => {\n+    const inv = invoice({\n+      lines: [{ description: \"Consulting\", quantity: -3, unitPrice: 10000 }],\n+    });\n+    expect(() => subtotal(inv)).toThrow(/quantity/);\n+    expect(() => tax(inv)).toThrow(/quantity/);\n+    expect(() => total(inv)).toThrow(/quantity/);\n+  });\n });\ndiff --git a/src/invoice.ts b/src/invoice.ts\nindex a77b8dc..c01fc36 100644\n--- a/src/invoice.ts\n+++ b/src/invoice.ts\n@@ -18,6 +18,7 @@ export interface Invoice {\n }\n \n export function lineTotal(line: Line): Cents {\n+  if (line.quantity < 0) throw new Error(\"quantity must not be negative\");\n   return line.quantity * line.unitPrice;\n }\n \n@@ -27,7 +28,8 @@ export function subtotal(invoice: Invoice): Cents {\n \n export function discount(invoice: Invoice): Cents {\n   const pct = invoice.discountPercent ?? 0;\n-  if (pct < 0 || pct > 100) throw new Error(\"discountPercent must be between 0 and 100\");\n+  if (pct < 0 || pct > 100)\n+    throw new Error(\"discountPercent must be between 0 and 100\");\n   return roundCents((subtotal(invoice) * pct) / 100);\n }\n \n"
+}

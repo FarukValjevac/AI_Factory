@@ -27,9 +27,12 @@ function outcome(card: Card, r: DecisionResult): string {
   }
 }
 
-/** Writes docs/decisions/NNNN-<slug>.md and returns its path relative to root. */
-export function logDecision(root: string, card: Card, result: DecisionResult, channel = "telegram"): string {
-  const dir = join(root, "docs", "decisions");
+/**
+ * Writes decision-log/NNNN-<slug>.md in the project's factory home and returns its path. Never in the project:
+ * the log names the owner's channel and user id (lesson 42).
+ */
+export function logDecision(home: string, card: Card, result: DecisionResult, channel = "telegram"): string {
+  const dir = join(home, "decision-log");
   mkdirSync(dir, { recursive: true });
   const next =
     readdirSync(dir)
@@ -60,5 +63,5 @@ export function logDecision(root: string, card: Card, result: DecisionResult, ch
     "",
   ];
   writeFileSync(join(dir, file), lines.join("\n"));
-  return join("docs", "decisions", file);
+  return join(dir, file);
 }

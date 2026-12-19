@@ -12,7 +12,7 @@ import {
   type HookDecision,
   type PermissionRequest,
 } from "./permission.js";
-import { classify, loadDecisionPolicy, policyRoot } from "./policy.js";
+import { classify, loadHomePolicy } from "./policy.js";
 import type { Telegram } from "../telegram/client.js";
 
 const ALLOW: HookDecision = {
@@ -20,12 +20,12 @@ const ALLOW: HookDecision = {
 };
 
 /** Leaves a marker for the job runner whenever the reply stops the run. */
-function recordPause(root: string, req: PermissionRequest, d: HookDecision): HookDecision {
+function recordPause(home: string, req: PermissionRequest, d: HookDecision): HookDecision {
   const decision = d.hookSpecificOutput.decision;
   if (decision.behavior === "deny" && decision.interrupt) {
-    mkdirSync(join(root, ".factory", "state"), { recursive: true });
+    mkdirSync(join(home, "state"), { recursive: true });
     writeFileSync(
-      join(root, ".factory", "state", "paused.json"),
+      join(home, "state", "paused.json"),
       `${JSON.stringify({ tool: req.tool_name, reason: decision.message })}\n`,
     );
   }
@@ -33,21 +33,21 @@ function recordPause(root: string, req: PermissionRequest, d: HookDecision): Hoo
 }
 
 export async function answerPermission(
-  root: string,
+  home: string,
   req: PermissionRequest,
   tg: Telegram | undefined,
 ): Promise<HookDecision> {
-  return recordPause(root, req, await decidePermission(root, req, tg));
+  return recordPause(home, req, await decidePermission(home, req, tg));
 }
 
 async function decidePermission(
-  root: string,
+  home: string,
   req: PermissionRequest,
   tg: Telegram | undefined,
 ): Promise<HookDecision> {
   const event = eventFor(req);
   if (event === "tool_permission") return NOT_ALLOWLISTED;
-  const c = classify(loadDecisionPolicy(policyRoot(root)), event);
+  const c = classify(loadHomePolicy(home), event);
   if (c.class === "never") return ALLOW;
   if (!tg) return UNREACHABLE;
   if (c.class === "fyi") {
@@ -56,6 +56,6 @@ async function decidePermission(
   }
   const card = permissionCard(req, event, c.why);
   const result = await askOwner(tg, card, { timeoutMinutes: c.timeoutMinutes });
-  logDecision(root, card, result, "telegram");
+  logDecision(home, card, result, "telegram");
   return hookDecision(result);
 }

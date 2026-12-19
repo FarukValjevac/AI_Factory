@@ -76,7 +76,7 @@ export function knownCommands(root: string): KnownCommands {
   };
 }
 
-/** Documented `npm run <script> [-- <subcommand>]` and `node factory/bin/factory.mjs <subcommand>` that would not run. */
+/** Documented `npm run <script> [-- <subcommand>]` and factory CLI calls (`node factory/bin/factory.mjs <sub>`, `node <cli> <sub>`) that would not run. */
 export function deadCommands(root: string, files: string[], known: KnownCommands): Finding[] {
   const out: Finding[] = [];
   const dead = (file: string, line: number, cmd: string, why: string) =>
@@ -96,7 +96,7 @@ export function deadCommands(root: string, files: string[], known: KnownCommands
           else if (subcommand && known.subcommands[script] && !known.subcommands[script].includes(subcommand))
             dead(file, i + 1, cmd, `"${script}" has no subcommand "${subcommand}"`);
         }
-        for (const m of line.matchAll(/node factory\/bin\/factory\.mjs ([a-z][\w-]*)/g)) {
+        for (const m of line.matchAll(/node (?:factory\/bin\/factory\.mjs|<cli>) ([a-z][\w-]*)/g)) {
           const subcommand = m[1] as string;
           if (!(known.subcommands.factory ?? []).includes(subcommand))
             dead(file, i + 1, m[0], `the factory CLI has no subcommand "${subcommand}"`);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Caps parallel implementers (factory/activation.yml → caps.max_parallel_implementers) and makes
+// Caps parallel implementers (activation.yml in the factory home → caps.max_parallel_implementers) and makes
 // parallel ones work in their own git worktree.
 //   PreToolUse(Agent)  reserve a slot for an implementer, or block (exit 2) when the cap is reached
 //   PostToolUse(Agent) tie the slot to the launched agent's id (subagents run in the background)
@@ -16,18 +16,22 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { factoryHome, projectRoot } from "./lib/home.mjs";
 
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
-const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
-const dir = join(root, ".factory", "state", "implementers");
+const root = projectRoot(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
+// Slots live in the project's factory home, never in the project.
+const home = factoryHome(root);
+const dir = join(home, "state", "implementers");
 const event = input.hook_event_name;
 
-/** The cap pinned at job start (src/jobs/pin.ts), else the project's (factory/activation.yml), else the installed plugin's, else 4. */
+/** The cap pinned at job start (src/jobs/pin.ts), else the home's, else the factory's default, else 4. */
 function cap() {
-  for (const base of [process.env.FACTORY_POLICY_ROOT, root, process.env.CLAUDE_PLUGIN_ROOT]) {
+  const plugin = process.env.CLAUDE_PLUGIN_ROOT && join(process.env.CLAUDE_PLUGIN_ROOT, "factory");
+  for (const base of [process.env.FACTORY_POLICY_ROOT, home, plugin]) {
     if (!base) continue;
     try {
-      const m = readFileSync(join(base, "factory", "activation.yml"), "utf8").match(
+      const m = readFileSync(join(base, "activation.yml"), "utf8").match(
         /max_parallel_implementers:\s*(\d+)/,
       );
       if (m) return Number(m[1]);
@@ -65,7 +69,7 @@ if (event === "PreToolUse") {
   const limit = cap();
   if (running >= limit) {
     process.stderr.write(
-      `Blocked: ${running} implementers are already running (cap ${limit}, factory/activation.yml). ` +
+      `Blocked: ${running} implementers are already running (cap ${limit}, activation.yml in the factory home). ` +
         "Wait for one to finish, then start the next task.\n",
     );
     process.exit(2);

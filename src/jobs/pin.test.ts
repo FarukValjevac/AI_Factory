@@ -5,9 +5,14 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { guardFingerprint, pinGuards } from "./pin.js";
 import { runJob, type JobDeps } from "./job.js";
-import { policyRoot } from "../decisions/policy.js";
+import { policyDir } from "../decisions/policy.js";
 
 // The form every hook command in .claude/settings.json uses.
+/** The test repo keeps its policy and CLI under factory/, standing in for the home and the factory checkout. */
+const from = (root: string) => ({
+  home: join(root, "factory"),
+  cli: join(root, "factory", "bin", "factory.mjs"),
+});
 const HOOK_CMD = 'node "${FACTORY_PINNED_HOOKS:-$CLAUDE_PROJECT_DIR/.claude/hooks}/guard.mjs"';
 
 /** A repo whose guard blocks (exit 2) on main and lets everything through on branch "weak"; other guarded files differ too. */
@@ -51,7 +56,7 @@ const runCmd = (cmd: string, root: string, env: Record<string, string> = {}) =>
 describe("pinGuards", () => {
   it("keeps the guards, CLI and policy a job started with after it switches to a branch with weaker ones", () => {
     const root = repoWithGuard();
-    const { env } = pinGuards(root, join(root, ".factory", "runs", "1"));
+    const { env } = pinGuards(root, join(root, "run", "1"), from(root));
     execFileSync("git", ["-C", root, "switch", "-q", "weak"]);
 
     expect(runCmd(HOOK_CMD, root).status).toBe(0); // an unpinned run would get the weak guard
@@ -59,17 +64,15 @@ describe("pinGuards", () => {
     expect(pinned.status).toBe(2);
     expect(String(pinned.stderr)).toBe("strict");
     expect(readFileSync(env.FACTORY_CLI!, "utf8")).toBe("// cli v1\n");
-    expect(readFileSync(join(env.FACTORY_POLICY_ROOT!, "factory", "decisions.yml"), "utf8")).toBe(
-      "policy: v1\n",
-    );
-    expect(readFileSync(join(env.FACTORY_POLICY_ROOT!, "factory", "activation.yml"), "utf8")).toContain(
+    expect(readFileSync(join(env.FACTORY_POLICY_ROOT!, "decisions.yml"), "utf8")).toBe("policy: v1\n");
+    expect(readFileSync(join(env.FACTORY_POLICY_ROOT!, "activation.yml"), "utf8")).toContain(
       "max_parallel_implementers: 2",
     );
   });
 
   it("works in project paths with shell characters", () => {
     const root = repoWithGuard(`pin $HOME "q" \`x\`-`);
-    const { env } = pinGuards(root, join(root, ".factory", "runs", "1"));
+    const { env } = pinGuards(root, join(root, "run", "1"), from(root));
     expect(runCmd(HOOK_CMD, root, env).status).toBe(2);
   });
 
@@ -77,7 +80,7 @@ describe("pinGuards", () => {
     const root = mkdtempSync(join(tmpdir(), "pin-"));
     mkdirSync(join(root, "factory", "bin"), { recursive: true });
     writeFileSync(join(root, "factory", "bin", "factory.mjs"), "// cli\n");
-    const { env } = pinGuards(root, join(root, "run"));
+    const { env } = pinGuards(root, join(root, "run"), from(root));
     expect(env.FACTORY_CLI && existsSync(env.FACTORY_CLI)).toBe(true);
     expect(env.FACTORY_PINNED_HOOKS).toBeUndefined();
   });
@@ -86,7 +89,7 @@ describe("pinGuards", () => {
     const settings = JSON.parse(readFileSync(".claude/settings.json", "utf8"));
     const commands: string[] = JSON.stringify(settings.hooks).match(/node \\"[^"\\]+\\"/g) ?? [];
     expect(commands.length).toBeGreaterThan(5);
-    const { env } = pinGuards(process.cwd(), mkdtempSync(join(tmpdir(), "pin-run-")));
+    const { env } = pinGuards(process.cwd(), mkdtempSync(join(tmpdir(), "pin-run-")), { home: "factory" });
     for (const c of commands) {
       const script = c.match(/\}\/([\w-]+\.mjs)/)?.[1];
       expect(c, "hook command must use ${FACTORY_PINNED_HOOKS:-…}").toContain(
@@ -104,19 +107,19 @@ describe("pinGuards", () => {
   });
 });
 
-describe("policyRoot", () => {
+describe("policyDir", () => {
   afterEach(() => {
     delete process.env.FACTORY_POLICY_ROOT;
   });
 
   it("reads the pinned policy in a job, the project's otherwise", () => {
     const root = repoWithGuard();
-    expect(policyRoot(root)).toBe(root);
-    const { env } = pinGuards(root, join(root, ".factory", "runs", "1"));
+    expect(policyDir(join(root, "factory"))).toBe(join(root, "factory"));
+    const { env } = pinGuards(root, join(root, "run", "1"), from(root));
     process.env.FACTORY_POLICY_ROOT = env.FACTORY_POLICY_ROOT;
-    expect(policyRoot(root)).toBe(env.FACTORY_POLICY_ROOT);
+    expect(policyDir(join(root, "factory"))).toBe(env.FACTORY_POLICY_ROOT);
     process.env.FACTORY_POLICY_ROOT = join(root, "nowhere");
-    expect(policyRoot(root)).toBe(root);
+    expect(policyDir(join(root, "factory"))).toBe(join(root, "factory"));
   });
 });
 
@@ -129,7 +132,6 @@ describe("runJob with pinned guards", () => {
       return crash;
     },
     findPullRequest: () => undefined,
-    comment: () => {},
     notify: () => {},
     now: () => new Date("2026-12-18T10:00:00Z"),
   });
@@ -139,9 +141,9 @@ describe("runJob with pinned guards", () => {
   it("runs every attempt with the same pinned copies", () => {
     const root = repoWithGuard();
     const seen: Record<string, string>[] = [];
-    runJob(root, issue, budgets, deps(seen));
+    runJob({ root, ...from(root) }, issue, budgets, deps(seen));
     expect(seen).toHaveLength(2);
-    expect(seen[0]!.FACTORY_PINNED_HOOKS).toContain(join(".factory", "runs"));
+    expect(seen[0]!.FACTORY_PINNED_HOOKS).toContain(join("factory", "runs"));
     expect(seen[1]!.FACTORY_PINNED_HOOKS).toBe(seen[0]!.FACTORY_PINNED_HOOKS);
     expect(seen[1]!.FACTORY_CLI).toBe(seen[0]!.FACTORY_CLI);
     expect(seen[1]!.FACTORY_POLICY_ROOT).toBe(seen[0]!.FACTORY_POLICY_ROOT);
@@ -151,7 +153,7 @@ describe("runJob with pinned guards", () => {
     const root = repoWithGuard();
     const seen: Record<string, string>[] = [];
     const r = runJob(
-      root,
+      { root, ...from(root) },
       issue,
       budgets,
       deps(seen, () => writeFileSync(join(root, ".claude", "settings.json"), '{"hooks": {}}')),

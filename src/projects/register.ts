@@ -1,10 +1,11 @@
 // The project register: every project the factory works on, with its state. The file holds what only the
 // owner knows (status, milestone); live numbers come from each project's job ledger and from GitHub.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, resolve, dirname } from "node:path";
+import { join, resolve } from "node:path";
 import { parseDocument, YAMLMap, YAMLSeq } from "yaml";
 import { z } from "zod";
 import { readLedger, type JobStatus } from "../jobs/job.js";
+import { homesBase } from "./home.js";
 
 export const STATUSES = ["planned", "in_progress", "paused", "done"] as const;
 
@@ -80,12 +81,11 @@ export interface JobStats {
   last?: { day: string; issue: number; status: JobStatus };
 }
 
-/** Jobs, API-equivalent cost and the last result from the project's ledger; undefined without a checkout. */
-export function jobStats(registerFile: string, project: Project): JobStats | undefined {
-  if (!project.path) return undefined;
-  const root = isAbsolute(project.path) ? project.path : resolve(dirname(registerFile), project.path);
-  if (!existsSync(root)) return undefined;
-  const ledger = readLedger(root);
+/** Jobs, API-equivalent cost and the last result from the ledger in the project's home; undefined without a home. */
+export function jobStats(project: Project, env: NodeJS.ProcessEnv = process.env): JobStats | undefined {
+  const home = join(homesBase(env), project.name);
+  if (!existsSync(home)) return undefined;
+  const ledger = readLedger(home);
   const last = ledger.at(-1);
   return {
     jobs: ledger.length,

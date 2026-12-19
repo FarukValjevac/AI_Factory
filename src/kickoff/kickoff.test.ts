@@ -13,7 +13,7 @@ import {
   type KickoffQuestion,
 } from "./kickoff.js";
 
-const shipped = () => loadQuestions(resolve("."));
+const shipped = () => loadQuestions(resolve("factory"));
 const tmp = () => mkdtempSync(join(tmpdir(), "kickoff-"));
 const at = "2026-12-18T10:00:00Z";
 
@@ -43,9 +43,9 @@ describe("kickoff questions", () => {
     const root = tmp();
     expect(() => loadQuestions(root)).toThrow(/no kickoff questions/);
     expect(loadQuestions(root, resolve("factory")).length).toBe(shipped().length);
-    mkdirSync(join(root, "factory", "templates"), { recursive: true });
+    mkdirSync(join(root, "templates"), { recursive: true });
     writeFileSync(
-      join(root, "factory", "templates", "kickoff.yml"),
+      join(root, "templates", "kickoff.yml"),
       "questions:\n  - id: stack\n    title: Stack?\n    context: c\n    options: [{ label: TS }]\n",
     );
     expect(loadQuestions(root, resolve("factory")).map((q) => q.id)).toEqual(["stack"]);

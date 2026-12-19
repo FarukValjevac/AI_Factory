@@ -1,5 +1,6 @@
 // The kickoff: formalities the owner settles before a project's first job (stack, hosting, login, privacy,
-// budget, approvals, ...). Questions live in factory/templates/kickoff.yml; answers in factory/kickoff.md.
+// budget, approvals, ...). Questions live in templates/kickoff.yml and answers in kickoff.md, both in the
+// project's factory home (src/projects/home.ts), never in the project.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
@@ -7,7 +8,7 @@ import { z } from "zod";
 import { CardSchema, type Card, type DecisionResult } from "../decisions/card.js";
 
 export const KICKOFF_EVENT = "project_kickoff";
-export const KICKOFF_FILE = join("factory", "kickoff.md");
+export const KICKOFF_FILE = "kickoff.md";
 const QUESTIONS_FILE = join("templates", "kickoff.yml");
 
 const QuestionsSchema = z.object({
@@ -16,9 +17,9 @@ const QuestionsSchema = z.object({
 
 export type KickoffQuestion = Card & { id: string };
 
-/** The project's own questions (factory/templates/kickoff.yml), else the ones shipped with the CLI. */
-export function loadQuestions(root: string, fallbackFactoryDir?: string): KickoffQuestion[] {
-  const candidates = [join(root, "factory", QUESTIONS_FILE)];
+/** The project's own questions (<home>/templates/kickoff.yml), else the ones shipped with the CLI. */
+export function loadQuestions(home: string, fallbackFactoryDir?: string): KickoffQuestion[] {
+  const candidates = [join(home, QUESTIONS_FILE)];
   if (fallbackFactoryDir) candidates.push(join(fallbackFactoryDir, QUESTIONS_FILE));
   const file = candidates.find((f) => existsSync(f));
   if (!file) throw new Error(`no kickoff questions found (looked in ${candidates.join(", ")})`);
@@ -50,9 +51,9 @@ export function openQuestions(root: string, questions: KickoffQuestion[]): Kicko
 
 const HEADER =
   "# Kickoff\n\nFormalities the owner settled before the first job. `factory kickoff` asks what is still open;\n" +
-  "jobs do not start until every question in `factory/templates/kickoff.yml` has an answer here.\n\n";
+  "jobs do not start until every question in `templates/kickoff.yml` has an answer here.\n\n";
 
-/** Records (or replaces) one answer in factory/kickoff.md. */
+/** Records (or replaces) one answer in <home>/kickoff.md. */
 export function recordAnswer(
   root: string,
   q: Pick<KickoffQuestion, "id" | "title">,

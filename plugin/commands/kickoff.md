@@ -13,4 +13,4 @@ If the status is `complete`, say so and stop. Otherwise ask the owner every open
 
 `node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" kickoff-answer <id> "<answer>"`
 
-When the owner wants to answer on the phone instead, run `node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" kickoff` (sends each open question to Telegram as a decision card). Finally tell the owner to commit `factory/kickoff.md` (and `docs/decisions/` when Telegram was used), and to put the budget answer into `factory/activation.yml`: jobs do not start before the kickoff is complete.
+When the owner wants to answer on the phone instead, run `node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" kickoff` (sends each open question to Telegram as a decision card). The answers are kept in `kickoff.md` in the project's factory home (the `file` in the JSON), never in the repository: there is nothing to commit. Finally tell the owner to put the budget answer into `activation.yml` in that home: jobs do not start before the kickoff is complete.

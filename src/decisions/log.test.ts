@@ -28,18 +28,18 @@ describe("logDecision", () => {
       reason: "timeout",
       at: "2026-12-18T11:00:00Z",
     });
-    expect(first).toBe("docs/decisions/0001-add-zod-to-json-schema.md");
-    expect(second).toBe("docs/decisions/0002-add-zod-to-json-schema.md");
-    const text = readFileSync(join(root, first), "utf8");
+    expect(first).toBe(join(root, "decision-log", "0001-add-zod-to-json-schema.md"));
+    expect(second).toBe(join(root, "decision-log", "0002-add-zod-to-json-schema.md"));
+    const text = readFileSync(first, "utf8");
     expect(text).toContain("Chose **A) Yes** (the recommendation)");
     expect(text).toContain("Decided by: owner (user 42), via telegram");
-    expect(readFileSync(join(root, second), "utf8")).toContain("no option was picked");
+    expect(readFileSync(second, "utf8")).toContain("no option was picked");
   });
 
   it("records discuss replies and postponements", () => {
     const root = mkdtempSync(join(tmpdir(), "factory-log-"));
     const d = logDecision(root, card, { status: "discuss", text: "why?", by: 42, at: "t" }, "session");
-    expect(readFileSync(join(root, d), "utf8")).toMatch(/Asked to discuss: "why\?"[\s\S]*via session/);
+    expect(readFileSync(d, "utf8")).toMatch(/Asked to discuss: "why\?"[\s\S]*via session/);
   });
 });
 

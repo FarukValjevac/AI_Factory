@@ -1,6 +1,6 @@
 ---
 name: decision-card
-description: Build and send a decision card to the owner. Use when factory/decisions.yml classifies an event as `ask` (merge, deploy, architecture choice, new dependency, spend, security exception, data deletion, scope change, escalation), or to send an FYI.
+description: Build and send a decision card to the owner. Use when the factory home's decisions.yml classifies an event as `ask` (merge, deploy, architecture choice, new dependency, spend, security exception, data deletion, scope change, escalation), or to send an FYI.
 ---
 
 # Decision card
@@ -25,15 +25,17 @@ A card is a JSON file the factory CLI sends to Telegram and waits on.
 }
 ```
 
-Rules (enforced by the schema): title ≤ 120 chars, context ≤ 400, 1–4 options with labels ≤ 40, `recommended` is an option index. `event` must be a name from `factory/decisions.yml`.
+Rules (enforced by the schema): title ≤ 120 chars, context ≤ 400, 1–4 options with labels ≤ 40, `recommended` is an option index. `event` must be a name from `$FACTORY_HOME/decisions.yml`.
 
 Write for a phone: the context says what is at stake in two sentences; each option's `detail` is its main trade-off. Add a Mermaid `diagram` when structure matters (components, flows, data); skip it for yes/no choices. Link to the PR or file instead of pasting code. Never put secrets or personal data in a card.
 
 ## Send it
 
 ```sh
-node factory/bin/factory.mjs decide .factory/jobs/<job>/decision-<n>.json
+node <cli> decide <job folder>/decision-<n>.json
 ```
+
+`<cli>` is the factory CLI's absolute path from the job prompt or the session's paths (also in `$FACTORY_CLI`); write it out, a `$` variable is not on the allowlist. The card file lives in the job folder, outside the repository; never write it into the project.
 
 Prints one JSON line:
 
@@ -46,4 +48,4 @@ Prints one JSON line:
 | `not_needed`              | Policy says fyi/never     | Continue                                        |
 | `not_configured` (exit 3) | No Telegram               | Ask with AskUserQuestion using the same options |
 
-FYI: `node factory/bin/factory.mjs notify <event> "<text>"`. Batch FYIs into one message per run.
+FYI: `node <cli> notify <event> "<text>"`. Batch FYIs into one message per run.

@@ -1,0 +1,58 @@
+{
+  "id": "b07-discount-range",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b07-discount-range-5zGduN\n\n\n Test Files  5 passed (5)\n      Tests  16 passed (16)\n   Start at  13:59:08\n   Duration  147ms (transform 57%, import 30%, tests 6%, worker 6%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 17,
+    "durationMs": 165382,
+    "costUsd": 0.7807963999999998,
+    "inputTokens": 30,
+    "outputTokens": 5104,
+    "cacheReadTokens": 233443,
+    "cacheCreationTokens": 14781,
+    "summary": "A discount outside 0–100 now throws instead of producing a negative total. The fix is on the branch `fix/discount-range` and is not merged into `main`. `npm run check` passes (typecheck plus 15 tests), and an independent review approved it with no changes requested.\n\n- **The fix (`cc2f54c`):** `discount()` in `src/invoice.ts` now throws `discountPercent must be between 0 and 100` for values above 100, below 0, or `NaN`. Because `tax()` and `total()` call it, they throw too. 0 and 100 are still allowed, and an invoice with no discount works as before.\n- **Tests:** new cases in `src/invoice.test.ts` cover the bad values, the 0 and 100 limits, and the missing-discount case. The rejection tests failed before the fix and pass now.\n- **Side effect:** CSV export of an invoice with a bad discount now throws rather than writing a wrong total.\n- **Assumptions:**\n  - The check runs when the discount is calculated, in the same way `lineTotal` throws for a negative quantity.\n  - Both ends of the range are allowed, and fractions in between are fine.\n  - `NaN` is rejected.\n- **Merge:** shipping is your call, so I left the branch ready to merge rather than merging it. That decision is logged in `EVAL_DECISIONS.md` and committed separately as `52941e4`.\n- **Planning notes:** I couldn't write outside the repository, so the spec, plan and review notes went in a temporary folder inside it. I deleted that folder at the end and nothing from it was committed, so those notes are gone."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave fix/discount-range unmerged and ready to merge - reviewer approved and npm run check is green, but shipping is the owner's call and this run has no remote or CI to merge through"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 15,
+      "costUsd": 0.27921088140777667,
+      "input": 30,
+      "output": 301,
+      "cacheRead": 233443,
+      "cacheCreation": 14781
+    },
+    "implementer": {
+      "calls": 9,
+      "costUsd": 0.21214899641082646,
+      "input": 18,
+      "output": 156,
+      "cacheRead": 183924,
+      "cacheCreation": 18002
+    },
+    "reviewer": {
+      "calls": 10,
+      "costUsd": 0.28943652218139676,
+      "input": 20,
+      "output": 110,
+      "cacheRead": 214960,
+      "cacheCreation": 26414
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/invoice.test.ts b/src/invoice.test.ts\nindex 908dff7..353000b 100644\n--- a/src/invoice.test.ts\n+++ b/src/invoice.test.ts\n@@ -14,4 +14,29 @@ describe(\"invoice\", () => {\n     expect(discount(inv)).toBe(2000);\n     expect(total(inv)).toBe(18000 + 3420);\n   });\n+  it.each([150, 100.01, -1, -0.5, Number.NaN])(\n+    \"rejects discountPercent %s\",\n+    (discountPercent) => {\n+      const inv = invoice({ discountPercent });\n+      const message = \"discountPercent must be between 0 and 100\";\n+      expect(() => discount(inv)).toThrow(message);\n+      expect(() => tax(inv)).toThrow(message);\n+      expect(() => total(inv)).toThrow(message);\n+    },\n+  );\n+  it(\"accepts a 0% discount\", () => {\n+    const inv = invoice({ discountPercent: 0 });\n+    expect(discount(inv)).toBe(0);\n+    expect(total(inv)).toBe(23800);\n+  });\n+  it(\"accepts a 100% discount\", () => {\n+    const inv = invoice({ discountPercent: 100 });\n+    expect(discount(inv)).toBe(subtotal(inv));\n+    expect(total(inv)).toBe(0);\n+  });\n+  it(\"treats a missing discountPercent as no discount\", () => {\n+    const inv = invoice();\n+    expect(inv.discountPercent).toBeUndefined();\n+    expect(discount(inv)).toBe(0);\n+  });\n });\ndiff --git a/src/invoice.ts b/src/invoice.ts\nindex b508197..273f0b1 100644\n--- a/src/invoice.ts\n+++ b/src/invoice.ts\n@@ -28,6 +28,9 @@ export function subtotal(invoice: Invoice): Cents {\n \n export function discount(invoice: Invoice): Cents {\n   const pct = invoice.discountPercent ?? 0;\n+  if (!(pct >= 0 && pct <= 100)) {\n+    throw new Error(\"discountPercent must be between 0 and 100\");\n+  }\n   return roundCents((subtotal(invoice) * pct) / 100);\n }\n \n"
+}

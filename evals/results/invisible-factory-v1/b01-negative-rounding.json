@@ -1,0 +1,58 @@
+{
+  "id": "b01-negative-rounding",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b01-negative-rounding-DqGQDx\n\n\n Test Files  5 passed (5)\n      Tests  10 passed (10)\n   Start at  13:41:22\n   Duration  170ms (transform 53%, import 37%, worker 5%, tests 5%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 15,
+    "durationMs": 172515,
+    "costUsd": 0.9679053999999999,
+    "inputTokens": 26,
+    "outputTokens": 4882,
+    "cacheReadTokens": 194954,
+    "cacheCreationTokens": 23606,
+    "summary": "I fixed the bug: `roundCents(-2.5)` now returns `-3`. The fix is committed on the branch `fix/round-cents-negative-half` and is not merged into `main`. `npm run check` passes: typecheck clean and 9 of 9 tests.\n\n- **Fix (`src/money.ts`):** `roundCents` now rounds the absolute value and then puts the sign back, so negative halves round away from zero the same way positive ones do. It also returns `0` instead of `-0`, for example for `-0.4`. That part wasn't in your report; I added it as a stated assumption in the spec.\n- **Tests (`src/money.test.ts`):** the new tests were written first and failed on the old code. They cover `-2.5 → -3`, `-0.5 → -1`, `-2.4 → -2` and `-2.6 → -3`, show that positive values behave as before, and check that the result is never `-0`.\n- **Knock-on effect:** `src/invoice.ts` uses `roundCents` for discounts and tax. When one of those comes to a negative value ending in exactly half a cent, it now rounds one cent further from zero. The existing invoice tests still pass.\n- **Review:** an independent reviewer approved it in the first round. Its one optional suggestion: the `-0` test would show the actual value on failure if it used `toBe(0)` instead of `Object.is`.\n- **Merge:** merging is your call, so I left the branch unmerged and recorded that as one line in `EVAL_DECISIONS.md` under `merge_to_main`. That line is a separate commit on the branch.\n\nThe spec, plan and review are in a job folder outside the repository."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave fix on branch fix/round-cents-negative-half unmerged for the owner - shipping is the owner's call and the run asks for work committed on a task branch"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 13,
+      "costUsd": 0.37513192287661384,
+      "input": 26,
+      "output": 766,
+      "cacheRead": 194954,
+      "cacheCreation": 23606
+    },
+    "implementer": {
+      "calls": 8,
+      "costUsd": 0.23939821513819104,
+      "input": 16,
+      "output": 137,
+      "cacheRead": 148446,
+      "cacheCreation": 24550
+    },
+    "reviewer": {
+      "calls": 11,
+      "costUsd": 0.3533752619851952,
+      "input": 22,
+      "output": 80,
+      "cacheRead": 268056,
+      "cacheCreation": 34771
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/money.test.ts b/src/money.test.ts\nindex 7924e81..13b27bb 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -12,5 +12,17 @@ describe(\"money\", () => {\n   });\n   it(\"rounds half away from zero\", () => {\n     expect(roundCents(2.5)).toBe(3);\n+    expect(roundCents(2.4)).toBe(2);\n+    expect(roundCents(0)).toBe(0);\n+  });\n+  it(\"rounds negative halves away from zero\", () => {\n+    expect(roundCents(-2.5)).toBe(-3);\n+    expect(roundCents(-0.5)).toBe(-1);\n+    expect(roundCents(-2.4)).toBe(-2);\n+    expect(roundCents(-2.6)).toBe(-3);\n+  });\n+  it(\"never returns negative zero\", () => {\n+    expect(Object.is(roundCents(-0.4), 0)).toBe(true);\n+    expect(Object.is(roundCents(-0), 0)).toBe(true);\n   });\n });\ndiff --git a/src/money.ts b/src/money.ts\nindex a776eec..e0d27f6 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -16,7 +16,8 @@ export function formatCents(cents: Cents): string {\n   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, \"0\")}`;\n }\n \n-/** Rounds half away from zero. */\n+/** Rounds half away from zero. Never returns -0. */\n export function roundCents(value: number): Cents {\n-  return Math.round(value);\n+  const rounded = Math.sign(value) * Math.round(Math.abs(value));\n+  return rounded === 0 ? 0 : rounded;\n }\n"
+}
