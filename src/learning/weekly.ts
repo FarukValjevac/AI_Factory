@@ -32,7 +32,12 @@ export const ROLES: Record<WeeklyRole, RoleSpec> = {
 
 export { DECISION_WAIT_MS } from "../jobs/job.js";
 
-export const WEEKLY_ALLOWED_TOOLS = [...JOB_ALLOWED_TOOLS, "Bash(gh issue create *)", "Bash(gh run view *)"];
+// The weekly roles open pull requests and never merge: drop the job's merge permission.
+export const WEEKLY_ALLOWED_TOOLS = [
+  ...JOB_ALLOWED_TOOLS.filter((t) => !t.startsWith("Bash(gh pr merge")),
+  "Bash(gh issue create *)",
+  "Bash(gh run view *)",
+];
 
 export interface WeeklyItem {
   id: string;
