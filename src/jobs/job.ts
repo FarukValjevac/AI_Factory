@@ -79,6 +79,8 @@ export const JOB_ALLOWED_TOOLS = [
   "Bash(git push *)",
   "Bash(git pull *)",
   "Bash(gh pr create *)",
+  // Only into the job's own branches: guard-main blocks merges into the default branch in headless runs.
+  "Bash(gh pr merge *)",
   "Bash(gh pr view *)",
   "Bash(gh pr checks *)",
   "Bash(gh pr list *)",
