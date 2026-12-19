@@ -77,7 +77,7 @@ JSON
 npm run factory -- decide /tmp/card.json
 ```
 
-You should get the card with a diagram and buttons. Tap one: the command prints `{"status":"answered",...}` and writes `docs/decisions/0001-test-card.md` (delete that file afterwards).
+You should get the card with a diagram and buttons. Tap one: the command prints `{"status":"answered",...}` and writes `decision-log/0001-test-card.md` in the factory home (`factory home` prints it; delete that file afterwards).
 
 ## Security
 
