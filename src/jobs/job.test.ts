@@ -50,6 +50,7 @@ describe("job prompt and args", () => {
     expect(p).not.toContain("skills/<name>");
     expect(p).toContain("--delete-branch");
     expect(p).toContain("remove the worktrees");
+    expect(p).toContain("docker compose down");
     expect(jobPrompt(issue, "2026-12-18", true)).toContain("skills/<name>/SKILL.md");
     expect(buildJobArgs(issue, "d", 1).join(" ")).not.toContain("decide");
     expect(p).toMatch(/nothing of the factory may be visible/);
