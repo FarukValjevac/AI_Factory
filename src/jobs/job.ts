@@ -111,7 +111,7 @@ export function jobPrompt(issue: Issue, day: string, skillsDir = false): string 
     issue.body.trim() || "(no description)",
     "",
     `Deliver it as a pull request: branch ${issue.number}-<slug>, body with "Closes #${issue.number}", every check green.`,
-    "Never merge into the default branch: the owner merges that pull request. Task pull requests into this job's own branch may be merged once approved. Decisions that are the owner's go through decision cards.",
+    "Never merge into the default branch: the owner merges that pull request. Task pull requests into this job's own branch may be merged once approved (gh pr merge --squash --delete-branch). Before finishing, remove the worktrees and local branches this job created. Decisions that are the owner's go through decision cards.",
     ...(skillsDir
       ? [
           "Project skills: create and edit them under skills/<name>/SKILL.md (.claude/skills links there; jobs cannot write inside .claude/).",

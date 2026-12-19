@@ -45,6 +45,8 @@ describe("job prompt and args", () => {
     expect(p).toContain("Closes #42");
     expect(p).toContain("Date: 2026-12-18");
     expect(p).not.toContain("skills/<name>");
+    expect(p).toContain("--delete-branch");
+    expect(p).toContain("remove the worktrees");
     expect(jobPrompt(issue, "2026-12-18", true)).toContain("skills/<name>/SKILL.md");
     expect(buildJobArgs(issue, "d", 1)).toContain("Bash(node factory/bin/factory.mjs decide *)");
     const args = buildJobArgs(issue, "2026-12-18", 3.5);
