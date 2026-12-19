@@ -55,6 +55,9 @@ describe("job prompt and args", () => {
     expect(p).toContain("--delete-branch");
     expect(p).toContain("remove the worktrees");
     expect(p).toContain("docker compose down");
+    expect(p).toMatch(
+      /Do all edits in git worktrees: leave the main checkout on the default branch and clean/,
+    );
     expect(jobPrompt(issue, "2026-12-18", true)).toContain("skills/<name>/SKILL.md");
     expect(buildJobArgs(issue, "d", 1).join(" ")).not.toContain("decide");
     expect(p).toMatch(/nothing of the factory may be visible/);
@@ -162,6 +165,51 @@ describe("completion check", () => {
 });
 
 describe("runJob", () => {
+  it("removes helper compose projects started during the run, also when the run throws", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const own = { Name: "app", ConfigFiles: `${root}/docker-compose.yml` };
+    const unrelated = { Name: "other", ConfigFiles: "/elsewhere/compose.yaml" };
+    const helper = {
+      Name: "wt-review-3",
+      ConfigFiles: `${root}/.claude/worktrees/wt-review-3/docker-compose.yml`,
+    };
+    let projects = [own, unrelated];
+    const down: string[] = [];
+    const d = deps([]);
+    d.docker = { list: () => projects, down: (n) => down.push(n) };
+    d.claude = () => {
+      projects = [own, unrelated, helper, { Name: "late", ConfigFiles: "/elsewhere/late.yaml" }];
+      return result({ subtype: "success", is_error: false, total_cost_usd: 1 });
+    };
+    const r = runJob(at(root), issue, budgets, d);
+    expect(down).toEqual(["wt-review-3"]);
+    expect(r.composeRemoved).toEqual(["wt-review-3"]);
+    expect(d.log.join("\n")).toContain("removed leftover containers: wt-review-3");
+
+    projects = [own];
+    down.length = 0;
+    d.claude = () => {
+      projects = [own, helper];
+      throw new Error("claude crashed");
+    };
+    expect(() => runJob(at(root), issue, budgets, d)).toThrow("claude crashed");
+    expect(down).toEqual(["wt-review-3"]);
+  });
+
+  it("warns when the main checkout is left off the default branch or dirty, and changes nothing", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const d = deps([result({ subtype: "success", is_error: false, total_cost_usd: 1, result: "Done." })]);
+    d.checkout = () => ({ branch: "42-export", defaultBranch: "main", porcelain: "?? draft.md\n" });
+    const r = runJob(at(root), issue, budgets, d);
+    expect(r.summary).toMatch(/^⚠️ The main checkout is on branch 42-export, not main and has 1 uncommitted/);
+    expect(r.summary).toContain("Done.");
+    expect(d.log.join("\n")).toContain("⚠️ The main checkout is on branch 42-export");
+
+    const clean = deps([result({ subtype: "success", is_error: false, total_cost_usd: 1, result: "Done." })]);
+    clean.checkout = () => ({ branch: "main", defaultBranch: "main", porcelain: "" });
+    expect(runJob(at(root), issue, budgets, clean).summary).toBe("Done.");
+  });
+
   it("calls a clean end without the final pull request incomplete and resumes it within the retries", () => {
     const root = mkdtempSync(join(tmpdir(), "job-"));
     const ok = result({
