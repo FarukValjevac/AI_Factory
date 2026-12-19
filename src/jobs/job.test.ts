@@ -6,7 +6,11 @@ import {
   buildJobArgs,
   leadAgent,
   classifyRun,
+  closesIssue,
+  completionCheck,
+  jobExitCode,
   jobPrompt,
+  RESUME_NOTE,
   pauseMarker,
   readLedger,
   runJob,
@@ -54,6 +58,12 @@ describe("job prompt and args", () => {
     expect(jobPrompt(issue, "2026-12-18", true)).toContain("skills/<name>/SKILL.md");
     expect(buildJobArgs(issue, "d", 1).join(" ")).not.toContain("decide");
     expect(p).toMatch(/nothing of the factory may be visible/);
+    // In claude -p the process exits with the Lead's turn: background sub-agents would be lost (lesson 43).
+    expect(p).toContain("The job ends when you end your turn");
+    expect(p).toMatch(/foreground, or wait for every background one to finish/);
+    expect(p).toContain("never end your turn with work in flight");
+    expect(p).not.toContain(RESUME_NOTE);
+    expect(jobPrompt(issue, "2026-12-18", false, undefined, undefined, true)).toContain(RESUME_NOTE);
     const args = buildJobArgs(issue, "2026-12-18", 3.5);
     expect(args).toEqual(expect.arrayContaining(["--agent", "lead", "--max-budget-usd", "3.50"]));
     expect(args).not.toContain("--dangerously-skip-permissions");
@@ -110,7 +120,109 @@ describe("classifyRun", () => {
   });
 });
 
+describe("completion check", () => {
+  it("accepts the final pull request, flags a missing one for a retry and a failed lookup without one", () => {
+    expect(completionCheck(42, () => "https://github.com/o/r/pull/7")).toEqual({
+      pullRequest: "https://github.com/o/r/pull/7",
+      retry: false,
+    });
+    const missing = completionCheck(42, () => undefined);
+    expect(missing).toMatchObject({ retry: true });
+    expect(missing.reason).toContain("closes #42");
+    const broken = completionCheck(42, () => {
+      throw new Error("gh api failed");
+    });
+    expect(broken).toMatchObject({ retry: false });
+    expect(broken.reason).toContain("gh api failed");
+  });
+
+  it("knows the closing keywords in any case, and only for this issue", () => {
+    for (const body of [
+      "Closes #42",
+      "closes #42.",
+      "CLOSED #42",
+      "Fixes #42",
+      "fix #42",
+      "Resolves: #42",
+      "x\nresolved #42",
+    ])
+      expect(closesIssue(body, 42), body).toBe(true);
+    for (const body of ["Closes #420", "Refs #42", "Closes #4", "", null])
+      expect(closesIssue(body, 42)).toBe(false);
+  });
+
+  it("maps every status to its exit code", () => {
+    expect(jobExitCode("done")).toBe(0);
+    expect(jobExitCode("paused")).toBe(5);
+    expect(jobExitCode("incomplete")).toBe(7);
+    expect(jobExitCode("failed")).toBe(1);
+    expect(jobExitCode("budget_exceeded")).toBe(1);
+    expect(jobExitCode("refused_daily_cap")).toBe(1);
+  });
+});
+
 describe("runJob", () => {
+  it("calls a clean end without the final pull request incomplete and resumes it within the retries", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const ok = result({
+      subtype: "success",
+      is_error: false,
+      total_cost_usd: 1,
+      result: "Fix round running.",
+    });
+    const d = deps([ok, ok]);
+    const prompts: string[] = [];
+    const inner = d.claude;
+    d.claude = (args, env, logFile) => {
+      prompts.push(args[args.indexOf("-p") + 1]!);
+      return inner(args, env, logFile);
+    };
+    const found = [undefined, "https://github.com/o/r/pull/9"];
+    d.findPullRequest = () => found.shift();
+    const r = runJob(at(root), issue, budgets, d);
+    expect(r).toMatchObject({ status: "done", attempts: 2, pullRequest: "https://github.com/o/r/pull/9" });
+    expect(prompts[0]).not.toContain(RESUME_NOTE);
+    expect(prompts[1]).toContain(RESUME_NOTE);
+  });
+
+  it("ends incomplete when the retries run out, records it and tells the owner why", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const ok = result({ subtype: "success", is_error: false, total_cost_usd: 1 });
+    const d = deps([ok, ok]);
+    d.findPullRequest = () => undefined;
+    const r = runJob(at(root), issue, budgets, d);
+    expect(r).toMatchObject({ status: "incomplete", attempts: 2 });
+    expect(r.pullRequest).toBeUndefined();
+    expect(d.log.join("\n")).toMatch(/Incomplete after 2 attempt\(s\): the run ended without a pull request/);
+    expect(readLedger(join(root, "home")).map((e) => e.status)).toEqual(["incomplete"]);
+  });
+
+  it("does not retry when the lookup itself fails", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const d = deps([result({ subtype: "success", is_error: false, total_cost_usd: 1 })]);
+    d.findPullRequest = () => {
+      throw new Error("gh api failed");
+    };
+    expect(runJob(at(root), issue, budgets, d)).toMatchObject({ status: "incomplete", attempts: 1 });
+  });
+
+  it("leaves a paused job alone: no pull request is expected", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const d = deps([]);
+    let looked = 0;
+    d.findPullRequest = () => {
+      looked++;
+      return undefined;
+    };
+    d.claude = () => {
+      mkdirSync(join(root, "home", "state"), { recursive: true });
+      writeFileSync(pauseMarker(join(root, "home")), "{}\n");
+      return result({ subtype: "success", is_error: false, total_cost_usd: 1 });
+    };
+    expect(runJob(at(root), issue, budgets, d)).toMatchObject({ status: "paused", attempts: 1 });
+    expect(looked).toBe(0);
+  });
+
   it("finishes, tells the owner, posts nothing to the project and records the spend in the home", () => {
     const root = mkdtempSync(join(tmpdir(), "job-"));
     const d = deps([result({ subtype: "success", is_error: false, total_cost_usd: 2.5, result: "Done." })]);
