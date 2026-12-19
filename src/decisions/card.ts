@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** Design questions are answered by looking: every option needs an example image. */
+export const DESIGN_EVENT = "design_choice";
+
 export const CardSchema = z
   .object({
     id: z
@@ -19,10 +22,33 @@ export const CardSchema = z
       .array(z.object({ label: z.string(), url: z.url() }))
       .max(3)
       .optional(),
+    /** One picture per option (a screenshot or mockup in the repo), sent before the card. */
+    examples: z
+      .array(
+        z.object({
+          option: z.number().int().min(0),
+          image: z.string().regex(/\.(png|jpe?g|webp)$/i, "examples must be .png, .jpg or .webp files"),
+          note: z.string().max(200).optional(),
+        }),
+      )
+      .max(4)
+      .optional(),
   })
   .refine((c) => c.recommended === undefined || c.recommended < c.options.length, {
     message: "recommended must point to an option",
-  });
+  })
+  .refine((c) => (c.examples ?? []).every((e) => e.option < c.options.length), {
+    message: "every example must point to an option",
+  })
+  .refine(
+    (c) =>
+      c.event !== DESIGN_EVENT ||
+      (c.options.length >= 2 && c.options.every((_, i) => (c.examples ?? []).some((e) => e.option === i))),
+    {
+      message:
+        'a design_choice card needs at least two options and an example image for every option: add examples: [{ option: 0, image: "<path in the repo>.png", note?: "..." }, ...], e.g. a Playwright screenshot of each variant',
+    },
+  );
 export type Card = z.infer<typeof CardSchema>;
 
 export const ResultSchema = z.discriminatedUnion("status", [
@@ -45,18 +71,37 @@ export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/**
+ * Escapes text for Telegram HTML and turns GitHub references into links: `#12` (this repo), `Repo#12`
+ * (same owner) and `owner/repo#12`. Without a repo, plain `#12` stays text. URL fragments are left alone.
+ */
+export function linkRefs(text: string, repo?: string): string {
+  const owner = repo?.split("/")[0];
+  return escapeHtml(text).replace(
+    /(^|[\s(\[,;:])(?:([\w.-]+)\/)?([\w.-]+)?#(\d+)\b/g,
+    (whole, pre: string, o: string | undefined, name: string | undefined, n: string) => {
+      const target = name ? `${o ?? owner ?? ""}/${name}` : repo;
+      if (!target || target.startsWith("/")) return whole;
+      const label = whole.slice(pre.length);
+      return `${pre}<a href="https://github.com/${target}/issues/${n}">${label}</a>`;
+    },
+  );
+}
+
 /** Phone-sized HTML for Telegram: title, context, lettered options, recommendation, timeout rule. */
-export function renderCard(card: Card, timeoutMinutes: number): string {
+export function renderCard(card: Card, timeoutMinutes: number, repo?: string): string {
+  const t = (s: string) => linkRefs(s, repo);
   const lines = [
     `🟡 <b>DECISION</b> · ${escapeHtml(card.event)}`,
-    `<b>${escapeHtml(card.title)}</b>`,
+    `<b>${t(card.title)}</b>`,
     "",
-    escapeHtml(card.context),
+    t(card.context),
     "",
     ...card.options.map(
       (o, i) =>
-        `<b>${LETTERS[i]})</b> ${escapeHtml(o.label)}${i === card.recommended ? " ✅" : ""}` +
-        (o.detail ? `\n    ${escapeHtml(o.detail)}` : ""),
+        `<b>${LETTERS[i]})</b> ${t(o.label)}${i === card.recommended ? " ✅" : ""}` +
+        (o.detail ? `\n    ${t(o.detail)}` : "") +
+        ((card.examples ?? []).some((e) => e.option === i) ? " 🖼" : ""),
     ),
   ];
   if (card.recommended !== undefined) lines.push("", `Recommended: <b>${LETTERS[card.recommended]}</b>`);
@@ -86,6 +131,12 @@ export function keyboard(card: Card, cardId: string): Button[][] {
   ];
 }
 
-export function fyiText(event: string, text: string): string {
-  return `ℹ️ <b>FYI</b> · ${escapeHtml(event)}\n${escapeHtml(text)}`;
+export function fyiText(event: string, text: string, repo?: string): string {
+  return `ℹ️ <b>FYI</b> · ${escapeHtml(event)}\n${linkRefs(text, repo)}`;
+}
+
+/** Caption for an option's example picture: the option's letter and label, then the note. */
+export function exampleCaption(card: Card, ex: { option: number; note?: string }, repo?: string): string {
+  const o = card.options[ex.option]!;
+  return `<b>${LETTERS[ex.option]})</b> ${linkRefs(o.label, repo)}${ex.note ? `\n${linkRefs(ex.note, repo)}` : ""}`;
 }

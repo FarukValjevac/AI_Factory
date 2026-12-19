@@ -16,7 +16,7 @@
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
 import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
@@ -72,6 +72,21 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 const [command, ...args] = process.argv.slice(2);
 const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const out = (o: unknown) => console.log(JSON.stringify(o));
+
+/** owner/name of this repo, for links in Telegram messages; undefined off GitHub. */
+function projectRepo(): string | undefined {
+  const r = spawnSync("git", ["remote", "get-url", "origin"], { cwd: root, encoding: "utf8" });
+  return r.status === 0 ? repoFromRemote(r.stdout) : undefined;
+}
+
+/** Reads an example image for a card: only files inside the project. */
+function readProjectImage(path: string): Uint8Array {
+  const full = resolve(root, path);
+  if (relative(root, full).startsWith("..") || isAbsolute(relative(root, full)))
+    throw new Error(`example image ${path} is outside the project`);
+  if (!existsSync(full)) throw new Error(`example image ${path} does not exist`);
+  return readFileSync(full);
+}
 
 const cliFactoryDir = () => factorySource(dirname(fileURLToPath(import.meta.url)));
 const today = () => new Date().toISOString().slice(0, 10);
@@ -163,7 +178,12 @@ switch (command) {
           "\n",
       );
     }
-    const result = await askOwner(client(), card, { timeoutMinutes: c.timeoutMinutes });
+    for (const ex of card.examples ?? []) readProjectImage(ex.image); // refuse before anything is sent
+    const result = await askOwner(client(), card, {
+      timeoutMinutes: c.timeoutMinutes,
+      repo: projectRepo(),
+      readImage: readProjectImage,
+    });
     const log = logDecision(root, card, result, "telegram");
     out({ ...result, event: card.event, title: card.title, log });
     break;
@@ -187,7 +207,7 @@ switch (command) {
       out({ status: "skipped", class: "never" });
       break;
     }
-    await notifyOwner(client(), event, words.join(" "));
+    await notifyOwner(client(), event, words.join(" "), projectRepo());
     out({ status: "sent", class: c.class });
     break;
   }
@@ -275,7 +295,7 @@ switch (command) {
         },
         notify: (event, text) => {
           if (tg && classify(loadDecisionPolicy(policyRoot(root)), event).class !== "never")
-            pending.push(notifyOwner(tg, event, text));
+            pending.push(notifyOwner(tg, event, text, projectRepo()));
         },
         now: () => new Date(),
       },
@@ -339,7 +359,8 @@ switch (command) {
     const tg = telegram(tgConfig);
     const policy = loadDecisionPolicy(policyRoot(root));
     const result = await runKickoff(root, questions, {
-      ask: (q) => askOwner(tg, q, { timeoutMinutes: classify(policy, q.event).timeoutMinutes }),
+      ask: (q) =>
+        askOwner(tg, q, { timeoutMinutes: classify(policy, q.event).timeoutMinutes, repo: projectRepo() }),
       log: (q, r) => logDecision(root, q, r, "telegram"),
       day: today,
     });
@@ -487,7 +508,7 @@ switch (command) {
       notify: (event, text) => {
         console.error(text);
         if (tg && classify(loadDecisionPolicy(policyRoot(root)), event).class !== "never")
-          pending.push(notifyOwner(tg, event, text));
+          pending.push(notifyOwner(tg, event, text, projectRepo()));
       },
       now: () => new Date(),
     });

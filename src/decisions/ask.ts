@@ -1,5 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { type Card, type DecisionResult, escapeHtml, fyiText, keyboard, renderCard } from "./card.js";
+import {
+  type Card,
+  type DecisionResult,
+  escapeHtml,
+  exampleCaption,
+  fyiText,
+  keyboard,
+  renderCard,
+} from "./card.js";
 import type { CommandRunner } from "./diagram.js";
 import { renderMermaid } from "./diagram.js";
 import type { Telegram } from "../telegram/client.js";
@@ -9,17 +17,27 @@ export interface AskOptions {
   now?: () => Date;
   renderDiagram?: (src: string) => Promise<Uint8Array | undefined>;
   runner?: CommandRunner;
+  /** owner/name: turns #12 references into links. */
+  repo?: string;
+  /** Reads an example image (path from the card). Required when the card has examples. */
+  readImage?: (path: string) => Uint8Array;
 }
 
 /** Sends a decision card and waits for the owner's answer. Silence returns `paused`, never an option. */
 export async function askOwner(tg: Telegram, card: Card, opts: AskOptions): Promise<DecisionResult> {
   const now = opts.now ?? (() => new Date());
   const cardId = card.id ?? randomBytes(4).toString("hex");
-  const text = renderCard(card, opts.timeoutMinutes);
+  const text = renderCard(card, opts.timeoutMinutes, opts.repo);
   const markup = { inline_keyboard: keyboard(card, cardId) };
 
   // Skip anything that arrived before this card.
   let { nextOffset: offset } = await tg.getUpdates(-1, 0);
+
+  // Examples first, so the pictures are on screen above the card's buttons.
+  for (const ex of card.examples ?? []) {
+    if (!opts.readImage) throw new Error("this card has examples but no image reader was given");
+    await tg.sendPhoto(opts.readImage(ex.image), exampleCaption(card, ex, opts.repo));
+  }
 
   let messageId: number;
   const png = card.diagram
@@ -73,6 +91,6 @@ export async function askOwner(tg: Telegram, card: Card, opts: AskOptions): Prom
   return { status: "paused", reason: "timeout", at: now().toISOString() };
 }
 
-export async function notifyOwner(tg: Telegram, event: string, text: string): Promise<void> {
-  await tg.sendMessage(fyiText(event, text));
+export async function notifyOwner(tg: Telegram, event: string, text: string, repo?: string): Promise<void> {
+  await tg.sendMessage(fyiText(event, text, repo));
 }
