@@ -358,3 +358,101 @@ describe("permission-bridge", () => {
     ).not.toBe("tree");
   });
 });
+
+describe("guard-hygiene: the factory stays invisible in a project", () => {
+  // A temp project (not the factory's checkout), no factory home in the way.
+  const project = repoOn("main");
+  const env = {
+    CLAUDE_PROJECT_DIR: "",
+    FACTORY_HOME: "",
+    FACTORY_HOMES: mkdtempSync(join(tmpdir(), "homes-")),
+  };
+  const bash = (command: string, cwd = project, extra: Record<string, string> = {}) =>
+    runHook("guard-hygiene.mjs", { tool_name: "Bash", cwd, tool_input: { command } }, { ...env, ...extra });
+  const write = (file_path: string, content: string, cwd = project) =>
+    runHook("guard-hygiene.mjs", { tool_name: "Write", cwd, tool_input: { file_path, content } }, env);
+
+  it.each([
+    'git commit -m "feat: add login (factory job #3)"',
+    "git commit -m 'docs: notes from the lead agent'",
+    'git commit -m "chore: kickoff answers"',
+    "git switch -c 4-factory-login",
+    "git checkout -b 4-run-issue-fix",
+    'gh pr create --title "Login" --body "Decision card answered on Telegram"',
+    'gh issue comment 3 --body "The clerk asked the owner"',
+    'gh pr edit 5 --body "see .factory/jobs/5"',
+    'git tag -m "built by AI-Factory" v1',
+    'gh pr comment 5 --body "set FACTORY_HOME first"',
+  ])("blocks %s", (command) => {
+    const r = bash(command);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/Nothing of the factory may be visible/);
+  });
+
+  it.each([
+    'git commit -m "feat: add createFactory for widgets"',
+    'git commit -m "fix: WidgetFactory handles empty lists"',
+    "git switch -c 4-login-form",
+    'gh pr create --title "Add login" --body "Closes #4"',
+    "git branch -D 4-factory-old",
+    "git status",
+    "npm run factory-reset",
+  ])("allows %s", (command) => {
+    expect(bash(command).status).toBe(0);
+  });
+
+  it("checks a message file by its content, not its path", () => {
+    const home = mkdtempSync(join(tmpdir(), "fh-"));
+    const ok = join(home, "pr.md");
+    writeFileSync(ok, "Adds the login form.\n\nCloses #4\n");
+    const bad = join(home, "bad.md");
+    writeFileSync(bad, "Planned by the factory lead.\n");
+    const withHome = { FACTORY_HOME: home };
+    expect(
+      bash('gh pr create --title Login --body-file "$FACTORY_HOME/pr.md"', project, withHome).status,
+    ).toBe(0);
+    expect(bash(`git commit -F ${bad}`, project, withHome).status).toBe(2);
+    const missing = bash("git commit -F /nowhere/msg.txt");
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toMatch(/cannot read the message file/);
+  });
+
+  it("blocks writing factory names into project files, not code that merely says factory", () => {
+    expect(write(join(project, "README.md"), "Built with the AI Factory.\n").status).toBe(2);
+    expect(write(join(project, "docs", "x.md"), "See .factory/jobs/3/spec.md\n").status).toBe(2);
+    expect(write(join(project, "src", "a.ts"), "const cli = process.env.FACTORY_CLI;\n").status).toBe(2);
+    expect(
+      write(join(project, "src", "a.ts"), "export const createFactory = () => new WidgetFactory();\n").status,
+    ).toBe(0);
+    const r = runHook(
+      "guard-hygiene.mjs",
+      {
+        tool_name: "Edit",
+        cwd: project,
+        tool_input: {
+          file_path: join(project, "src", "a.ts"),
+          old_string: "a",
+          new_string: "// via the decision card",
+        },
+      },
+      env,
+    );
+    expect(r.status).toBe(2);
+  });
+
+  it("stays out of the factory home, other folders and the factory's own checkout", () => {
+    const home = mkdtempSync(join(tmpdir(), "fh-"));
+    const r = runHook(
+      "guard-hygiene.mjs",
+      {
+        tool_name: "Write",
+        cwd: project,
+        tool_input: { file_path: join(home, "jobs", "3", "spec.md"), content: "AI Factory job" },
+      },
+      { ...env, FACTORY_HOME: home },
+    );
+    expect(r.status).toBe(0);
+    expect(bash('git commit -m "feat: factory home"', resolve(".")).status).toBe(0);
+    expect(write(resolve("README.md"), "AI Factory").status).toBe(0);
+  });
+});

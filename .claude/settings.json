@@ -37,6 +37,15 @@
             "command": "node \"${FACTORY_PINNED_HOOKS:-$CLAUDE_PROJECT_DIR/.claude/hooks}/guard-factory.mjs\""
           }
         ]
+      },
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${FACTORY_PINNED_HOOKS:-$CLAUDE_PROJECT_DIR/.claude/hooks}/guard-hygiene.mjs\""
+          }
+        ]
       }
     ],
     "PostToolUse": [
