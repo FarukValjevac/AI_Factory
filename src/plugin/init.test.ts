@@ -1,8 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { factorySource, INIT_ITEMS, initProject, repoFromRemote } from "./init.js";
+import { factorySource, INIT_ITEMS, initProject, linkSkills, repoFromRemote } from "./init.js";
 
 const source = resolve("factory");
 
@@ -80,5 +88,25 @@ describe("repoFromRemote", () => {
     expect(repoFromRemote("git@github.com:me/my.app.git")).toBe("me/my.app");
     expect(repoFromRemote("https://github.com/me/app")).toBe("me/app");
     expect(repoFromRemote("https://gitlab.com/me/app.git")).toBeUndefined();
+  });
+});
+
+describe("linkSkills", () => {
+  it("creates skills/ and links .claude/skills to it, once", () => {
+    const target = mkdtempSync(join(tmpdir(), "init-skills-"));
+    expect(linkSkills(target)).toMatch(/^linked/);
+    expect(lstatSync(join(target, ".claude", "skills")).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(target, ".claude", "skills"))).toBe("../skills");
+    expect(existsSync(join(target, "skills", "README.md"))).toBe(true);
+    writeFileSync(join(target, "skills", "README.md"), "mine\n");
+    expect(linkSkills(target)).toMatch(/^kept/);
+    expect(readFileSync(join(target, "skills", "README.md"), "utf8")).toBe("mine\n");
+  });
+
+  it("leaves a real .claude/skills folder alone and says how to link it", () => {
+    const target = mkdtempSync(join(tmpdir(), "init-skills-"));
+    mkdirSync(join(target, ".claude", "skills"), { recursive: true });
+    expect(linkSkills(target)).toMatch(/^not linked: .*ln -s \.\.\/skills \.claude\/skills/);
+    expect(existsSync(join(target, "skills"))).toBe(false);
   });
 });

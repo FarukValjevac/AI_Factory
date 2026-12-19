@@ -1,7 +1,16 @@
 // `factory init`: gives a target repository the factory's policy files, templates and CLI, so the
 // roles' relative paths (factory/decisions.yml, factory/templates/, factory/bin/factory.mjs) work there.
 // Existing files are never overwritten: the project's own versions win.
-import { appendFileSync, cpSync, existsSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { addProject, loadRegister } from "../projects/register.js";
 
@@ -16,6 +25,8 @@ export interface InitReport {
   gitignore: string[];
   /** What happened with the project register (factory/projects.yml): see registerTarget. */
   register: string;
+  /** What happened with the project skills folder: see linkSkills. */
+  skills: string;
 }
 
 export interface RegisterTarget {
@@ -27,7 +38,7 @@ export interface RegisterTarget {
 }
 
 export function initProject(source: string, target: string, reg?: RegisterTarget): InitReport {
-  const report: InitReport = { copied: [], kept: [], gitignore: [], register: "" };
+  const report: InitReport = { copied: [], kept: [], gitignore: [], register: "", skills: "" };
   for (const item of INIT_ITEMS) {
     const from = join(source, item);
     const to = join(target, "factory", item);
@@ -47,7 +58,35 @@ export function initProject(source: string, target: string, reg?: RegisterTarget
     report.gitignore = missing;
   }
   report.register = registerTarget(target, reg);
+  report.skills = linkSkills(target);
   return report;
+}
+
+const SKILLS_README =
+  "# Project skills\n\nOne folder per skill with a SKILL.md. `.claude/skills` links here: Claude Code loads the skills\n" +
+  "from there, and headless jobs, which may not write inside `.claude/`, edit them here.\n";
+
+/**
+ * Project skills live in `skills/`, and `.claude/skills` is a symlink to it: Claude Code refuses Write/Edit inside
+ * `.claude/` in headless runs, even with allow rules, so a job could not create or improve a skill otherwise.
+ */
+export function linkSkills(target: string): string {
+  const link = join(target, ".claude", "skills");
+  const dir = join(target, "skills");
+  let existing: ReturnType<typeof lstatSync> | undefined;
+  try {
+    existing = lstatSync(link);
+  } catch {
+    existing = undefined;
+  }
+  if (existing?.isSymbolicLink()) return "kept: .claude/skills already links to a folder";
+  if (existing)
+    return "not linked: .claude/skills is a real folder; move it to skills/ and link it (ln -s ../skills .claude/skills) so jobs can edit skills";
+  mkdirSync(dir, { recursive: true });
+  if (!existsSync(join(dir, "README.md"))) writeFileSync(join(dir, "README.md"), SKILLS_README);
+  mkdirSync(join(target, ".claude"), { recursive: true });
+  symlinkSync("../skills", link, "dir");
+  return "linked: .claude/skills -> ../skills";
 }
 
 /** Adds the target to the project register once. Never fails init: the result says what happened. */

@@ -79,6 +79,12 @@ export const JOB_ALLOWED_TOOLS = [
   "Bash(git push *)",
   "Bash(git pull *)",
   "Bash(gh pr create *)",
+  "Bash(gh pr edit *)",
+  "Bash(gh issue close *)",
+  // Decision cards and FYIs reach the owner through the factory CLI (the Clerk's commands).
+  "Bash(node factory/bin/factory.mjs decide *)",
+  "Bash(node factory/bin/factory.mjs notify *)",
+  "Bash(node factory/bin/factory.mjs log-decision *)",
   // Only into the job's own branches: guard-main blocks merges into the default branch in headless runs.
   "Bash(gh pr merge *)",
   "Bash(gh pr view *)",
@@ -97,7 +103,7 @@ export const JOB_ALLOWED_TOOLS = [
   "Bash(mkdir *)",
 ];
 
-export function jobPrompt(issue: Issue, day: string): string {
+export function jobPrompt(issue: Issue, day: string, skillsDir = false): string {
   return [
     `Job: GitHub issue #${issue.number}. Date: ${day}.`,
     `Title: ${issue.title}`,
@@ -105,7 +111,12 @@ export function jobPrompt(issue: Issue, day: string): string {
     issue.body.trim() || "(no description)",
     "",
     `Deliver it as a pull request: branch ${issue.number}-<slug>, body with "Closes #${issue.number}", every check green.`,
-    "Do not merge: the owner merges. Decisions that are the owner's go through decision cards.",
+    "Never merge into the default branch: the owner merges that pull request. Task pull requests into this job's own branch may be merged once approved. Decisions that are the owner's go through decision cards.",
+    ...(skillsDir
+      ? [
+          "Project skills: create and edit them under skills/<name>/SKILL.md (.claude/skills links there; jobs cannot write inside .claude/).",
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -120,10 +131,11 @@ export function buildJobArgs(
   maxUsd: number,
   agent = "lead",
   extraTools: string[] = [],
+  skillsDir = false,
 ): string[] {
   return [
     "-p",
-    jobPrompt(issue, day),
+    jobPrompt(issue, day, skillsDir),
     "--agent",
     agent,
     "--output-format",
@@ -219,14 +231,17 @@ export function runJob(
     }
     attempts++;
     rmSync(pauseMarker(root), { force: true });
-    const stdout = deps.claude(buildJobArgs(issue, day, cap, leadAgent(root), extraTools), {
-      FACTORY_HEADLESS: "1",
-      // The Clerk sends decision cards through Bash and a card waits up to the policy timeout (4 h);
-      // without this, Bash cuts the wait off after 2 minutes. The job's budget and the runner's timeout still bound it.
-      BASH_DEFAULT_TIMEOUT_MS: String(DECISION_WAIT_MS),
-      BASH_MAX_TIMEOUT_MS: String(DECISION_WAIT_MS),
-      ...pinned.env,
-    });
+    const stdout = deps.claude(
+      buildJobArgs(issue, day, cap, leadAgent(root), extraTools, existsSync(join(root, "skills"))),
+      {
+        FACTORY_HEADLESS: "1",
+        // The Clerk sends decision cards through Bash and a card waits up to the policy timeout (4 h);
+        // without this, Bash cuts the wait off after 2 minutes. The job's budget and the runner's timeout still bound it.
+        BASH_DEFAULT_TIMEOUT_MS: String(DECISION_WAIT_MS),
+        BASH_MAX_TIMEOUT_MS: String(DECISION_WAIT_MS),
+        ...pinned.env,
+      },
+    );
     writeFileSync(join(dir, `attempt-${attempts}.jsonl`), stdout);
     const usage = parseClaudeOutput(stdout);
     calls.push(...parseStream(stdout).calls);
