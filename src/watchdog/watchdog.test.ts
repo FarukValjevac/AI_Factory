@@ -160,6 +160,12 @@ describe("checks", () => {
     expect(r.findings.map(wakeLine)).toEqual(["WAKE demo finished owner/demo#23 done $3.10"]);
     expect(r.findings[0]!.telegram).toBe(false); // the job tells the owner itself
   });
+
+  it("finished: an incomplete job wakes the session and says the final pull request is missing", () => {
+    const r = checkFinished("demo", "owner/demo", [{ issue: 46, costUsd: 4, status: "incomplete" }], 0);
+    expect(r.findings.map(wakeLine)).toEqual(["WAKE demo finished owner/demo#46 incomplete $4.00"]);
+    expect(r.findings[0]!.text).toContain("no final pull request");
+  });
 });
 
 describe("alerts", () => {

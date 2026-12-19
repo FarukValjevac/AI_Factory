@@ -268,7 +268,9 @@ export function checkFinished(
     kind: "finished" as const,
     key: `${project}|finished|${seen + k}`,
     detail: `${repo}#${e.issue} ${e.status} ${usd(e.costUsd)}`,
-    text: `🏁 ${project}: job ${repo}#${e.issue} ended: ${e.status}, ${usd(e.costUsd)}.`,
+    text:
+      `🏁 ${project}: job ${repo}#${e.issue} ended: ${e.status}` +
+      `${e.status === "incomplete" ? " (no final pull request, work may be unfinished)" : ""}, ${usd(e.costUsd)}.`,
     wake: true,
     telegram: false,
   }));

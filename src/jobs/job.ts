@@ -20,7 +20,7 @@ export interface Issue {
   url: string;
 }
 
-export type JobStatus = "done" | "paused" | "budget_exceeded" | "refused_daily_cap" | "failed";
+export type JobStatus = "done" | "incomplete" | "paused" | "budget_exceeded" | "refused_daily_cap" | "failed";
 
 export interface JobResult {
   issue: number;
@@ -45,7 +45,10 @@ export interface JobDeps {
    * that writes stdout there as it comes lets the watchdog follow the job live.
    */
   claude: (args: string[], env: Record<string, string>, logFile: string) => string;
-  /** Open PR that closes this issue, if any. */
+  /**
+   * The job's final pull request: open or merged into the default branch, its body closing this issue. Read-only;
+   * may throw when GitHub cannot be read.
+   */
   findPullRequest: (issue: number) => string | undefined;
   /** Tells the owner (Telegram). Nothing about the job is ever posted to the project (lesson 42). */
   notify: (event: string, text: string) => void;
@@ -126,7 +129,22 @@ export const JOB_ALLOWED_TOOLS = [
 export const INVISIBLE_RULE =
   "Hard rule: nothing of the factory may be visible in this project. No mention of the factory, its roles (lead, implementer, reviewer, clerk), jobs, notes, decision cards or the owner's channel in any project artifact: code, comments, docs, commit messages, branch names, pull requests, issues or comments. Write them as a regular developer of this project would.";
 
-export function jobPrompt(issue: Issue, day: string, skillsDir = false, home?: string, cli?: string): string {
+/** Every job's prompt says this: in `claude -p` the process exits when the Lead's turn ends. */
+export const TURN_RULE =
+  "The job ends when you end your turn: the process exits and any background work is lost. Run sub-agents in the foreground, or wait for every background one to finish before you end; never end your turn with work in flight. The job is finished only when its pull request into the default branch is open.";
+
+/** Added to the prompt of an attempt that follows one which ended before the final pull request. */
+export const RESUME_NOTE =
+  "Resume: the previous attempt ended before the final pull request was opened. Continue from the state of the branches and the job notes; do not start over.";
+
+export function jobPrompt(
+  issue: Issue,
+  day: string,
+  skillsDir = false,
+  home?: string,
+  cli?: string,
+  resume = false,
+): string {
   return [
     `Job: GitHub issue #${issue.number}. Date: ${day}.`,
     `Title: ${issue.title}`,
@@ -140,7 +158,9 @@ export function jobPrompt(issue: Issue, day: string, skillsDir = false, home?: s
           `Job notes (spec, plan, reviews, cards): ${join(homePaths.jobs(home), String(issue.number))}/, outside the repository: never copy them into it or commit them. Templates: ${homePaths.templates(home)}/, golden examples: ${join(home, "golden-examples")}/, policy: ${homePaths.decisions(home)} and ${homePaths.activation(home)}. The factory CLI (<cli> in the instructions): node ${cli ?? "$FACTORY_CLI"} <command>, with the path written out.`,
         ]
       : []),
+    TURN_RULE,
     INVISIBLE_RULE,
+    ...(resume ? [RESUME_NOTE] : []),
     ...(skillsDir
       ? [
           "Project skills: create and edit them under skills/<name>/SKILL.md (.claude/skills links there; jobs cannot write inside .claude/).",
@@ -162,11 +182,12 @@ export function buildJobArgs(
   extraTools: string[] = [],
   skillsDir = false,
   place?: Omit<JobPlace, "root">,
+  resume = false,
 ): string[] {
   const cliTools = place?.cli ? CLI_COMMANDS.map((c) => `Bash(node ${place.cli} ${c} *)`) : [];
   return [
     "-p",
-    jobPrompt(issue, day, skillsDir, place?.home, place?.cli),
+    jobPrompt(issue, day, skillsDir, place?.home, place?.cli, resume),
     "--agent",
     agent,
     // The factory's roles and hooks load from the factory checkout, and the notes go to the home: nothing in the repo.
@@ -203,10 +224,10 @@ export function spentOn(ledger: LedgerEntry[], day: string): number {
   return ledger.filter((e) => e.day === day).reduce((s, e) => s + e.costUsd, 0);
 }
 
-/** How a run ended, and whether another attempt makes sense. */
 /** Written by the approval bridge when it stops a run for the owner (Claude Code does not show its message in the output). */
 export const pauseMarker = (home: string) => join(homePaths.state(home), "paused.json");
 
+/** How a run ended, and whether another attempt makes sense. */
 export function classifyRun(usage: RunUsage, paused: boolean): { status: JobStatus; retry: boolean } {
   if (usage.subtype === "error_max_budget_usd") return { status: "budget_exceeded", retry: false };
   // Something stopped the run for the owner (the approval bridge, or a decision card that could not reach
@@ -250,6 +271,9 @@ export function runJob(
   let attempts = 0;
   let status: JobStatus = "failed";
   let summary = "";
+  let pullRequest: string | undefined;
+  // Why the last attempt was incomplete; the next attempt is told to resume.
+  let incomplete: string | undefined;
   const calls: CallUsage[] = [];
   // Every attempt runs the guards the job started with, whatever branch the job switches to.
   const pinned = pinGuards(root, dir, { home, cli: place.cli });
@@ -279,11 +303,20 @@ export function runJob(
       writeFileSync(join(dir, RUN_MARKER), JSON.stringify({ ...marker, attempt: attempts }) + "\n");
       const logFile = join(dir, `attempt-${attempts}.jsonl`);
       const stdout = deps.claude(
-        buildJobArgs(issue, day, cap, leadAgent(root), extraTools, existsSync(join(root, "skills")), {
-          home,
-          pluginDir: place.pluginDir,
-          cli: pinned.env.FACTORY_CLI ?? place.cli,
-        }),
+        buildJobArgs(
+          issue,
+          day,
+          cap,
+          leadAgent(root),
+          extraTools,
+          existsSync(join(root, "skills")),
+          {
+            home,
+            pluginDir: place.pluginDir,
+            cli: pinned.env.FACTORY_CLI ?? place.cli,
+          },
+          incomplete !== undefined,
+        ),
         {
           FACTORY_HEADLESS: "1",
           FACTORY_HOME: home,
@@ -302,6 +335,17 @@ export function runJob(
       summary = usage.summary;
       const outcome = classifyRun(usage, existsSync(pauseMarker(home)));
       status = outcome.status;
+      incomplete = undefined;
+      if (status === "done") {
+        // A clean end is not proof: the Lead may have ended its turn with sub-agents still working (lesson 43).
+        const check = completionCheck(issue.number, deps.findPullRequest);
+        pullRequest = check.pullRequest;
+        if (!pullRequest) {
+          status = "incomplete";
+          incomplete = check.reason;
+          if (check.retry) continue;
+        }
+      }
       if (!outcome.retry) break;
     }
   } finally {
@@ -317,10 +361,9 @@ export function runJob(
   const cacheBreaks = findCacheBreaks(calls);
   if (cacheBreaks.length)
     deps.notify("cache_break", `Job #${issue.number}: ${cacheBreaks.join(", ")} stopped reading the cache.`);
-  const pullRequest = status === "done" ? deps.findPullRequest(issue.number) : undefined;
-
   const headline: Record<JobStatus, string> = {
-    done: pullRequest ? `Pull request ready: ${pullRequest}` : "Finished, but no pull request was found.",
+    done: `Pull request ready: ${pullRequest}`,
+    incomplete: `Incomplete after ${attempts} attempt(s): ${incomplete}`,
     paused: "Paused: waiting for your answer on Telegram.",
     budget_exceeded: `Stopped at the job budget ($${budgets.job_max_usd}).`,
     refused_daily_cap: "Not started (daily cap).",
@@ -333,4 +376,34 @@ export function runJob(
   );
 
   return { ...base, status, attempts, costUsd: cost, summary, pullRequest, cacheBreaks };
+}
+
+/**
+ * Did a run that ended cleanly really finish? Only if the job's final pull request exists (open or merged into the
+ * default branch, closing the issue). A lookup that fails is not retried: another attempt cannot fix GitHub.
+ */
+export function completionCheck(
+  issue: number,
+  find: JobDeps["findPullRequest"],
+): { pullRequest?: string; reason?: string; retry: boolean } {
+  try {
+    const pullRequest = find(issue);
+    if (pullRequest) return { pullRequest, retry: false };
+    return {
+      reason: `the run ended without a pull request into the default branch that closes #${issue} (work may have been left running in the background).`,
+      retry: true,
+    };
+  } catch (e) {
+    return { reason: `could not look for the pull request: ${(e as Error).message}`, retry: false };
+  }
+}
+
+/** The pull request body closes this issue ("Closes #n", also fixes/resolves and their forms, any case). */
+export function closesIssue(body: string | null | undefined, issue: number): boolean {
+  return new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\\s*:?\\s+#${issue}\\b`, "i").test(body ?? "");
+}
+
+/** run-issue's exit code: 0 done, 5 paused, 7 incomplete, 1 otherwise (6 needs_kickoff is set before a job starts). */
+export function jobExitCode(status: JobStatus): number {
+  return status === "done" ? 0 : status === "paused" ? 5 : status === "incomplete" ? 7 : 1;
 }

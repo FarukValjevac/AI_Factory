@@ -8,7 +8,8 @@
 //   npm run factory -- log-decision <card.json> '<result json>'   log an answer given in the session
 //   npm run factory -- notify <event> <text>  send an FYI (or skip if the policy says never)
 //   npm run factory -- usage-check <usage.jsonl>  FYI on a cache break; exit 4 when broken
-//   npm run factory -- run-issue <n>          headless job: issue → PR within budgets; exit 0 done, 5 paused, 1 otherwise
+//   npm run factory -- run-issue <n>          headless job: issue → PR within budgets; exit 0 done, 5 paused,
+//                                             6 needs_kickoff, 7 incomplete (no final PR), 1 otherwise
 //   npm run factory -- coach [--days 7] [--dry-run]  weekly Agent Coach: failures → PRs (never merged) + digest
 //   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
@@ -64,7 +65,7 @@ import {
   type WatchProject,
 } from "../src/watchdog/watchdog.js";
 import { loadActivation } from "../src/config/activation.js";
-import { pauseMarker, runJob } from "../src/jobs/job.js";
+import { closesIssue, jobExitCode, pauseMarker, runJob } from "../src/jobs/job.js";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
@@ -366,11 +367,13 @@ switch (command) {
           return readFileSync(logFile, "utf8");
         },
         findPullRequest: (issue) => {
-          const pulls = JSON.parse(gh("repos/{owner}/{repo}/pulls?state=open&per_page=50")) as {
-            html_url: string;
-            body: string | null;
-          }[];
-          return pulls.find((p) => new RegExp(`(closes|fixes|resolves) #${issue}\\b`, "i").test(p.body ?? ""))
+          // Read-only: the job's final pull request, open or merged into the default branch (task pull requests
+          // into the job's own branch do not count).
+          const base = (JSON.parse(gh("repos/{owner}/{repo}")) as { default_branch: string }).default_branch;
+          const pulls = JSON.parse(
+            gh(`repos/{owner}/{repo}/pulls?state=all&base=${encodeURIComponent(base)}&per_page=100`),
+          ) as { html_url: string; body: string | null; state: string; merged_at: string | null }[];
+          return pulls.find((p) => (p.state === "open" || p.merged_at) && closesIssue(p.body, issue))
             ?.html_url;
         },
         notify: (event, text) => {
@@ -395,7 +398,7 @@ switch (command) {
     }
     await Promise.allSettled(pending);
     out(result);
-    process.exit(result.status === "done" ? 0 : result.status === "paused" ? 5 : 1);
+    process.exit(jobExitCode(result.status));
     break;
   }
   case "permission": {
