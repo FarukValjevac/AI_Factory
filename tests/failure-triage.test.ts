@@ -24,7 +24,8 @@ describe(TEMPLATE, () => {
   });
 
   it("is used by the Reviewer and the Coach", () => {
-    expect(readFileSync(".claude/agents/reviewer.md", "utf8")).toContain(TEMPLATE);
+    // The Reviewer reads it from the factory home ($FACTORY_HOME/templates/).
+    expect(readFileSync(".claude/agents/reviewer.md", "utf8")).toContain(TEMPLATE.replace("factory/", ""));
     expect(readFileSync(".claude/agents/coach.md", "utf8")).toContain(TEMPLATE);
     expect(readFileSync("factory/templates/review.md", "utf8")).toContain(TEMPLATE);
   });

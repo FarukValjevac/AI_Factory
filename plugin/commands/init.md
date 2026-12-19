@@ -1,8 +1,8 @@
 ---
-description: Set up this repository for the AI factory (policy files, templates, CLI). Safe to run twice.
+description: Set up this project's factory home (policy files, templates) outside the repository. Safe to run twice.
 allowed-tools: Bash(node *)
 ---
 
 !`node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" init`
 
-Report what was copied and what was kept. Then tell the owner they can edit `factory/decisions.yml` (what needs their approval) and `factory/activation.yml` (roles, caps, budgets) for this project, and start work with `/factory:start <request>`.
+Report the home path and what was copied and kept there; nothing is written into the repository except the neutral `skills/` folder. Then tell the owner they can edit `decisions.yml` (what needs their approval) and `activation.yml` (roles, caps, budgets) in that home, and start work with `/factory:start <request>`.

@@ -1,9 +1,9 @@
-// Pins a job's guards. Hooks and the factory CLI run from the working tree, so a job that switches to a branch with
-// other files would run those. Before the job starts, the hook scripts, the CLI and the policy files are copied out of
-// the tree; environment variables point the hooks and the approval bridge at the copies:
+// Pins a job's guards. A job could change what guards it: the hooks of a repo that has its own (the factory's own
+// checkout), the CLI, or the policy files in the factory home. Before the job starts, the hook scripts, the CLI and
+// the policy files are copied into the run folder; environment variables point the hooks and the bridge at the copies:
 //   FACTORY_PINNED_HOOKS  hook commands in .claude/settings.json run `${FACTORY_PINNED_HOOKS:-…/.claude/hooks}/x.mjs`
-//   FACTORY_CLI           the CLI the approval bridge runs
-//   FACTORY_POLICY_ROOT   where the bridge and guard-implementers read factory/decisions.yml and activation.yml
+//   FACTORY_CLI           the CLI the approval bridge and the roles run
+//   FACTORY_POLICY_ROOT   where the bridge and guard-implementers read decisions.yml and activation.yml
 // Claude Code reads the hook commands once at startup. Between attempts the runner compares the settings files with
 // the fingerprint taken here and does not retry when the job changed them.
 import { createHash } from "node:crypto";
@@ -33,7 +33,7 @@ export function guardFingerprint(root: string): string {
 }
 
 /** Copies what the guards run and read into runDir/pinned-guards and returns the environment that uses the copies. */
-export function pinGuards(root: string, runDir: string): PinnedGuards {
+export function pinGuards(root: string, runDir: string, from: { home: string; cli?: string }): PinnedGuards {
   const pinned = join(runDir, PINNED_DIR);
   mkdirSync(pinned, { recursive: true });
   const env: Record<string, string> = {};
@@ -43,16 +43,16 @@ export function pinGuards(root: string, runDir: string): PinnedGuards {
     cpSync(hooks, join(pinned, "hooks"), { recursive: true });
     env.FACTORY_PINNED_HOOKS = join(pinned, "hooks");
   }
-  const cli = join(root, "factory", "bin", "factory.mjs");
-  if (existsSync(cli)) {
+  const cli = from.cli;
+  if (cli && existsSync(cli)) {
     cpSync(cli, join(pinned, "bin", "factory.mjs"));
     env.FACTORY_CLI = join(pinned, "bin", "factory.mjs");
   }
   let policy = false;
   for (const f of ["decisions.yml", "activation.yml"]) {
-    const p = join(root, "factory", f);
+    const p = join(from.home, f);
     if (!existsSync(p)) continue;
-    cpSync(p, join(pinned, "factory", f));
+    cpSync(p, join(pinned, f));
     policy = true;
   }
   if (policy) env.FACTORY_POLICY_ROOT = pinned;

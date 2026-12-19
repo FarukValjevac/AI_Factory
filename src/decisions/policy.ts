@@ -46,10 +46,18 @@ export interface Classification {
   limitUsd?: number;
 }
 
-/** Where to read the policy: the copy a headless job pinned at its start (src/jobs/pin.ts), else the project. */
-export function policyRoot(root: string): string {
+/**
+ * The folder whose decisions.yml and activation.yml count: the copies a headless job pinned at its start
+ * (src/jobs/pin.ts), else the project's factory home.
+ */
+export function policyDir(home: string): string {
   const pinned = process.env.FACTORY_POLICY_ROOT;
-  return pinned && existsSync(join(pinned, "factory", "decisions.yml")) ? pinned : root;
+  return pinned && existsSync(join(pinned, "decisions.yml")) ? pinned : home;
+}
+
+/** The decision policy of a project's factory home (or the pinned copy). */
+export function loadHomePolicy(home: string): DecisionPolicy {
+  return loadDecisionPolicy(policyDir(home), "decisions.yml");
 }
 
 export function loadDecisionPolicy(root: string, path = "factory/decisions.yml"): DecisionPolicy {

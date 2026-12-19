@@ -57,7 +57,7 @@ describe("ciFailures", () => {
 describe("reviewFailures", () => {
   it("reports blockers and majors of reviews that requested changes", () => {
     const root = repo({
-      ".factory/jobs/42-csv/review-1.md": [
+      "jobs/42-csv/review-1.md": [
         "## Verdict",
         "",
         "changes-requested",
@@ -67,7 +67,7 @@ describe("reviewFailures", () => {
         "| blocker | skill | `a.ts:3` | org from query | use session |",
         "| minor | - | `a.ts:9` | name | rename |",
       ].join("\n"),
-      ".factory/jobs/42-csv/review-2.md": "## Verdict\n\napprove\n",
+      "jobs/42-csv/review-2.md": "## Verdict\n\napprove\n",
     });
     const f = reviewFailures(root, all);
     expect(f).toHaveLength(1);
@@ -79,10 +79,10 @@ describe("reviewFailures", () => {
 describe("overrideFailures", () => {
   it("reports decisions where the owner did not take the recommendation", () => {
     const root = repo({
-      "docs/decisions/0001-a.md": "# 0001: A\n\n- Outcome: Chose **A) x** (the recommendation)\n",
-      "docs/decisions/0002-b.md": "# 0002: B\n\n- Outcome: Chose **B) y**\n",
-      "docs/decisions/0003-c.md": '# 0003: C\n\n- Outcome: Asked to discuss: "why?"\n',
-      "docs/decisions/0004-d.md": "# 0004: D\n\n- Outcome: No answer before the timeout\n",
+      "decision-log/0001-a.md": "# 0001: A\n\n- Outcome: Chose **A) x** (the recommendation)\n",
+      "decision-log/0002-b.md": "# 0002: B\n\n- Outcome: Chose **B) y**\n",
+      "decision-log/0003-c.md": '# 0003: C\n\n- Outcome: Asked to discuss: "why?"\n',
+      "decision-log/0004-d.md": "# 0004: D\n\n- Outcome: No answer before the timeout\n",
     });
     expect(overrideFailures(root, all).map((f) => f.id)).toEqual(["override:0002-b", "override:0003-c"]);
   });

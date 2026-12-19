@@ -1,4 +1,9 @@
-// Factory CLI used by agents and the owner.
+// Factory CLI used by agents and the owner. Run it from the factory checkout (node <factory>/factory/bin/factory.mjs,
+// or npm run factory -- in the checkout) in a project folder, or with --project <path>. Everything it keeps about a
+// project lives in the project's factory home (src/projects/home.ts), never in the project.
+//   npm run factory -- init                   create and fill the project's home, register the project
+//   npm run factory -- migrate-out            move factory/, .factory/ and the decision log out of the project
+//   npm run factory -- home                   print the project's home
 //   npm run factory -- decide <card.json>     send a decision card, wait, log it, print the result as JSON
 //   npm run factory -- log-decision <card.json> '<result json>'   log an answer given in the session
 //   npm run factory -- notify <event> <text>  send an FYI (or skip if the policy says never)
@@ -16,14 +21,14 @@
 //   npm run factory -- projects set <name> [--status s] [--milestone m]
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
 import { escapeHtml } from "../src/decisions/card.js";
 import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
-import { classify, loadDecisionPolicy, policyRoot } from "../src/decisions/policy.js";
+import { classify, loadHomePolicy } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv, type TelegramConfig } from "../src/telegram/client.js";
 import {
   ackInbox,
@@ -48,14 +53,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
 import type { PermissionRequest } from "../src/decisions/permission.js";
-import { factorySource, initProject, repoFromRemote } from "../src/plugin/init.js";
-import {
-  KICKOFF_FILE,
-  loadQuestions,
-  openQuestions,
-  recordAnswer,
-  runKickoff,
-} from "../src/kickoff/kickoff.js";
+import { factorySource, initProject, migrateOut } from "../src/plugin/init.js";
+import { factoryHome, home as homePaths, isInside, projectRoot, remoteRepo } from "../src/projects/home.js";
+import { loadQuestions, openQuestions, recordAnswer, runKickoff } from "../src/kickoff/kickoff.js";
 import {
   addProject,
   jobStats,
@@ -88,21 +88,41 @@ import { loadAblationConfig } from "../src/evals/ablate.js";
 const envFile = join(homedir(), ".config", "ai-factory", ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
-const [command, ...args] = process.argv.slice(2);
-const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
+const argv = process.argv.slice(2);
+// --project <path> (anywhere on the line) picks the project; default: CLAUDE_PROJECT_DIR, else the current folder.
+const projectFlag = argv.indexOf("--project");
+const projectArg = projectFlag >= 0 ? argv.splice(projectFlag, 2)[1] : undefined;
+const [command, ...args] = argv;
+const root = projectRoot(resolve(projectArg ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd()));
 const out = (o: unknown) => console.log(JSON.stringify(o));
+
+const cliFactoryDir = () => factorySource(dirname(fileURLToPath(import.meta.url)));
+/** The factory checkout (it holds .claude-plugin/): loaded with --plugin-dir by headless jobs. */
+const factoryRoot = () => dirname(cliFactoryDir());
+const cliPath = () => join(cliFactoryDir(), "bin", "factory.mjs");
+const register = () => registerFile(factoryRoot());
+/** The project's factory home: config, notes, runs, state and decision log, outside the project. */
+const home = factoryHome(root, register());
+
+/** The home's config, or a clear stop when `factory init` has not run for this project. */
+function requireHome(): string {
+  if (!existsSync(homePaths.activation(home))) {
+    console.error(`No factory home for ${root} (${home}). Run: factory init --project ${root}`);
+    process.exit(2);
+  }
+  return home;
+}
 
 /** owner/name of this repo, for links in Telegram messages; undefined off GitHub. */
 function projectRepo(): string | undefined {
-  const r = spawnSync("git", ["remote", "get-url", "origin"], { cwd: root, encoding: "utf8" });
-  return r.status === 0 ? repoFromRemote(r.stdout) : undefined;
+  return remoteRepo(root);
 }
 
-/** Reads an example image for a card: only files inside the project. */
+/** Reads an example image for a card: only files inside the project or its home. */
 function readProjectImage(path: string): Uint8Array {
   const full = resolve(root, path);
-  if (relative(root, full).startsWith("..") || isAbsolute(relative(root, full)))
-    throw new Error(`example image ${path} is outside the project`);
+  if (!isInside(root, full) && !isInside(home, full))
+    throw new Error(`example image ${path} is outside the project and its home`);
   if (!existsSync(full)) throw new Error(`example image ${path} does not exist`);
   return readFileSync(full);
 }
@@ -114,7 +134,6 @@ function tgClient(cfg: TelegramConfig) {
   return hubAlive(dir, new Date()) ? { ...tg, getUpdates: spoolGetUpdates(dir) } : tg;
 }
 
-const cliFactoryDir = () => factorySource(dirname(fileURLToPath(import.meta.url)));
 const today = () => new Date().toISOString().slice(0, 10);
 
 function ghApi(...a: string[]): string {
@@ -133,12 +152,13 @@ function changedInLastDays(days: number): Set<string> {
   return new Set(r.stdout.split("\n").filter(Boolean));
 }
 
+/** A weekly role's headless run: it may write cards and notes to the factory home (run `factory init` once). */
 function claudeHeadless(a: string[], env: Record<string, string>): string {
   return (
-    spawnSync("claude", a, {
+    spawnSync("claude", [...a, "--add-dir", home], {
       cwd: root,
       encoding: "utf8",
-      env: { ...process.env, ...env },
+      env: { ...process.env, FACTORY_HOME: home, FACTORY_CLI: cliPath(), ...env },
       maxBuffer: 256 * 1024 * 1024,
       stdio: ["ignore", "pipe", "inherit"],
     }).stdout ?? ""
@@ -150,6 +170,7 @@ function collectFailures(days: number): WeeklyItem[] {
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
   const changed = changedInLastDays(days);
   const recent = (p: string) => changed.has(p);
+  const recentInHome = (p: string) => statSync(join(home, p)).mtimeMs >= Date.now() - days * 86_400_000;
   const runs = (
     JSON.parse(ghApi(`repos/{owner}/{repo}/actions/runs?created=>=${since.slice(0, 10)}&per_page=100`)) as {
       workflow_runs: WorkflowRun[];
@@ -158,8 +179,8 @@ function collectFailures(days: number): WeeklyItem[] {
   return [
     ...evalFailures(root, recent),
     ...ciFailures(runs),
-    ...reviewFailures(root, recent),
-    ...overrideFailures(root, recent),
+    ...reviewFailures(home, recentInHome),
+    ...overrideFailures(home, recentInHome),
   ];
 }
 
@@ -190,16 +211,17 @@ function client() {
 switch (command) {
   case "decide": {
     const card = CardSchema.parse(JSON.parse(readFileSync(args[0] ?? "/dev/stdin", "utf8")));
-    const c = classify(loadDecisionPolicy(policyRoot(root)), card.event);
+    requireHome();
+    const c = classify(loadHomePolicy(home), card.event);
     if (c.class !== "ask") {
       out({ status: "not_needed", class: c.class, event: card.event });
       break;
     }
     if (!telegramConfigFromEnv() && process.env.FACTORY_HEADLESS === "1") {
       // Nobody can answer this run: mark it paused, so the job reports `paused`, not `done`.
-      mkdirSync(dirname(pauseMarker(root)), { recursive: true });
+      mkdirSync(dirname(pauseMarker(home)), { recursive: true });
       writeFileSync(
-        pauseMarker(root),
+        pauseMarker(home),
         JSON.stringify({ reason: `Decision needs the owner and Telegram is not configured: ${card.title}` }) +
           "\n",
       );
@@ -210,7 +232,7 @@ switch (command) {
       repo: projectRepo(),
       readImage: readProjectImage,
     });
-    const log = logDecision(root, card, result, "telegram");
+    const log = logDecision(home, card, result, "telegram");
     out({ ...result, event: card.event, title: card.title, log });
     break;
   }
@@ -223,12 +245,12 @@ switch (command) {
     }
     const card = CardSchema.parse(JSON.parse(readFileSync(cardFile, "utf8")));
     const result = ResultSchema.parse(JSON.parse(resultJson));
-    out({ status: "logged", log: logDecision(root, card, result, "session") });
+    out({ status: "logged", log: logDecision(home, card, result, "session") });
     break;
   }
   case "notify": {
     const [event = "note", ...words] = args;
-    const c = classify(loadDecisionPolicy(policyRoot(root)), event);
+    const c = classify(loadHomePolicy(requireHome()), event);
     if (c.class === "never") {
       out({ status: "skipped", class: "never" });
       break;
@@ -261,7 +283,7 @@ switch (command) {
     break;
   }
   case "run-issue": {
-    // Headless job: the Lead works the issue and opens a PR, within the budgets in factory/activation.yml.
+    // Headless job: the Lead works the issue and opens a PR, within the budgets in the home's activation.yml.
     const n = Number(args[0]);
     if (!Number.isInteger(n) || n <= 0) {
       console.error("usage: npm run factory -- run-issue <issue-number>");
@@ -272,16 +294,15 @@ switch (command) {
       if (r.status !== 0) throw new Error(`gh api ${a[0]} failed: ${r.stderr.trim()}`);
       return r.stdout;
     };
-    // No job before the owner has settled the project's formalities (factory/kickoff.md).
-    const openKickoff = openQuestions(root, loadQuestions(root, cliFactoryDir())).map((q) => q.id);
+    requireHome();
+    // No job before the owner has settled the project's formalities (kickoff.md in the home). Only the owner hears
+    // about it: nothing is posted to the project (lesson 42).
+    const openKickoff = openQuestions(home, loadQuestions(home, cliFactoryDir())).map((q) => q.id);
     if (openKickoff.length) {
-      gh(
-        `repos/{owner}/{repo}/issues/${n}/comments`,
-        "-X",
-        "POST",
-        "-f",
-        `body=🏭 Not started: the project's kickoff is not complete (open: ${openKickoff.join(", ")}). Run \`/factory:kickoff\` or \`node factory/bin/factory.mjs kickoff\`, commit ${KICKOFF_FILE}, then start the job again.`,
-      );
+      const text = `Job #${n} not started: the kickoff is not complete (open: ${openKickoff.join(", ")}). Run \`factory kickoff --project ${root}\`, then start the job again.`;
+      const cfg = telegramConfigFromEnv();
+      if (cfg) await notifyOwner(tgClient(cfg), "job_stopped", text, projectRepo()).catch(() => undefined);
+      console.error(text);
       out({ issue: n, status: "needs_kickoff", open: openKickoff });
       process.exit(6);
     }
@@ -291,12 +312,12 @@ switch (command) {
       body: string | null;
       html_url: string;
     };
-    const activation = loadActivation(root);
+    const activation = loadActivation(home, "activation.yml");
     const tgConfig = telegramConfigFromEnv();
     const tg = tgConfig ? tgClient(tgConfig) : undefined;
     const pending: Promise<unknown>[] = [];
     const result = runJob(
-      root,
+      { root, home, pluginDir: factoryRoot(), cli: cliPath() },
       { number: raw.number, title: raw.title, body: raw.body ?? "", url: raw.html_url },
       activation.budgets,
       {
@@ -316,11 +337,9 @@ switch (command) {
           return pulls.find((p) => new RegExp(`(closes|fixes|resolves) #${issue}\\b`, "i").test(p.body ?? ""))
             ?.html_url;
         },
-        comment: (issue, text) => {
-          gh(`repos/{owner}/{repo}/issues/${issue}/comments`, "-X", "POST", "-f", `body=${text}`);
-        },
         notify: (event, text) => {
-          if (tg && classify(loadDecisionPolicy(policyRoot(root)), event).class !== "never")
+          console.error(text);
+          if (tg && classify(loadHomePolicy(home), event).class !== "never")
             pending.push(notifyOwner(tg, event, text, projectRepo()));
         },
         now: () => new Date(),
@@ -348,7 +367,7 @@ switch (command) {
     const req = JSON.parse(readFileSync(0, "utf8")) as PermissionRequest;
     const tgConfig = telegramConfigFromEnv();
     process.stdout.write(
-      JSON.stringify(await answerPermission(root, req, tgConfig ? tgClient(tgConfig) : undefined)),
+      JSON.stringify(await answerPermission(home, req, tgConfig ? tgClient(tgConfig) : undefined)),
     );
     break;
   }
@@ -362,25 +381,51 @@ switch (command) {
       "lead.md",
     );
     process.stdout.write(readFileSync(lead, "utf8").replace(/^---\n[\s\S]*?\n---\n/, ""));
+    // An interactive session has no FACTORY_HOME or FACTORY_CLI: give the absolute paths.
+    process.stdout.write(
+      [
+        "",
+        "## Paths for this session",
+        "",
+        `- Factory home (FACTORY_HOME): ${home}`,
+        `- Job notes: ${homePaths.jobs(home)}/<job>/ (outside the repository; never commit them)`,
+        `- Factory CLI (<cli> in the instructions): \`node ${cliPath()} <command>\`, with the path written out.`,
+        "",
+      ].join("\n"),
+    );
     break;
   }
   case "init": {
-    const remote = spawnSync("git", ["remote", "get-url", "origin"], { cwd: root, encoding: "utf8" });
-    out({
-      status: "ok",
-      ...initProject(factorySource(dirname(fileURLToPath(import.meta.url))), root, {
-        file: process.env.FACTORY_REGISTER,
-        repo: remote.status === 0 ? repoFromRemote(remote.stdout) : undefined,
-        today: new Date().toISOString().slice(0, 10),
-      }),
+    // The name comes from the register once the project is in it, so register before choosing the home.
+    const report = initProject(cliFactoryDir(), root, home, {
+      file: register(),
+      repo: projectRepo(),
+      today: today(),
     });
+    const settled = factoryHome(root, register());
+    if (settled !== home) {
+      console.error(`The project's home is ${settled}, not ${home}; run init again.`);
+      process.exit(1);
+    }
+    out({ status: "ok", ...report });
+    break;
+  }
+  case "migrate-out": {
+    const report = migrateOut(root, home);
+    out({ status: report.conflicts.length ? "conflicts" : "copied", ...report });
+    process.exit(report.conflicts.length ? 1 : 0);
+    break;
+  }
+  case "home": {
+    console.log(home);
     break;
   }
   case "kickoff": {
-    const questions = loadQuestions(root, cliFactoryDir());
-    const open = openQuestions(root, questions);
+    requireHome();
+    const questions = loadQuestions(home, cliFactoryDir());
+    const open = openQuestions(home, questions);
     if (!open.length) {
-      out({ status: "complete", file: KICKOFF_FILE });
+      out({ status: "complete", file: homePaths.kickoff(home) });
       break;
     }
     if (args.includes("--list")) {
@@ -394,26 +439,27 @@ switch (command) {
       process.exit(3);
     }
     const tg = tgClient(tgConfig);
-    const policy = loadDecisionPolicy(policyRoot(root));
-    const result = await runKickoff(root, questions, {
+    const policy = loadHomePolicy(home);
+    const result = await runKickoff(home, questions, {
       ask: (q) =>
         askOwner(tg, q, { timeoutMinutes: classify(policy, q.event).timeoutMinutes, repo: projectRepo() }),
-      log: (q, r) => logDecision(root, q, r, "telegram"),
+      log: (q, r) => logDecision(home, q, r, "telegram"),
       day: today,
     });
-    out({ ...result, file: KICKOFF_FILE });
+    out({ ...result, file: homePaths.kickoff(home) });
     process.exit(result.status === "paused" ? 5 : 0);
     break;
   }
   case "kickoff-answer": {
     const [id, ...words] = args;
-    const q = loadQuestions(root, cliFactoryDir()).find((x) => x.id === id);
+    requireHome();
+    const q = loadQuestions(home, cliFactoryDir()).find((x) => x.id === id);
     if (!q || !words.join(" ").trim()) {
       console.error("usage: factory kickoff-answer <question-id> <answer>  (ids: factory kickoff --list)");
       process.exit(2);
     }
-    recordAnswer(root, q, words.join(" "), "session", today());
-    const open = openQuestions(root, loadQuestions(root, cliFactoryDir())).map((x) => x.id);
+    recordAnswer(home, q, words.join(" "), "session", today());
+    const open = openQuestions(home, loadQuestions(home, cliFactoryDir())).map((x) => x.id);
     out({ status: open.length ? "recorded" : "complete", id, open });
     break;
   }
@@ -444,7 +490,7 @@ switch (command) {
         return undefined;
       }
     };
-    const bin = join(cliFactoryDir(), "bin", "factory.mjs");
+    const bin = cliPath();
     const alerted = new Set<string>();
     const stalled = new Set<number>();
     let usageFailed = false;
@@ -516,7 +562,7 @@ switch (command) {
     break;
   }
   case "projects": {
-    const file = registerFile(root);
+    const file = register();
     const [sub, ...rest] = args;
     const { values, positionals } = parseArgs({
       args: sub === "add" || sub === "set" ? rest : args,
@@ -585,7 +631,7 @@ switch (command) {
       const openItems = issues.status === 0 ? Number(issues.stdout.trim()) : undefined;
       return {
         ...p,
-        jobs: jobStats(file, p),
+        jobs: jobStats(p),
         github:
           pulls !== undefined && openItems !== undefined
             ? { openIssues: openItems - pulls, openPullRequests: pulls }
@@ -601,7 +647,7 @@ switch (command) {
       const jobs = r.jobs
         ? `${r.jobs.jobs} job(s), $${r.jobs.costUsd.toFixed(2)}` +
           (r.jobs.last ? `, last #${r.jobs.last.issue} ${r.jobs.last.status} on ${r.jobs.last.day}` : "")
-        : "no local checkout";
+        : "no factory home";
       const gh =
         typeof r.github === "string"
           ? "GitHub unreachable"
@@ -642,7 +688,7 @@ switch (command) {
         ).filter((p) => p.created_at >= from.slice(0, 19) && p.labels.some((l) => l.name === label)),
       notify: (event, text) => {
         console.error(text);
-        if (tg && classify(loadDecisionPolicy(policyRoot(root)), event).class !== "never")
+        if (tg && classify(loadHomePolicy(home), event).class !== "never")
           pending.push(notifyOwner(tg, event, text, projectRepo()));
       },
       now: () => new Date(),
@@ -672,7 +718,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | lead-prompt | telegram-whoami | kickoff [--list] | kickoff-answer <id> <answer> | listen | inbox-ack <id> | projects [add|set]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | kickoff-answer <id> <answer> | listen | inbox-ack <id> | projects [add|set]",
     );
     process.exit(2);
 }

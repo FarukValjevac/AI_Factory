@@ -38,22 +38,20 @@ describe("project register", () => {
     expect(() => setProject(file, "nope", { status: "done" })).toThrow(/no project/);
   });
 
-  it("reads jobs, cost and the last result from the project's ledger, relative to the register", () => {
+  it("reads jobs, cost and the last result from the ledger in the project's home", () => {
     const dir = tmp();
-    const project = join(dir, "sharexp");
-    mkdirSync(join(project, ".factory", "runs"), { recursive: true });
+    const env = { FACTORY_HOMES: dir };
+    mkdirSync(join(dir, "sharexp", "runs"), { recursive: true });
     writeFileSync(
-      join(project, ".factory", "runs", "ledger.jsonl"),
+      join(dir, "sharexp", "runs", "ledger.jsonl"),
       '{"day":"2026-12-18","issue":1,"costUsd":1.5,"status":"done"}\n{"day":"2026-12-19","issue":2,"costUsd":2,"status":"paused"}\n',
     );
-    const file = join(dir, "factory", "projects.yml");
-    expect(jobStats(file, { ...base, path: "../sharexp" })).toEqual({
+    expect(jobStats(base, env)).toEqual({
       jobs: 2,
       costUsd: 3.5,
       last: { day: "2026-12-19", issue: 2, status: "paused" },
     });
-    expect(jobStats(file, { ...base, path: "../missing" })).toBeUndefined();
-    expect(jobStats(file, base)).toBeUndefined();
+    expect(jobStats({ ...base, name: "missing" }, env)).toBeUndefined();
   });
 
   it("uses FACTORY_REGISTER when set", () => {

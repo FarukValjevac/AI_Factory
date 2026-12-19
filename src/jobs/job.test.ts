@@ -18,6 +18,8 @@ import { parseClaudeOutput } from "../evals/run.js";
 const issue = { number: 42, title: "Export invoices as CSV", body: "Finance needs a CSV export.", url: "u" };
 const budgets = { job_max_usd: 5, daily_max_usd: 8, max_retries: 1 };
 const result = (o: object) => JSON.stringify({ type: "result", ...o });
+/** A job in `root` whose factory home is `root/home`. */
+const at = (root: string) => ({ root, home: join(root, "home") });
 
 function deps(outputs: string[], log: string[] = []): JobDeps & { log: string[]; budgetsSeen: string[] } {
   const budgetsSeen: string[] = [];
@@ -26,13 +28,13 @@ function deps(outputs: string[], log: string[] = []): JobDeps & { log: string[];
     budgetsSeen,
     claude: (args, env) => {
       expect(env.FACTORY_HEADLESS).toBe("1");
+      expect(env.FACTORY_HOME).toMatch(/home$/);
       expect(Number(env.BASH_DEFAULT_TIMEOUT_MS)).toBeGreaterThan(240 * 60_000);
       expect(Number(env.BASH_MAX_TIMEOUT_MS)).toBeGreaterThan(240 * 60_000);
       budgetsSeen.push(args[args.indexOf("--max-budget-usd") + 1] as string);
       return outputs.shift() ?? result({ subtype: "error_during_execution", is_error: true });
     },
     findPullRequest: () => "https://github.com/o/r/pull/7",
-    comment: (n, text) => log.push(`comment #${n}: ${text}`),
     notify: (event, text) => log.push(`notify ${event}: ${text}`),
     now: () => new Date("2026-12-18T10:00:00Z"),
   };
@@ -48,7 +50,8 @@ describe("job prompt and args", () => {
     expect(p).toContain("--delete-branch");
     expect(p).toContain("remove the worktrees");
     expect(jobPrompt(issue, "2026-12-18", true)).toContain("skills/<name>/SKILL.md");
-    expect(buildJobArgs(issue, "d", 1)).toContain("Bash(node factory/bin/factory.mjs decide *)");
+    expect(buildJobArgs(issue, "d", 1).join(" ")).not.toContain("decide");
+    expect(p).toMatch(/nothing of the factory may be visible/);
     const args = buildJobArgs(issue, "2026-12-18", 3.5);
     expect(args).toEqual(expect.arrayContaining(["--agent", "lead", "--max-budget-usd", "3.50"]));
     expect(args).not.toContain("--dangerously-skip-permissions");
@@ -58,6 +61,20 @@ describe("job prompt and args", () => {
     expect(buildJobArgs(issue, "2026-12-18", 3.5, "factory:lead")).toEqual(
       expect.arrayContaining(["--agent", "factory:lead"]),
     );
+  });
+
+  it("loads the factory as a plugin, lets it write notes to the home and names them in the prompt", () => {
+    const args = buildJobArgs(issue, "d", 1, "factory:lead", [], false, {
+      home: "/h/p",
+      pluginDir: "/f",
+      cli: "/h/p/runs/1/pinned-guards/bin/factory.mjs",
+    });
+    expect(args).toEqual(expect.arrayContaining(["--plugin-dir", "/f", "--add-dir", "/h/p"]));
+    expect(args).toContain("Bash(node /h/p/runs/1/pinned-guards/bin/factory.mjs log-decision *)");
+    const prompt = args[args.indexOf("-p") + 1]!;
+    expect(prompt).toContain("/h/p/jobs/42/");
+    expect(prompt).toContain("never copy them into it or commit them");
+    expect(prompt).toContain("node /h/p/runs/1/pinned-guards/bin/factory.mjs <command>");
   });
 
   it("uses the project's own Lead when it has one, else the plugin's", () => {
@@ -92,10 +109,10 @@ describe("classifyRun", () => {
 });
 
 describe("runJob", () => {
-  it("finishes, links the PR on the issue and records the spend", () => {
+  it("finishes, tells the owner, posts nothing to the project and records the spend in the home", () => {
     const root = mkdtempSync(join(tmpdir(), "job-"));
     const d = deps([result({ subtype: "success", is_error: false, total_cost_usd: 2.5, result: "Done." })]);
-    const r = runJob(root, issue, budgets, d);
+    const r = runJob(at(root), issue, budgets, d);
     expect(r).toMatchObject({
       status: "done",
       attempts: 1,
@@ -103,33 +120,35 @@ describe("runJob", () => {
       pullRequest: "https://github.com/o/r/pull/7",
     });
     expect(d.log.join("\n")).toContain("Pull request ready: https://github.com/o/r/pull/7");
-    expect(readLedger(root)).toEqual([{ day: "2026-12-18", issue: 42, costUsd: 2.5, status: "done" }]);
+    expect(readLedger(join(root, "home"))).toEqual([
+      { day: "2026-12-18", issue: 42, costUsd: 2.5, status: "done" },
+    ]);
   });
 
   it("stops cleanly on the job budget, warns the owner and does not retry", () => {
     const root = mkdtempSync(join(tmpdir(), "job-"));
     const d = deps([result({ subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 5 })]);
-    const r = runJob(root, issue, budgets, d);
+    const r = runJob(at(root), issue, budgets, d);
     expect(r).toMatchObject({ status: "budget_exceeded", attempts: 1 });
     expect(d.log.some((l) => l.startsWith("notify budget_warning"))).toBe(true);
   });
 
   it("pauses when the approval bridge left its marker, and ignores a stale one", () => {
     const root = mkdtempSync(join(tmpdir(), "job-"));
-    mkdirSync(join(root, ".factory", "state"), { recursive: true });
-    writeFileSync(pauseMarker(root), "{}\n"); // left over from an earlier run: must not count
+    mkdirSync(join(root, "home", "state"), { recursive: true });
+    writeFileSync(pauseMarker(join(root, "home")), "{}\n"); // left over from an earlier run: must not count
     const interrupted = result({ subtype: "error_during_execution", is_error: true, total_cost_usd: 1 });
     const d = deps([]);
     let calls = 0;
     d.claude = () => {
       calls++;
-      expect(existsSync(pauseMarker(root))).toBe(false);
+      expect(existsSync(pauseMarker(join(root, "home")))).toBe(false);
       if (calls === 1)
         return result({ subtype: "error_during_execution", is_error: true, total_cost_usd: 1 });
-      writeFileSync(pauseMarker(root), "{}\n"); // the bridge stopped this attempt for the owner
+      writeFileSync(pauseMarker(join(root, "home")), "{}\n"); // the bridge stopped this attempt for the owner
       return interrupted;
     };
-    const r = runJob(root, issue, budgets, d);
+    const r = runJob(at(root), issue, budgets, d);
     expect(r).toMatchObject({ status: "paused", attempts: 2 });
   });
 
@@ -139,25 +158,35 @@ describe("runJob", () => {
       result({ subtype: "error_during_execution", is_error: true, total_cost_usd: 1 }),
       result({ subtype: "success", is_error: false, total_cost_usd: 1 }),
     ]);
-    const r = runJob(root, issue, budgets, d);
+    const r = runJob(at(root), issue, budgets, d);
     expect(r).toMatchObject({ status: "done", attempts: 2, costUsd: 2 });
     expect(d.budgetsSeen).toEqual(["5.00", "4.00"]);
   });
 
   it("never lets one job spend past the daily cap", () => {
     const root = mkdtempSync(join(tmpdir(), "job-"));
-    runJob(root, issue, budgets, deps([result({ subtype: "success", is_error: false, total_cost_usd: 6 })]));
+    runJob(
+      at(root),
+      issue,
+      budgets,
+      deps([result({ subtype: "success", is_error: false, total_cost_usd: 6 })]),
+    );
     const d = deps([result({ subtype: "success", is_error: false, total_cost_usd: 1 })]);
-    runJob(root, { ...issue, number: 43 }, budgets, d);
+    runJob(at(root), { ...issue, number: 43 }, budgets, d);
     expect(d.budgetsSeen).toEqual(["2.00"]);
-    expect(spentOn(readLedger(root), "2026-12-18")).toBe(7);
+    expect(spentOn(readLedger(join(root, "home")), "2026-12-18")).toBe(7);
   });
 
   it("refuses to start once the day's budget is spent", () => {
     const root = mkdtempSync(join(tmpdir(), "job-"));
-    runJob(root, issue, budgets, deps([result({ subtype: "success", is_error: false, total_cost_usd: 8 })]));
+    runJob(
+      at(root),
+      issue,
+      budgets,
+      deps([result({ subtype: "success", is_error: false, total_cost_usd: 8 })]),
+    );
     const d = deps([]);
-    const r = runJob(root, { ...issue, number: 43 }, budgets, d);
+    const r = runJob(at(root), { ...issue, number: 43 }, budgets, d);
     expect(r).toMatchObject({ status: "refused_daily_cap", attempts: 0 });
     expect(d.budgetsSeen).toEqual([]);
     expect(d.log.join("\n")).toContain("Daily cap reached");
@@ -165,8 +194,13 @@ describe("runJob", () => {
 
   it("keeps each attempt's output for later inspection", () => {
     const root = mkdtempSync(join(tmpdir(), "job-"));
-    runJob(root, issue, budgets, deps([result({ subtype: "success", is_error: false, total_cost_usd: 1 })]));
-    const runs = readFileSync(join(root, ".factory", "runs", "ledger.jsonl"), "utf8");
+    runJob(
+      at(root),
+      issue,
+      budgets,
+      deps([result({ subtype: "success", is_error: false, total_cost_usd: 1 })]),
+    );
+    const runs = readFileSync(join(root, "home", "runs", "ledger.jsonl"), "utf8");
     expect(runs).toContain('"issue":42');
   });
 });

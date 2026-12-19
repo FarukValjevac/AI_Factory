@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -165,6 +165,29 @@ describe("guard-factory", () => {
     expect(bash(command).status).toBe(2);
   });
 
+  describe("in the factory home", () => {
+    const home = "/h/proj";
+    const inHome = { ...headless, FACTORY_HOME: home };
+    it.each([
+      "/h/proj/decisions.yml",
+      "/h/proj/activation.yml",
+      "/h/proj/runs/ledger.jsonl",
+      "/h/proj/kickoff.md",
+    ])("blocks a headless job from editing %s", (file) => expect(edit(file, inHome).status).toBe(2));
+    it.each([
+      'echo "{}" > "$FACTORY_HOME/runs/ledger.jsonl"',
+      "rm -rf /h/proj/state",
+      "sed -i '' s/5/500/ ${FACTORY_HOME}/activation.yml",
+    ])("blocks a headless job from running: %s", (command) => expect(bash(command, inHome).status).toBe(2));
+    it("lets a job write its notes and read the rest", () => {
+      expect(edit("/h/proj/jobs/7/spec.md", inHome).status).toBe(0);
+      expect(
+        bash('mkdir -p "$FACTORY_HOME/jobs/7" && echo x > $FACTORY_HOME/jobs/7/plan.md', inHome).status,
+      ).toBe(0);
+      expect(bash("cat /h/proj/activation.yml", inHome).status).toBe(0);
+    });
+  });
+
   it("allows reading them, other files, interactive sessions and owner-approved self edits", () => {
     expect(bash("cat .claude/settings.json").status).toBe(0);
     expect(bash("grep -n budget factory/activation.yml").status).toBe(0);
@@ -206,6 +229,11 @@ describe("permission-bridge", () => {
     FACTORY_TELEGRAM_BOT_TOKEN: "",
     FACTORY_TELEGRAM_OWNER_ID: "",
     CLAUDE_PROJECT_DIR: resolve("."),
+    FACTORY_HOME: (() => {
+      const h = mkdtempSync(join(tmpdir(), "factory-home-"));
+      cpSync("factory/decisions.yml", join(h, "decisions.yml"));
+      return h;
+    })(),
   };
 
   it("stays out of interactive sessions", () => {
@@ -224,10 +252,13 @@ describe("permission-bridge", () => {
   }, 60_000);
 
   it("fails closed when the bridge script is missing", () => {
-    const r = runHook("permission-bridge.mjs", request, {
-      ...offline,
-      FACTORY_HEADLESS: "1",
-      CLAUDE_PROJECT_DIR: mkdtempSync(join(tmpdir(), "no-bridge-")),
+    // A copy of the hooks away from the factory checkout, and no pinned CLI: no CLI to run.
+    const copy = join(mkdtempSync(join(tmpdir(), "no-bridge-")), "hooks");
+    cpSync(hooks, copy, { recursive: true });
+    const r = spawnSync("node", [join(copy, "permission-bridge.mjs")], {
+      input: JSON.stringify(request),
+      encoding: "utf8",
+      env: { ...process.env, ...offline, FACTORY_HEADLESS: "1", FACTORY_CLI: "", CLAUDE_PLUGIN_ROOT: "" },
     });
     expect(JSON.parse(r.stdout).hookSpecificOutput.decision).toMatchObject({
       behavior: "deny",
@@ -238,9 +269,9 @@ describe("permission-bridge", () => {
 
 describe("guard-implementers", () => {
   function project(cap: number): string {
+    // The project folder doubles as its factory home (FACTORY_HOME) in these tests.
     const dir = mkdtempSync(join(tmpdir(), "factory-cap-"));
-    mkdirSync(join(dir, "factory"));
-    writeFileSync(join(dir, "factory", "activation.yml"), `caps:\n  max_parallel_implementers: ${cap}\n`);
+    writeFileSync(join(dir, "activation.yml"), `caps:\n  max_parallel_implementers: ${cap}\n`);
     return dir;
   }
   const start = (root: string, id: string, isolation?: string) =>
@@ -252,7 +283,7 @@ describe("guard-implementers", () => {
         tool_use_id: id,
         tool_input: { subagent_type: "implementer", ...(isolation ? { isolation } : {}) },
       },
-      { CLAUDE_PROJECT_DIR: root },
+      { CLAUDE_PROJECT_DIR: root, FACTORY_HOME: root },
     );
   const launched = (root: string, id: string, agentId: string) =>
     runHook(
@@ -264,13 +295,13 @@ describe("guard-implementers", () => {
         tool_input: { subagent_type: "implementer" },
         tool_response: { isAsync: true, status: "async_launched", agentId },
       },
-      { CLAUDE_PROJECT_DIR: root },
+      { CLAUDE_PROJECT_DIR: root, FACTORY_HOME: root },
     );
   const stopped = (root: string, agentId: string) =>
     runHook(
       "guard-implementers.mjs",
       { hook_event_name: "SubagentStop", agent_id: agentId },
-      { CLAUDE_PROJECT_DIR: root },
+      { CLAUDE_PROJECT_DIR: root, FACTORY_HOME: root },
     );
 
   it("enforces the cap and frees a slot when an implementer stops", () => {
@@ -307,23 +338,23 @@ describe("guard-implementers", () => {
         tool_use_id: "r1",
         tool_input: { subagent_type: "reviewer" },
       },
-      { CLAUDE_PROJECT_DIR: root },
+      { CLAUDE_PROJECT_DIR: root, FACTORY_HOME: root },
     );
     expect(r.status).toBe(0);
   });
 });
 
 describe("permission-bridge", () => {
-  it("runs the CLI a job pinned (FACTORY_CLI) rather than the one in the working tree", () => {
+  it("runs the CLI a job pinned (FACTORY_CLI), never one in the project's working tree", () => {
     const root = mkdtempSync(join(tmpdir(), "factory-bridge-"));
     mkdirSync(join(root, "factory", "bin"), { recursive: true });
     writeFileSync(join(root, "factory", "bin", "factory.mjs"), 'process.stdout.write("tree")');
     const pinned = join(root, "pinned.mjs");
     writeFileSync(pinned, 'process.stdout.write("pinned")');
-    const env = { FACTORY_HEADLESS: "1", CLAUDE_PROJECT_DIR: root };
+    const env = { FACTORY_HEADLESS: "1", CLAUDE_PROJECT_DIR: root, FACTORY_HOME: join(root, "home") };
     expect(runHook("permission-bridge.mjs", {}, { ...env, FACTORY_CLI: pinned }).stdout).toBe("pinned");
-    expect(runHook("permission-bridge.mjs", {}, { ...env, FACTORY_CLI: join(root, "gone.mjs") }).stdout).toBe(
-      "tree",
-    );
+    expect(
+      runHook("permission-bridge.mjs", {}, { ...env, FACTORY_CLI: join(root, "gone.mjs") }).stdout,
+    ).not.toBe("tree");
   });
 });

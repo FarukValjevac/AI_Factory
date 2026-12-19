@@ -194,15 +194,21 @@ export function readDecisions(text: string): string[] {
     .filter((l) => l && !l.startsWith("#"));
 }
 
-export type Exec = (cmd: string, args: string[], cwd: string, timeoutMs: number) => SpawnSyncReturns<string>;
+export type Exec = (
+  cmd: string,
+  args: string[],
+  cwd: string,
+  timeoutMs: number,
+  env?: Record<string, string>,
+) => SpawnSyncReturns<string>;
 
-export const defaultExec: Exec = (cmd, args, cwd, timeoutMs) =>
+export const defaultExec: Exec = (cmd, args, cwd, timeoutMs, env = {}) =>
   spawnSync(cmd, args, {
     cwd,
     encoding: "utf8",
     timeout: timeoutMs,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, FACTORY_EVAL: "1" },
+    env: { ...process.env, FACTORY_EVAL: "1", ...env },
   });
 
 /** `effort:` from each agent file's front matter, keyed by agent name ("lead" for lead.md). */
@@ -279,7 +285,11 @@ export function runTask(
     },
   });
   try {
-    const run = exec("claude", buildClaudeArgs(task, opts), work, opts.timeoutMs ?? 45 * 60_000);
+    // The workdir's factory/ stands in for the project's factory home: notes go to factory/jobs/.
+    const run = exec("claude", buildClaudeArgs(task, opts), work, opts.timeoutMs ?? 45 * 60_000, {
+      FACTORY_HOME: join(work, "factory"),
+      FACTORY_CLI: join(work, "factory", "bin", "factory.mjs"),
+    });
     const usage = parseClaudeOutput(run.stdout ?? "");
     const { calls } = parseStream(run.stdout ?? "", agentEfforts(work));
     const decisionsFile = join(work, "EVAL_DECISIONS.md");
@@ -293,6 +303,7 @@ export function runTask(
       "--",
       ".",
       ":(exclude).factory",
+      ":(exclude)factory/jobs",
       ":(exclude)EVAL_DECISIONS.md",
     );
     const checks = runChecks(task, work);
@@ -305,7 +316,7 @@ export function runTask(
       usage,
       interventions: decisions.length,
       decisions,
-      reviewRounds: globSync(".factory/jobs/*/review-*.md", { cwd: work }).length,
+      reviewRounds: globSync("factory/jobs/*/review-*.md", { cwd: work }).length,
       byAgent: totalsByAgent(calls),
       cacheBreaks: findCacheBreaks(calls),
       calls,

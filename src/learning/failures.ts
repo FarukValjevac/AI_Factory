@@ -62,12 +62,12 @@ export function ciFailures(runs: WorkflowRun[]): Failure[] {
     }));
 }
 
-/** Blocker and major findings of reviews that asked for changes. */
-export function reviewFailures(root: string, recent: Recent): Failure[] {
+/** Blocker and major findings of reviews that asked for changes, from the job notes in a factory home. */
+export function reviewFailures(home: string, recent: Recent): Failure[] {
   const out: Failure[] = [];
-  for (const file of globSync(".factory/jobs/*/review-*.md", { cwd: root }).sort()) {
+  for (const file of globSync("jobs/*/review-*.md", { cwd: home }).sort()) {
     if (!recent(file)) continue;
-    const text = readFileSync(join(root, file), "utf8");
+    const text = readFileSync(join(home, file), "utf8");
     if (!/^changes-requested\s*$/m.test(text)) continue;
     const findings = text
       .split("\n")
@@ -90,12 +90,12 @@ export function reviewFailures(root: string, recent: Recent): Failure[] {
   return out;
 }
 
-/** Decisions where the owner did not take the factory's recommendation, or asked to discuss. */
-export function overrideFailures(root: string, recent: Recent): Failure[] {
+/** Decisions in a factory home's log where the owner did not take the recommendation, or asked to discuss. */
+export function overrideFailures(home: string, recent: Recent): Failure[] {
   const out: Failure[] = [];
-  for (const file of globSync("docs/decisions/*.md", { cwd: root }).sort()) {
+  for (const file of globSync("decision-log/*.md", { cwd: home }).sort()) {
     if (!recent(file)) continue;
-    const text = readFileSync(join(root, file), "utf8");
+    const text = readFileSync(join(home, file), "utf8");
     const outcome = text.match(/^- Outcome: (.+)$/m)?.[1] ?? "";
     const overridden =
       (outcome.startsWith("Chose") && !outcome.includes("(the recommendation)")) ||
