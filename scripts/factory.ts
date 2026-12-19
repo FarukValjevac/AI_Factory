@@ -9,6 +9,8 @@
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 //   npm run factory -- kickoff [--list]       settle the project's formalities with the owner (Telegram); --list only prints the open ones
 //   npm run factory -- kickoff-answer <id> <answer>  record one kickoff answer given in the session
+//   npm run factory -- listen                 Telegram hub: owner messages → prompts (stdout), /usage, /status, alerts
+//   npm run factory -- inbox-ack <id>         mark a Telegram prompt as picked up by the session
 //   npm run factory -- projects [--json]      every registered project: status, milestone, jobs, cost, open work
 //   npm run factory -- projects add <owner/repo> [--name n] [--path p] [--status s] [--milestone m]
 //   npm run factory -- projects set <name> [--status s] [--milestone m]
@@ -18,10 +20,27 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
+import { escapeHtml } from "../src/decisions/card.js";
 import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
 import { classify, loadDecisionPolicy, policyRoot } from "../src/decisions/policy.js";
-import { telegram, telegramConfigFromEnv } from "../src/telegram/client.js";
+import { telegram, telegramConfigFromEnv, type TelegramConfig } from "../src/telegram/client.js";
+import {
+  ackInbox,
+  addToInbox,
+  classifyIncoming,
+  ensureSpool,
+  HELP_TEXT,
+  hubAlive,
+  parseUsage,
+  spoolDir,
+  spoolGetUpdates,
+  spoolUpdate,
+  unacked,
+  usageAlerts,
+  usageSummary,
+  writeHeartbeat,
+} from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadActivation } from "../src/config/activation.js";
 import { pauseMarker, runJob } from "../src/jobs/job.js";
@@ -86,6 +105,13 @@ function readProjectImage(path: string): Uint8Array {
     throw new Error(`example image ${path} is outside the project`);
   if (!existsSync(full)) throw new Error(`example image ${path} does not exist`);
   return readFileSync(full);
+}
+
+/** A Telegram client; while the hub runs, updates come from its spool (a bot allows only one poller). */
+function tgClient(cfg: TelegramConfig) {
+  const tg = telegram(cfg);
+  const dir = spoolDir();
+  return hubAlive(dir, new Date()) ? { ...tg, getUpdates: spoolGetUpdates(dir) } : tg;
 }
 
 const cliFactoryDir = () => factorySource(dirname(fileURLToPath(import.meta.url)));
@@ -158,7 +184,7 @@ function client() {
     });
     process.exit(3);
   }
-  return telegram(cfg);
+  return tgClient(cfg);
 }
 
 switch (command) {
@@ -267,7 +293,7 @@ switch (command) {
     };
     const activation = loadActivation(root);
     const tgConfig = telegramConfigFromEnv();
-    const tg = tgConfig ? telegram(tgConfig) : undefined;
+    const tg = tgConfig ? tgClient(tgConfig) : undefined;
     const pending: Promise<unknown>[] = [];
     const result = runJob(
       root,
@@ -301,6 +327,17 @@ switch (command) {
       },
       activation.jobs.extra_allowed_tools,
     );
+    if (tg && result.status !== "done" && result.status !== "paused") {
+      const hint = result.costUsd === 0 ? " Cost $0: likely the Claude usage limit; send /usage." : "";
+      pending.push(
+        notifyOwner(
+          tg,
+          "job_stopped",
+          `Job #${n} ${result.status}: ${result.summary.slice(0, 300)}${hint}`,
+          projectRepo(),
+        ),
+      );
+    }
     await Promise.allSettled(pending);
     out(result);
     process.exit(result.status === "done" ? 0 : result.status === "paused" ? 5 : 1);
@@ -311,7 +348,7 @@ switch (command) {
     const req = JSON.parse(readFileSync(0, "utf8")) as PermissionRequest;
     const tgConfig = telegramConfigFromEnv();
     process.stdout.write(
-      JSON.stringify(await answerPermission(root, req, tgConfig ? telegram(tgConfig) : undefined)),
+      JSON.stringify(await answerPermission(root, req, tgConfig ? tgClient(tgConfig) : undefined)),
     );
     break;
   }
@@ -356,7 +393,7 @@ switch (command) {
       out({ status: "not_configured", open });
       process.exit(3);
     }
-    const tg = telegram(tgConfig);
+    const tg = tgClient(tgConfig);
     const policy = loadDecisionPolicy(policyRoot(root));
     const result = await runKickoff(root, questions, {
       ask: (q) =>
@@ -378,6 +415,104 @@ switch (command) {
     recordAnswer(root, q, words.join(" "), "session", today());
     const open = openQuestions(root, loadQuestions(root, cliFactoryDir())).map((x) => x.id);
     out({ status: open.length ? "recorded" : "complete", id, open });
+    break;
+  }
+  case "listen": {
+    const cfg = telegramConfigFromEnv();
+    if (!cfg) {
+      out({ status: "not_configured" });
+      process.exit(3);
+    }
+    const tg = telegram(cfg); // the hub itself polls Telegram directly
+    const dir = spoolDir();
+    ensureSpool(dir);
+    if (hubAlive(dir, new Date())) {
+      console.error(`Another hub is running (heartbeat in ${dir}/hub.json).`);
+      process.exit(1);
+    }
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const say = (html: string) => tg.sendMessage(html).catch((e: Error) => console.error(e.message));
+    const readUsage = (): string | undefined => {
+      const r = spawnSync("claude", ["-p", "/usage", "--output-format", "json", "--no-session-persistence"], {
+        cwd: dir,
+        encoding: "utf8",
+        timeout: 120_000,
+      });
+      try {
+        return r.status === 0 ? (JSON.parse(r.stdout) as { result?: string }).result : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    const bin = join(cliFactoryDir(), "bin", "factory.mjs");
+    const alerted = new Set<string>();
+    const stalled = new Set<number>();
+    let usageFailed = false;
+    let lastUsage = 0;
+    let offset = 0;
+    console.log("HUB listening");
+    for (;;) {
+      const now = new Date();
+      writeHeartbeat(dir, now);
+      let batch;
+      try {
+        batch = await tg.getUpdates(offset, 25);
+      } catch (e) {
+        console.error((e as Error).message);
+        await sleep(5000);
+        continue;
+      }
+      offset = batch.nextOffset;
+      for (const u of batch.updates) {
+        spoolUpdate(dir, u);
+        const c = classifyIncoming(u);
+        if (c.kind === "prompt") {
+          const item = addToInbox(dir, c.text, new Date());
+          console.log(`PROMPT ${item.id} ${JSON.stringify(item.text)}`);
+          await say(`📥 Passed to Claude (prompt ${item.id}).`);
+        } else if (c.kind === "command" && c.name === "help") {
+          await say(HELP_TEXT);
+        } else if (c.kind === "command" && c.name === "usage") {
+          const t = readUsage();
+          await say(
+            t
+              ? `<pre>${escapeHtml(usageSummary(t))}</pre>`
+              : "Could not read the usage: is Claude Code logged in?",
+          );
+        } else if (c.kind === "command" && c.name === "status") {
+          const r = spawnSync(process.execPath, [bin, "projects"], {
+            cwd: root,
+            encoding: "utf8",
+            timeout: 120_000,
+          });
+          await say(`<pre>${escapeHtml((r.stdout || r.stderr || "no projects").slice(0, 3500))}</pre>`);
+        }
+      }
+      for (const i of unacked(dir, new Date(), 5 * 60_000)) {
+        if (stalled.has(i.id)) continue;
+        stalled.add(i.id);
+        await say(
+          `⏳ Claude has not picked up your message (prompt ${i.id}) for 5 minutes: the session may have stopped or be busy. /usage shows whether the limit is the reason.`,
+        );
+      }
+      if (Date.now() - lastUsage > 20 * 60_000) {
+        lastUsage = Date.now();
+        const t = readUsage();
+        if (!t && !usageFailed)
+          await say("⚠️ Could not read the Claude usage: Claude Code may not be running or logged in.");
+        usageFailed = !t;
+        for (const a of t ? usageAlerts(parseUsage(t), alerted) : []) await say(escapeHtml(a));
+      }
+    }
+  }
+  case "inbox-ack": {
+    const id = Number(args[0]);
+    if (!Number.isInteger(id) || id <= 0) {
+      console.error("usage: factory inbox-ack <prompt-id>");
+      process.exit(2);
+    }
+    ackInbox(spoolDir(), id, new Date());
+    out({ status: "acked", id });
     break;
   }
   case "projects": {
@@ -492,7 +627,7 @@ switch (command) {
       break;
     }
     const tgConfig = telegramConfigFromEnv();
-    const tg = tgConfig ? telegram(tgConfig) : undefined;
+    const tg = tgConfig ? tgClient(tgConfig) : undefined;
     const pending: Promise<unknown>[] = [];
     const result = runWeekly(root, role, items, loadActivation(root).budgets.job_max_usd, {
       claude: claudeHeadless,
@@ -537,7 +672,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | lead-prompt | telegram-whoami | kickoff [--list] | kickoff-answer <id> <answer> | projects [add|set]",
+      "usage: npm run factory -- decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | lead-prompt | telegram-whoami | kickoff [--list] | kickoff-answer <id> <answer> | listen | inbox-ack <id> | projects [add|set]",
     );
     process.exit(2);
 }

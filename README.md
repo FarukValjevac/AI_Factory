@@ -69,6 +69,11 @@ Pick one of two ways:
 
 The factory sends a Telegram card only when `factory/decisions.yml` says the decision is yours (scope, architecture, new dependencies, spending, merging, deploying). Each card has options, a recommendation and often a diagram. Tap an option, or _Discuss_ to reply in text. No answer means the work pauses; it never picks for you. Every answer is logged in `docs/decisions/`. ✅ (after Step 1c; without Telegram the Lead asks in the terminal instead)
 
+- **Talk to the factory from Telegram (hub):** run `node factory/bin/factory.mjs listen` on the machine where Claude Code runs (keep it running, e.g. `nohup … &`). It is then the only program that reads the decision bot; decision cards read its spool. ✅
+  - Any text you send goes to the Claude session as a prompt (printed as `PROMPT <id> "<text>"`; the session watches the hub's output and runs `factory inbox-ack <id>` when it picks one up). The bot confirms with "📥 Passed to Claude".
+  - `/usage`: Claude Code's usage (session and week, reset times). `/status`: the projects in `factory/projects.yml`. `/help`.
+  - Alerts without asking: session or weekly usage at 90 % and 100 % (checked every 20 minutes), a message nobody picked up within 5 minutes (the session stopped or is stuck), and every job that ends `failed` or `budget_exceeded`.
+  - Files: `~/.local/state/ai-factory/telegram/` (or `FACTORY_TELEGRAM_SPOOL`), readable only by you.
 - **Links:** every `#123`, `Repo#123` or `owner/repo#123` in a card or FYI is a link to that issue or pull request. ✅
 - **Design questions** (`design_choice`) come with a picture per option, e.g. a screenshot of each variant, sent above the card. A design card without an example for every option is refused before anything is sent. Cards add pictures with `examples: [{ "option": 0, "image": "docs/design/a.png", "note": "…" }]` (png, jpg or webp inside the project). ✅
 
