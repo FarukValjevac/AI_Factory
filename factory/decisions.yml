@@ -50,3 +50,4 @@ never:
   - event: test_fix_within_task
   - event: refactor_within_task
   - event: dependency_patch_update
+  - event: temp_cleanup # an agent removing its own scratch folder under the system temp dir
