@@ -9,17 +9,45 @@ export interface PermissionRequest {
 const text = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v ?? ""));
 
 /** Maps a tool call to an event in factory/decisions.yml. Unknown calls fall to the policy's default (ask). */
-export function eventFor(req: PermissionRequest): string {
+export function eventFor(req: PermissionRequest, tmpdir = process.env.TMPDIR): string {
   const cmd = text(req.tool_input.command);
   if (req.tool_name === "Bash") {
-    if (/\brm\s+-[a-z]*[rR][a-z]*\b|\b(git\s+clean|drop\s+(table|database)|truncate\s+table)\b/i.test(cmd))
-      return "delete_data";
+    const recursiveRm = /\brm\s+-[a-z]*[rR][a-z]*\b/i.test(cmd);
+    if (/\b(git\s+clean|drop\s+(table|database)|truncate\s+table)\b/i.test(cmd)) return "delete_data";
+    if (recursiveRm && !onlyTempTargets(cmd, tmpdir)) return "delete_data";
     if (/\bgit\s+push\b.*\b(main|master)\b|\bgh\s+pr\s+merge\b/.test(cmd)) return "merge_to_main";
     if (/\b(npm|pnpm|yarn)\s+(install|i|add)\s+(?!-)[^\s]|\bpip\s+install\b|\bcargo\s+add\b/.test(cmd))
       return "new_dependency";
     if (/\b(deploy|kubectl|terraform\s+apply|fly\s+deploy|vercel)\b/.test(cmd)) return "deploy";
+    if (recursiveRm) return "temp_cleanup";
   }
   return "tool_permission";
+}
+
+/**
+ * True when every `rm` in the command removes only subfolders of the system temp directory: an agent clearing its
+ * own scratch copy is not data loss. Paths with `..`, variables or the temp root itself do not count.
+ */
+export function onlyTempTargets(cmd: string, tmpdir?: string): boolean {
+  const roots = ["/tmp/", "/private/tmp/", "/var/folders/"];
+  if (tmpdir && tmpdir.startsWith("/")) roots.push(tmpdir.endsWith("/") ? tmpdir : `${tmpdir}/`);
+  const calls = [...cmd.matchAll(/(?:^|[;&|(]\s*|\s)rm((?:\s+[^\s;&|)]+)+)/g)];
+  if (!calls.length) return false;
+  return calls.every((m) => {
+    const targets = m[1]!
+      .trim()
+      .split(/\s+/)
+      .filter((t) => !t.startsWith("-"));
+    return (
+      targets.length > 0 &&
+      targets.every((t) => {
+        const p = t.replace(/^["']|["']$/g, "");
+        return (
+          !p.includes("..") && !/[$`~]/.test(p) && roots.some((r) => p.startsWith(r) && p.length > r.length)
+        );
+      })
+    );
+  });
 }
 
 /** Events where the safer answer is no: the card recommends Deny. */
