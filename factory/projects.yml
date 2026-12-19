@@ -5,7 +5,7 @@ projects:
     repo: FarukValjevac/sharexp
     path: ../../sharexp
     status: in_progress
-    milestone: M1 accounts and groups (sharexp#23)
+    milestone: M2 expenses and splitting (sharexp#39)
     started: 2026-12-18
   - name: AI_Factory
     repo: FarukValjevac/AI_Factory

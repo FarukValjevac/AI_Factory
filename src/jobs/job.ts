@@ -134,7 +134,7 @@ export function jobPrompt(issue: Issue, day: string, skillsDir = false, home?: s
     issue.body.trim() || "(no description)",
     "",
     `Deliver it as a pull request: branch ${issue.number}-<slug> (a slug from the issue, no other words), body with "Closes #${issue.number}", every check green.`,
-    "Never merge into the default branch: the owner merges that pull request. Task pull requests into this job's own branch may be merged once approved (gh pr merge --squash --delete-branch). Before finishing, remove the worktrees and local branches this job created. Decisions that are the owner's go through decision cards.",
+    "Never merge into the default branch: the owner merges that pull request. Task pull requests into this job's own branch may be merged once approved (gh pr merge --squash --delete-branch). Before finishing, remove the worktrees and local branches this job created, and stop the containers it started (docker compose down). Decisions that are the owner's go through decision cards.",
     ...(home
       ? [
           `Job notes (spec, plan, reviews, cards): ${join(homePaths.jobs(home), String(issue.number))}/, outside the repository: never copy them into it or commit them. Templates: ${homePaths.templates(home)}/, golden examples: ${join(home, "golden-examples")}/, policy: ${homePaths.decisions(home)} and ${homePaths.activation(home)}. The factory CLI (<cli> in the instructions): node ${cli ?? "$FACTORY_CLI"} <command>, with the path written out.`,
