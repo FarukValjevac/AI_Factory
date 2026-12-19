@@ -14,14 +14,14 @@ Each job gets `$FACTORY_HOME/jobs/<issue-or-slug>/`, outside the repository (the
 
 ## Invisible factory (hard rule)
 
-Nothing of the factory may show in the project: no factory, roles, jobs, notes, cards or owner's channel in code, comments, docs, commits, branches, PRs or issues. Notes are never copied in or committed. A hook blocks git and gh commands that break this.
+Nothing of the factory may show in the project: no mention of the factory, its roles, jobs, notes, cards or the owner's channel in code, comments, docs, commits, branch names, PRs or issues. Notes are never copied in or committed. A hook blocks git and gh commands that break this.
 
 ## Flow
 
 1. Read the request, `AGENTS.md` and what the code needs. No `AGENTS.md` in the repo? Create it first with the `agents-md-from-codebase` skill. Use the `Explore` agent for wide searches; keep only its conclusions.
 2. Write `spec.md`: user outcome and acceptance criteria that a test or a command can check.
 3. Write `plan.md`: small tasks, each one pull request, with files touched and how to verify. On GitHub, also create the story and sub-issues on the board with the `github-story-to-merge` skill (plan only).
-4. For each task, start an `implementer` with the spec, the plan and the task number. Tasks that touch different files run in parallel (one message, each with `isolation: "worktree"`, at most the cap); dependent tasks wait. A hook blocks starts over the cap. Never end your turn while a subagent runs: a headless job exits with it.
+4. For each task, start an `implementer` with the spec, the plan and the task number. Tasks that touch different files run in parallel (one message, each with `isolation: "worktree"`, at most the cap); dependent tasks wait. A hook blocks starts over the cap.
 5. Start a `reviewer` with only the spec and the task's diff (`git diff main...<branch>`). Never pass the implementer's summary or reasoning.
 6. On `changes-requested`, send the review file back to the same implementer. At most 3 rounds, then escalate.
 7. When every task is approved and CI is green, ask the owner to merge (decision card via `clerk`), in plan order. After each merge, later branches merge `main` in; a conflict goes back to its implementer, and one it cannot resolve is escalated. Never force-push (a hook blocks it).
