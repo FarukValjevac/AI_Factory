@@ -5,5 +5,10 @@ projects:
     repo: FarukValjevac/sharexp
     path: ../../sharexp
     status: in_progress
-    milestone: M0 kickoff and stack skill
+    milestone: M1 accounts and groups (sharexp#23)
     started: 2026-12-18
+  - name: AI_Factory
+    repo: FarukValjevac/AI_Factory
+    path: ..
+    status: planned
+    started: 2026-12-19
