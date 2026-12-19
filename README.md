@@ -121,6 +121,8 @@ Once a week the Agent Coach turns failures into fixes and the Context Gardener t
 
 Requires Node.js ≥ 22.
 
+**Releasing to projects:** projects get roles, hooks and commands through the plugin, and `claude plugin update factory@ai-factory` only installs a **new version**. Bump `version` in `package.json`, `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` (a test keeps them equal) with every change that ships in the plugin, then run the update in each project (`--scope project`).
+
 ```sh
 npm ci
 npm run check   # format, lint, typecheck, tests, context budgets: the same gates CI runs
