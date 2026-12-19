@@ -78,7 +78,7 @@ export function escapeHtml(s: string): string {
 export function linkRefs(text: string, repo?: string): string {
   const owner = repo?.split("/")[0];
   return escapeHtml(text).replace(
-    /(^|[\s(\[,;:])(?:([\w.-]+)\/)?([\w.-]+)?#(\d+)\b/g,
+    /(^|[\s([,;:])(?:([\w.-]+)\/)?([\w.-]+)?#(\d+)\b/g,
     (whole, pre: string, o: string | undefined, name: string | undefined, n: string) => {
       const target = name ? `${o ?? owner ?? ""}/${name}` : repo;
       if (!target || target.startsWith("/")) return whole;
