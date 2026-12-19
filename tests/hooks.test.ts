@@ -22,6 +22,56 @@ function repoOn(branch: string): string {
   return dir;
 }
 
+/** A fake `gh` on PATH: `pr view` prints FAKE_BASE (or fails when it is "fail"), `repo view` prints main. */
+function fakeGh(): string {
+  const dir = mkdtempSync(join(tmpdir(), "fake-gh-"));
+  writeFileSync(
+    join(dir, "gh"),
+    '#!/bin/sh\nif [ "$1 $2" = "pr view" ]; then [ "$FAKE_BASE" = fail ] && exit 1; echo "$FAKE_BASE"; echo "$@" > "$FAKE_LOG"; exit 0; fi\nif [ "$1 $2" = "repo view" ]; then echo main; exit 0; fi\nexit 1\n',
+    { mode: 0o755 },
+  );
+  return dir;
+}
+
+describe("guard-main: merges in headless jobs", () => {
+  const ghDir = fakeGh();
+  const run = (command: string, base: string, headless = "1") => {
+    const log = join(mkdtempSync(join(tmpdir(), "gh-log-")), "args");
+    const r = runHook(
+      "guard-main.mjs",
+      { cwd: repoOn("2-m0"), tool_input: { command } },
+      { PATH: `${ghDir}:${process.env.PATH}`, FAKE_BASE: base, FAKE_LOG: log, FACTORY_HEADLESS: headless },
+    );
+    return { ...r, log };
+  };
+
+  it("allows merging a task PR into the job's own branch", () => {
+    const r = run("gh pr merge 9 --merge", "2-m0-foundation");
+    expect(r.status).toBe(0);
+    expect(spawnSync("cat", [r.log], { encoding: "utf8" }).stdout).toMatch(/^pr view 9 /);
+  });
+
+  it.each([
+    "gh pr merge 10 --squash",
+    "gh pr merge --squash --delete-branch",
+    "cd x && gh pr merge https://github.com/o/r/pull/3",
+  ])("blocks a merge into the default branch: %s", (command) => {
+    const r = run(command, "main");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/never merges into the default branch/);
+  });
+
+  it("fails closed when the base cannot be checked", () => {
+    const r = run("gh pr merge 9", "fail");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/could not check/);
+  });
+
+  it("leaves interactive sessions alone", () => {
+    expect(run("gh pr merge 10 --squash", "main", "0").status).toBe(0);
+  });
+});
+
 describe("guard-main", () => {
   it("blocks git commit on main", () => {
     const r = runHook("guard-main.mjs", { cwd: repoOn("main"), tool_input: { command: "git commit -m x" } });
