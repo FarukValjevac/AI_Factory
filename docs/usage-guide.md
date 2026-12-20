@@ -2,7 +2,7 @@
 
 The step-by-step guide for the person who runs the factory. ✅ = works today · 🚧 = planned, with the issue that delivers it. For an overview, see the [README](../README.md).
 
-> **CI paused (since 2026-12-18):** the account reached its GitHub Actions limit, so the automatic triggers in `.github/workflows/` are commented out and Dependabot opens no PRs. Until they are restored ([#152](https://github.com/FarukValjevac/AI_Factory/issues/152)), run the same checks locally before merging: `npm run check`, `npm audit --audit-level=high`, and `BASE_SHA=$(git merge-base origin/main HEAD) PR_BODY="$(gh pr view --json body -q .body)" npm run -s gate:pr`. Hands-off jobs from the `factory` label and the weekly Coach and Gardener do not run either; use `run-issue`, `coach` and `garden` from the terminal.
+> **CI:** pull requests and pushes to main run the checks, the factory gate, the title guardrail and the security scan on GitHub Actions. The jobs that use your Claude plan (hands-off `factory`-label jobs, the weekly Coach and Gardener) start only by hand from the Actions tab, or from the terminal with `run-issue`, `coach` and `garden`.
 
 ## Step 1: One-time setup
 

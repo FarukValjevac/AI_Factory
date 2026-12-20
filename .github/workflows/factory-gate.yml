@@ -6,9 +6,8 @@ name: Factory gate
 # CI PAUSED (2026-12-18): the account reached its GitHub Actions limit. Automatic triggers are commented
 # out; run checks locally (README "CI paused"). To restore, uncomment them and drop the added lines.
 on:
-  # pull_request:
-  #   types: [opened, edited, reopened, synchronize]
-  workflow_dispatch: # added while CI is paused
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
 
 permissions:
   contents: read

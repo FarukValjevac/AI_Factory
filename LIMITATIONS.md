@@ -24,5 +24,4 @@ What the AI Factory cannot do yet, stated plainly. Each limit links the issue or
 
 ## The repository itself
 
-- **CI is paused.** The account reached its GitHub Actions limit, so the workflows' triggers are commented out and the checks run locally (`npm run check`). They come back once the repository is public. Work: [#152](https://github.com/FarukValjevac/AI_Factory/issues/152).
-- **The weekly Coach and Gardener are off.** The Agent Coach (fixes from failures) and the Context Gardener (trims stale context) have their code and workflows, but their schedules are off with CI, and no scheduled run has been observed. Run them from the terminal (`coach`, `garden`). Work: [#48](https://github.com/FarukValjevac/AI_Factory/issues/48), part of [#46](https://github.com/FarukValjevac/AI_Factory/issues/46).
+- **The weekly Coach and Gardener are off.** The Agent Coach (fixes from failures) and the Context Gardener (trims stale context) have their code and workflows, but their schedules are off so they do not use the maintainer's plan unasked, and no scheduled run has been observed. Run them from the terminal (`coach`, `garden`). Work: [#48](https://github.com/FarukValjevac/AI_Factory/issues/48), part of [#46](https://github.com/FarukValjevac/AI_Factory/issues/46).
