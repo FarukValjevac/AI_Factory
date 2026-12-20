@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -68,7 +68,15 @@ describe("final acceptance", () => {
   it("passes a good change: tests, touched hidden scenarios and criteria", () => {
     writeFileSync(join(root, "total.mjs"), "export const total = (a, b) => a - b; // tidy\n");
     commit("job");
-    const r = finalAcceptance(options({ sha: git("rev-parse", "HEAD") }));
+    const evidenceDir = join(holdout, "..", `final-evidence-${Date.now()}`);
+    const r = finalAcceptance(
+      options({ sha: git("rev-parse", "HEAD"), evidenceDir, criteriaFile: "/h/jobs/42/criteria.json" }),
+    );
+    // every pass points to a file written during its check
+    expect(readFileSync(r.tests.evidence as string, "utf8")).toMatch(/^\$ node check.mjs\nexit 0/);
+    expect(readFileSync(join(r.hidden.evidence as string, "zero.log"), "utf8")).toContain("exit 0");
+    expect(r.criteria.evidence).toBe("/h/jobs/42/criteria.json");
+    expect(JSON.parse(readFileSync(r.evidence as string, "utf8")).passed).toBe(true);
     expect(r).toMatchObject({
       passed: true,
       tests: { status: "pass" },

@@ -80,7 +80,7 @@ The Implementer opens a pull request, CI runs every gate, and the Reviewer check
 - `ask`: you get **one merge card** with the evidence (tests, hidden scenarios, criteria, job cost) and a recommendation; _Merge_ squash-merges it, no answer pauses and nothing is merged.
 - `fyi` or `never`: it merges on its own **only when everything passed**; otherwise it stays open and you get a message with the evidence.
 
-`run-issue <n> --no-accept` skips this. The result JSON carries `acceptance` (`passed`, `merged`, `evidence`, `decision`).
+Every check leaves its evidence in the home: the test log and `final-acceptance.json` in `runs/<issue>-acceptance-<time>/`, the scenario logs in the holdout's `runs/`, and the job's `criteria.json`. `run-issue <n> --no-accept` skips this. The result JSON carries `acceptance` (`passed`, `merged`, `evidence`, `decision`).
 
 ## Step 5: Check how good the factory is
 

@@ -478,6 +478,8 @@ switch (command) {
             ? { dir: holdout, cfg: loadAcceptance(holdout) }
             : undefined,
           criteria: { ...crit, total: boxes.length, alreadyTicked: boxes.filter((b) => b.checked).length },
+          evidenceDir: join(homePaths.runs(home), `${n}-acceptance-${Date.now()}`),
+          criteriaFile: join(homePaths.jobs(home), String(n), "criteria.json"),
         });
         const evidence = evidenceLines(report);
         const merge = () =>
@@ -486,7 +488,11 @@ switch (command) {
             encoding: "utf8",
           }).status === 0;
         const policy = classify(loadHomePolicy(home), "merge_to_main");
-        acceptance = { passed: report.passed, merged: false, evidence };
+        acceptance = {
+          passed: report.passed,
+          merged: false,
+          evidence: [...evidence, `Evidence: ${report.evidence}`],
+        };
         if (policy.class === "ask") {
           if (tg) {
             const card = mergeCard(
