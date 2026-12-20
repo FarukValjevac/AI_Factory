@@ -14,6 +14,8 @@
 //   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
 //   npm run factory -- selfcheck              do the project's checks catch planted defects? (selfcheck.yml in the home);
 //                                             exit 0 all caught, 8 when one escapes
+//   npm run factory -- acceptance [--ref r] [--base b] [--all]   hidden scenarios touched by r (default HEAD) since
+//                                             b (default main); exit 0 pass or none, 9 fail
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 //   npm run factory -- kickoff [--list]       settle the project's formalities with the owner (Telegram); --list only prints the open ones
 //   npm run factory -- kickoff-answer <id> <answer>  record one kickoff answer given in the session
@@ -61,6 +63,7 @@ import {
 } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadSelfcheck, selfcheck } from "../src/selfcheck/selfcheck.js";
+import { changedFiles, holdoutDir, loadAcceptance, runAcceptance } from "../src/acceptance/acceptance.js";
 import {
   closeQuestion,
   findingHtml,
@@ -89,6 +92,7 @@ import {
   home as homePaths,
   homesBase,
   isInside,
+  projectName,
   projectRoot,
   remoteRepo,
 } from "../src/projects/home.js";
@@ -866,6 +870,27 @@ switch (command) {
       baselineMs: report.baseline.ms,
     });
     process.exit(report.escaped.length ? 8 : 0);
+    break;
+  }
+  case "acceptance": {
+    const flag = (name: string) => {
+      const i = args.indexOf(name);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    const ref = flag("--ref") ?? "HEAD";
+    const base = flag("--base") ?? "main";
+    const all = args.includes("--all");
+    const dir = holdoutDir(projectName(root, register()));
+    let report;
+    try {
+      const cfg = loadAcceptance(dir);
+      report = runAcceptance(root, dir, cfg, { ref, changed: all ? [] : changedFiles(root, base, ref), all });
+    } catch (e) {
+      console.error((e as Error).message);
+      process.exit(2);
+    }
+    out(report);
+    process.exit(report.status === "fail" ? 9 : 0);
     break;
   }
   case "telegram-whoami": {
