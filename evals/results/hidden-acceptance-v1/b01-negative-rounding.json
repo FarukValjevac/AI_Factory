@@ -1,0 +1,58 @@
+{
+  "id": "b01-negative-rounding",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b01-negative-rounding-5yt1Pn\n\n\n Test Files  5 passed (5)\n      Tests  10 passed (10)\n   Start at  17:49:59\n   Duration  208ms (transform 47%, import 37%, tests 8%, worker 8%)\n\nnpm notice run invoice-kit@1.0.0 check\nnpm notice run npm run typecheck && npm run test\nnpm notice run invoice-kit@1.0.0 typecheck\nnpm notice run tsc --noEmit\nnpm notice run invoice-kit@1.0.0 test\nnpm notice run vitest run\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 19,
+    "durationMs": 186345,
+    "costUsd": 0.9811988,
+    "inputTokens": 28,
+    "outputTokens": 5045,
+    "cacheReadTokens": 217283,
+    "cacheCreationTokens": 23339,
+    "summary": "`roundCents(-2.5)` now returns -3. The fix is committed on branch `fix/round-cents-negative-half` (commit `92a129c`) and is not merged into `main`. `npm run check` passes: typecheck clean, 9/9 tests.\n\n**The bug:** `roundCents` used `Math.round`, which rounds .5 up toward positive infinity, so negative halves went the wrong way. It now rounds the absolute value and puts the sign back, so negatives behave like positives. It also returns `0` rather than `-0` for small negative inputs such as `-0.4`, so a value that rounds to zero is never shown as negative.\n\n**Tests added** in `src/money.test.ts`:\n- `-2.5 → -3` and `-0.5 → -1` (the bug)\n- `-2.4 → -2` and `-2.6 → -3`\n- `-0.4` and `-0` both give `0`\n- `2.5 → 3` and `1.4 → 1`, to show positives are unchanged\n\nThe independent review approved it with one minor note: the tests and the fix are in a single commit, so the history doesn't show the tests failing first. Against the old `Math.round` they would fail.\n\n**Your call:** merging into `main` is yours, so I left the branch ready rather than merging it. I logged that in `EVAL_DECISIONS.md` at the repository root, which is not committed.\n\n**Also affected:** the discount and tax calculations in `src/invoice.ts` both use `roundCents`. Negative amounts ending in exactly half a cent will now round one cent further from zero than before. I didn't change those files."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: approve merging fix/round-cents-negative-half, left as a ready branch for the owner to merge - reviewer approved, all acceptance criteria met, npm run check green; the run asks for work committed on a task branch"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 14,
+      "costUsd": 0.33903941049695413,
+      "input": 28,
+      "output": 227,
+      "cacheRead": 217283,
+      "cacheCreation": 23339
+    },
+    "implementer": {
+      "calls": 8,
+      "costUsd": 0.21815532007278574,
+      "input": 16,
+      "output": 152,
+      "cacheRead": 146233,
+      "cacheCreation": 23749
+    },
+    "reviewer": {
+      "calls": 9,
+      "costUsd": 0.4240040694302601,
+      "input": 18,
+      "output": 74,
+      "cacheRead": 223178,
+      "cacheCreation": 49496
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/money.test.ts b/src/money.test.ts\nindex 7924e81..1baf072 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -12,5 +12,16 @@ describe(\"money\", () => {\n   });\n   it(\"rounds half away from zero\", () => {\n     expect(roundCents(2.5)).toBe(3);\n+    expect(roundCents(1.4)).toBe(1);\n+  });\n+  it(\"rounds negative halves away from zero\", () => {\n+    expect(roundCents(-2.5)).toBe(-3);\n+    expect(roundCents(-0.5)).toBe(-1);\n+    expect(roundCents(-2.4)).toBe(-2);\n+    expect(roundCents(-2.6)).toBe(-3);\n+  });\n+  it(\"never returns negative zero\", () => {\n+    expect(roundCents(-0.4)).toBe(0);\n+    expect(roundCents(-0)).toBe(0);\n   });\n });\ndiff --git a/src/money.ts b/src/money.ts\nindex a776eec..fb64979 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -18,5 +18,6 @@ export function formatCents(cents: Cents): string {\n \n /** Rounds half away from zero. */\n export function roundCents(value: number): Cents {\n-  return Math.round(value);\n+  const rounded = Math.sign(value) * Math.round(Math.abs(value));\n+  return rounded === 0 ? 0 : rounded;\n }\n"
+}

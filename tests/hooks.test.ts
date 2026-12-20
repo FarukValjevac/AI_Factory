@@ -456,3 +456,57 @@ describe("guard-hygiene: the factory stays invisible in a project", () => {
     expect(write(resolve("README.md"), "AI Factory").status).toBe(0);
   });
 });
+
+describe("guard-holdout: building roles never see the hidden scenarios", () => {
+  const base = mkdtempSync(join(tmpdir(), "holdouts-"));
+  const holdout = join(base, "app");
+  mkdirSync(holdout, { recursive: true });
+  writeFileSync(join(holdout, "scenarios.yml"), "scenarios: []\n");
+  const env = { FACTORY_HOLDOUTS: base };
+  const run = (tool_input: unknown, cwd = "/work/app") =>
+    runHook("guard-holdout.mjs", { cwd, tool_input }, env).status;
+
+  it("blocks reads, edits and searches inside the holdout", () => {
+    expect(run({ file_path: join(holdout, "scenarios.yml") })).toBe(2);
+    expect(run({ file_path: join(holdout, "x.test.ts"), content: "x" })).toBe(2);
+    expect(run({ pattern: "expect", path: holdout })).toBe(2);
+    expect(run({ pattern: "**/*.ts", path: holdout })).toBe(2);
+  });
+
+  it("blocks paths that reach it through ../ or a relative path", () => {
+    expect(run({ file_path: "../app/scenarios.yml" }, join(holdout, "sub"))).toBe(2);
+    expect(run({ file_path: "scenarios.yml" }, holdout)).toBe(2);
+  });
+
+  it("blocks searches from a folder that contains it", () => {
+    expect(run({ pattern: "settle", path: base })).toBe(2);
+    expect(run({ pattern: "settle", path: "/" })).toBe(2);
+    expect(run({ pattern: "settle" }, base)).toBe(2);
+  });
+
+  it("blocks commands that name it", () => {
+    expect(run({ command: `cat ${holdout}/scenarios.yml` })).toBe(2);
+    expect(run({ command: "ls ~/.local/share/ai-factory/holdout" })).toBe(2);
+    expect(run({ command: "cat $HOME/.local/share/ai-factory/holdout/app/x" })).toBe(2);
+  });
+
+  it("allows normal work in the project and the factory home", () => {
+    expect(run({ file_path: "/work/app/src/settle.ts" })).toBe(0);
+    expect(run({ pattern: "settle", path: "/work/app" })).toBe(0);
+    expect(run({ file_path: join(base, "..", "projects", "app", "activation.yml") })).toBe(0);
+    expect(run({ command: "npm run -s test" })).toBe(0);
+  });
+
+  it("uses the same default folder as the acceptance check", async () => {
+    const { holdoutBase } = await import("../src/acceptance/acceptance.js");
+    const def = holdoutBase({});
+    expect(def.endsWith(join(".local", "share", "ai-factory", "holdout"))).toBe(true);
+    const noOverride = { FACTORY_HOLDOUTS: "" };
+    const r = runHook(
+      "guard-holdout.mjs",
+      { cwd: "/work/app", tool_input: { file_path: join(def, "a", "b") } },
+      noOverride,
+    );
+    expect(r.status).toBe(2);
+  });
+});

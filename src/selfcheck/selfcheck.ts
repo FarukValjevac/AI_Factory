@@ -113,12 +113,17 @@ export function validateDefects(dir: string, defects: Defect[]): string[] {
   return problems;
 }
 
-/** The committed tree (HEAD) of the project, in a new temporary folder; dependencies linked, not copied. */
-export function copyCommittedTree(root: string, link: string[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "factory-selfcheck-"));
+/** The committed tree of the project at `ref`, in a new temporary folder; dependencies linked, not copied. */
+export function copyCommittedTree(
+  root: string,
+  link: string[],
+  ref = "HEAD",
+  prefix = "factory-selfcheck-",
+): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
   const r = spawnSync(
     "sh",
-    ["-c", 'git -C "$1" archive --format=tar HEAD | tar -x -C "$2"', "sh", root, dir],
+    ["-c", 'git -C "$1" archive --format=tar "$3" | tar -x -C "$2"', "sh", root, dir, ref],
     {
       encoding: "utf8",
     },

@@ -112,6 +112,21 @@ defects:
 
 Each defect must change what the code does: one that only removes a shortcut (a filter a later step repeats) escapes without showing a gap, so check each escape before writing a test for it. It prints `{"status","caught","escaped"}` and exits 0 when every defect is caught, 8 when one escapes, 2 when the clean check is red or a defect cannot be planted.
 
+**Does a finished job meet the product's intent?** ✅ Hidden acceptance scenarios are test files the building roles never see, so they cannot write the code to the test. They live outside the project and outside the home, in `~/.local/share/ai-factory/holdout/<project>/` (`FACTORY_HOLDOUTS` overrides the base), and the `guard-holdout` hook blocks every read, search, edit or command that reaches that folder. Write them yourself, or in a separate session that is not working on the project, from the product description and the kickoff answers. `scenarios.yml` there lists them:
+
+```yaml
+link: [node_modules]
+scenarios:
+  - id: settle-clears-balances
+    why: after paying every suggested transfer, everyone is even # the intent, safe to show
+    touches: ["src/lib/settle/**", "src/lib/expenses/**"] # runs when the change touches these
+    files: { settle-clears.test.ts: src/holdout/settle-clears.test.ts } # holdout file -> place in the copy
+    command: npx vitest run src/holdout
+    timeout_seconds: 300
+```
+
+After a job, `npm run factory -- acceptance --project <path> [--ref <branch>] [--base main] [--all]` copies the committed result to a temp folder, adds the scenarios whose `touches` match the files the change touched, runs them and prints only a verdict per scenario (`id`, `why`, passed). The full output stays in the holdout's `runs/` as evidence. Exit 0 when all pass or none applies, 9 when one fails, 2 on a setup error. No model calls. Known gap until jobs run in containers ([#259](https://github.com/FarukValjevac/AI_Factory/issues/259)): a script a job writes and runs could still read the folder.
+
 ## Step 6: Let it improve
 
 Once a week the Agent Coach turns failures into fixes and the Context Gardener trims stale context. Both open pull requests; changes to agents and skills need passing evals and your approval. ✅ code, workflows and the merge gate · 🚧 first scheduled runs not yet observed ([#46](https://github.com/FarukValjevac/AI_Factory/issues/46))
