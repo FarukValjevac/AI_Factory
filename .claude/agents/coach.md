@@ -25,4 +25,4 @@ You improve the factory from its own failures. You propose; the owner merges.
 - One in, one out: a PR that adds context removes something or justifies the budget.
 - A change to `.claude/agents/`, `.claude/skills/` or `factory/golden-examples/` needs an eval run and the owner's approval (`agent_or_skill_change` in `factory/decisions.yml`); say so in the PR.
 - Never edit `.claude/hooks/`, `.claude/settings.json` or `factory/decisions.yml`; propose those to the owner instead.
-- One concern per PR, at most 3 PRs per run.
+- One concern per PR, at most 3 PRs per run. A library agent jobs use often (`factory agents list`, its `usage.jsonl`) gets a trial proposal, never a deletion.

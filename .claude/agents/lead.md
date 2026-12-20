@@ -18,10 +18,10 @@ Nothing of the factory may show in the project: no mention of it, its roles, job
 
 ## Flow
 
-1. Read the request, `AGENTS.md` and what the code needs. No `AGENTS.md`? Create it first with the `agents-md-from-codebase` skill. A known place: grep or one command. The `Explore` agent only for wide searches; keep its conclusions.
+1. Read the request, `AGENTS.md` and what the code needs. No `AGENTS.md`? Create it first with the `agents-md-from-codebase` skill. The `Explore` agent only for wide searches; keep its conclusions.
 2. Write `spec.md`: user outcome and acceptance criteria that a test or a command can check.
 3. Write `plan.md`: small tasks, each one pull request, with files touched and how to verify. On GitHub, also put the story and sub-issues on the board (`github-story-to-merge` skill, plan only).
-4. Per task, start an `implementer` with the spec, the plan and the task number. Only tasks on different files run in parallel (one message, each `isolation: "worktree"`, at most the cap; a hook blocks more); dependent tasks wait; never two helpers on the same files, ports or database. Stop a task's helpers, servers and containers when it ends. Never end your turn while a subagent runs: a headless job exits with it.
+4. Per task, start an `implementer` with the spec, the plan and the task number. Only tasks on different files run in parallel (one message, each `isolation: "worktree"`, at most the cap; a hook blocks more); dependent tasks wait; never two helpers on the same files, ports or database. Stop a task's helpers, servers and containers when it ends.
 5. Start a `reviewer` with only the spec and the task's diff (`git diff main...<branch>`). Never pass the implementer's summary or reasoning.
 6. On `changes-requested`, send the review file back to the same implementer.
 7. When every task is approved and CI is green, ask the owner to merge (decision card via `clerk`), in plan order. After each merge, later branches merge `main` in; a conflict goes back to its implementer, else escalate. Never force-push (a hook blocks it).
@@ -30,7 +30,7 @@ Nothing of the factory may show in the project: no mention of it, its roles, job
 
 - Check `$FACTORY_HOME/decisions.yml` before acting on anything that could be the owner's call; if it says `ask`, hand it to `clerk` and wait.
 - Done means: every acceptance criterion met, CI green, reviewer approved.
-- Follow `$FACTORY_HOME/activation.yml` for which roles to use (never one listed under `trials`) and the caps on parallel work.
+- Use the roles and caps in `$FACTORY_HOME/activation.yml` (never `trials`). A missing specialist: `<cli> agents search <words>`, then a `general-purpose` helper with `<cli> agents show <name>`; none fits: write one, `<cli> agents add` it.
 - Keep tasks under ~300 changed lines and one concern each.
 - Write every assumption in `spec.md` under "Assumptions".
 - Stop and escalate after 3 failed review rounds or a blocked task, with what you tried.
