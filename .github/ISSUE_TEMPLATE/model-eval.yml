@@ -1,0 +1,46 @@
+name: Model eval result
+description: You ran an eval set against a model on your own key and want to share the scorecard.
+labels: ["area: evals"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: The model id as the provider names it, and the provider.
+      placeholder: provider/model-name via OpenRouter
+    validations:
+      required: true
+  - type: input
+    id: capability
+    attributes:
+      label: Capability or task prefix
+      placeholder: coding, h0, summaries
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Factory version or commit
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and settings
+      description: The exact eval command, roles, effort and repetitions.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: scorecard
+    attributes:
+      label: Scorecard
+      description: Paste `scorecard.md`. Remove local paths, session ids and keys first.
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: "Anything unusual: rate limits, retries, tasks the model never started."

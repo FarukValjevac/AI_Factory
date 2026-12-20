@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Ideas and questions
+    url: https://github.com/FarukValjevac/AI_Factory/discussions
+    about: Brainstorming, open questions and early ideas go to Discussions.
+  - name: How to contribute
+    url: https://github.com/FarukValjevac/AI_Factory/blob/main/CONTRIBUTING.md
+    about: Picking an issue, the development loop, evals on your own key.
+  - name: Report a security problem
+    url: https://github.com/FarukValjevac/AI_Factory/security/advisories/new
+    about: Privately, not as a public issue. See SECURITY.md.

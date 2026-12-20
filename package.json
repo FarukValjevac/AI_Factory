@@ -3,6 +3,7 @@
   "version": "0.8.0",
   "private": true,
   "description": "Multi-agent software factory: verifiable, phone-controlled",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"
