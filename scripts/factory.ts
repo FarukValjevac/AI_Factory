@@ -8,7 +8,8 @@
 //   npm run factory -- log-decision <card.json> '<result json>'   log an answer given in the session
 //   npm run factory -- notify <event> <text>  send an FYI (or skip if the policy says never)
 //   npm run factory -- usage-check <usage.jsonl>  FYI on a cache break; exit 4 when broken
-//   npm run factory -- run-issue <n>          headless job: issue → PR within budgets; exit 0 done, 5 paused,
+//   npm run factory -- run-issue <n> [--no-accept]  headless job: issue → PR within budgets, then the final
+//                                             acceptance and merge card (#254); exit 0 done, 5 paused,
 //                                             6 needs_kickoff, 7 incomplete (no final PR), 1 otherwise
 //   npm run factory -- coach [--days 7] [--dry-run]  weekly Agent Coach: failures → PRs (never merged) + digest
 //   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
@@ -67,6 +68,8 @@ import {
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadSelfcheck, selfcheck } from "../src/selfcheck/selfcheck.js";
 import { changedFiles, holdoutDir, loadAcceptance, runAcceptance } from "../src/acceptance/acceptance.js";
+import { evidenceLines, finalAcceptance, mergeCard } from "../src/acceptance/final.js";
+import { criteriaOutcome, parseCriteria, readCriteriaReport } from "../src/jobs/criteria.js";
 import { WEEKLY_LABEL, weeklyCron, weeklyPlist } from "../src/schedule/weekly.js";
 import {
   closeQuestion,
@@ -445,6 +448,102 @@ switch (command) {
       },
       activation.jobs.extra_allowed_tools,
     );
+    // Final acceptance (#254): check the job's pull request on a fresh copy and get the merge decided.
+    let acceptance: { passed: boolean; merged: boolean; evidence: string[]; decision?: string } | undefined;
+    const prNumber = Number(/\/pull\/(\d+)/.exec(result.pullRequest ?? "")?.[1]);
+    if (result.status === "done" && prNumber && !args.includes("--no-accept")) {
+      try {
+        const git = (...a: string[]) => {
+          const r = spawnSync("git", a, { cwd: root, encoding: "utf8" });
+          if (r.status !== 0) throw new Error(`git ${a[0]} failed: ${r.stderr.trim()}`);
+          return r.stdout.trim();
+        };
+        const defaultBranch = (JSON.parse(gh("repos/{owner}/{repo}")) as { default_branch: string })
+          .default_branch;
+        git("fetch", "-q", "origin", defaultBranch);
+        git("fetch", "-q", "origin", `pull/${prNumber}/head`);
+        const sha = git("rev-parse", "FETCH_HEAD");
+        const body = raw.body ?? "";
+        const crit = criteriaOutcome(body, readCriteriaReport(join(homePaths.jobs(home), String(n))));
+        const boxes = parseCriteria(body);
+        const holdout = holdoutDir(projectName(root, register()));
+        const report = finalAcceptance({
+          root,
+          sha,
+          base: `origin/${defaultBranch}`,
+          link: activation.jobs.final_link,
+          check: activation.jobs.final_check,
+          checkTimeoutSeconds: activation.jobs.final_check_timeout_seconds,
+          holdout: existsSync(join(holdout, "scenarios.yml"))
+            ? { dir: holdout, cfg: loadAcceptance(holdout) }
+            : undefined,
+          criteria: { ...crit, total: boxes.length, alreadyTicked: boxes.filter((b) => b.checked).length },
+        });
+        const evidence = evidenceLines(report);
+        const merge = () =>
+          spawnSync("gh", ["pr", "merge", String(prNumber), "--squash", "--delete-branch"], {
+            cwd: root,
+            encoding: "utf8",
+          }).status === 0;
+        const policy = classify(loadHomePolicy(home), "merge_to_main");
+        acceptance = { passed: report.passed, merged: false, evidence };
+        if (policy.class === "ask") {
+          if (tg) {
+            const card = mergeCard(
+              { number: n, title: raw.title },
+              { number: prNumber, url: result.pullRequest as string },
+              report,
+              result.costUsd,
+            );
+            // While the card waits, the watchdog knows the run waits for the owner, not that it is stuck.
+            const question = openQuestion(home, card.title, new Date());
+            let answer;
+            try {
+              answer = await askOwner(tg, card, {
+                timeoutMinutes: policy.timeoutMinutes,
+                repo: projectRepo(),
+              });
+            } finally {
+              closeQuestion(question);
+            }
+            logDecision(home, card, answer, "telegram");
+            acceptance.decision = answer.status === "answered" ? answer.option : answer.status;
+            if (answer.status === "answered" && answer.index === 0) acceptance.merged = merge();
+          } else {
+            acceptance.decision = "no_telegram";
+          }
+        } else if (report.passed) {
+          // The owner's policy leaves merging to the factory: only a fully passed acceptance merges.
+          acceptance.merged = merge();
+          if (tg)
+            pending.push(
+              notifyOwner(
+                tg,
+                "run_finished",
+                `#${n} accepted and merged (#${prNumber}).\n${evidence.join("\n")}`,
+                projectRepo(),
+              ),
+            );
+        } else if (tg) {
+          pending.push(
+            notifyOwner(
+              tg,
+              "job_stopped",
+              `#${n}: not merged, acceptance failed (#${prNumber}).\n${evidence.join("\n")}`,
+              projectRepo(),
+            ),
+          );
+        }
+      } catch (e) {
+        acceptance = {
+          passed: false,
+          merged: false,
+          evidence: [`Acceptance could not run: ${(e as Error).message}`],
+        };
+        if (tg)
+          pending.push(notifyOwner(tg, "job_stopped", `#${n}: ${acceptance.evidence[0]}`, projectRepo()));
+      }
+    }
     if (tg && result.status !== "done" && result.status !== "paused") {
       const hint = result.costUsd === 0 ? " Cost $0: likely the Claude usage limit; send /usage." : "";
       pending.push(
@@ -457,7 +556,7 @@ switch (command) {
       );
     }
     await Promise.allSettled(pending);
-    out(result);
+    out({ ...result, ...(acceptance ? { acceptance } : {}) });
     process.exit(jobExitCode(result.status));
     break;
   }

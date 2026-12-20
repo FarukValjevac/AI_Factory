@@ -54,8 +54,13 @@ export const ActivationSchema = z
         extra_allowed_tools: z
           .array(z.string().regex(/^(Bash\(.+\)|[A-Z][A-Za-z]+)$/, "a tool name or Bash(<command pattern>)"))
           .default([]),
+        /** The project's check command for the final acceptance on a fresh copy, e.g. `npm run -s test`. */
+        final_check: z.string().min(1).optional(),
+        final_check_timeout_seconds: z.number().int().positive().default(1800),
+        /** Folders linked from the checkout into the fresh copy (installed dependencies). */
+        final_link: z.array(z.string().min(1)).default(["node_modules"]),
       })
-      .default({ extra_allowed_tools: [] }),
+      .default({ extra_allowed_tools: [], final_check_timeout_seconds: 1800, final_link: ["node_modules"] }),
     job_types: z.record(
       z.string(),
       z.object({
