@@ -24,7 +24,7 @@ A team of AI agents that turns a product request into a tested app. One entry or
 
 ## Proof
 
-[sharexp](https://github.com/FarukValjevac/sharexp) is a shared-expenses web app the factory built end to end: 7 milestones (M0 to M6), about 620 unit tests and 70 browser tests, about $150 of model usage at API prices, with over 95% of what the agents read coming from the cache. Its repository shows the history of how the agents worked.
+[sharexp](https://github.com/FarukValjevac/sharexp) is a shared-expenses web app the factory built end to end: 7 milestones (M0 to M6), about 620 unit tests and 70 browser tests, built on a regular Claude subscription with no pay-per-use API costs, with over 95% of what the agents read coming from the cache. Its repository shows the history of how the agents worked.
 
 ## Where it is going
 
