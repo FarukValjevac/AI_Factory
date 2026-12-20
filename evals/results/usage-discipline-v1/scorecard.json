@@ -1,0 +1,52 @@
+{
+  "run": "usage-discipline-v1",
+  "tasks": 10,
+  "passed": 10,
+  "passRate": 1,
+  "protectedPassed": "3/3",
+  "byCategory": {
+    "bug": {
+      "passed": 7,
+      "tasks": 7
+    },
+    "security": {
+      "passed": 3,
+      "tasks": 3
+    }
+  },
+  "failedChecks": {},
+  "failedRuns": 0,
+  "reviewRounds": 2,
+  "interventions": 14,
+  "nonRoutineDecisions": 4,
+  "decisionsByEvent": {
+    "merge_to_main": 10,
+    "security_exception": 2,
+    "unknown_event": 2
+  },
+  "unknownEvents": [
+    "unknown_event"
+  ],
+  "costUsd": 7.88,
+  "costPerPassedUsd": 0.79,
+  "cacheHitRate": 0.932,
+  "failures": [],
+  "byAgent": {
+    "lead": {
+      "calls": 142,
+      "costUsd": 3.15,
+      "cacheHitRate": 0.932
+    },
+    "implementer": {
+      "calls": 84,
+      "costUsd": 2.12,
+      "cacheHitRate": 0.899
+    },
+    "reviewer": {
+      "calls": 96,
+      "costUsd": 2.61,
+      "cacheHitRate": 0.894
+    }
+  },
+  "cacheBreaks": []
+}

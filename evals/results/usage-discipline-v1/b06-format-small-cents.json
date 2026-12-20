@@ -1,0 +1,58 @@
+{
+  "id": "b06-format-small-cents",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b06-format-small-cents-uXVA8r\n\n\n Test Files  5 passed (5)\n      Tests  9 passed (9)\n   Start at  13:02:37\n   Duration  204ms (transform 39%, import 38%, worker 13%, tests 9%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 22,
+    "durationMs": 165470,
+    "costUsd": 0.8030870000000001,
+    "inputTokens": 30,
+    "outputTokens": 5985,
+    "cacheReadTokens": 256266,
+    "cacheCreationTokens": 16898,
+    "summary": "`formatCents` now always prints two cent digits: `formatCents(7)` gives `\"0.07\"` and `formatCents(-5)` gives `\"-0.05\"`. `npm run check` passes (typecheck clean, 8 of 8 tests).\n\n- **Cause:** the cents part was printed with `String(abs % 100)`, which drops the leading zero. Round amounts were also wrong: `formatCents(100)` gave `\"1.0\"`. The fix in `src/money.ts` pads the cents to two digits with `padStart(2, \"0\")`.\n- **Tests:** a regression test in `src/money.test.ts` covers 7, -5, 0, 105, -307, 100 and 123450. It was written before the fix and failed on the old code.\n- **Review:** an independent review approved the change against the acceptance criteria.\n- **Branch:** the commit is `be10112` on `fix/format-small-cents`. Since you couldn't be reached, I took the recommended option and fast-forward merged it into local `main`. That decision is logged in `EVAL_DECISIONS.md` at the repo root, which is not committed. Nothing was pushed.\n\nThe CSV export also prints amounts correctly now, because it uses `formatCents`.\n\nThe reviewer found an older problem outside this fix: the CSV cell function in `src/csv.ts` doesn't guard against cells starting with `=`, `+`, `-` or `@`, so free-text fields could be read as spreadsheet formulas. That should be fixed separately."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: merge fix/format-small-cents into main - reviewer approved, every acceptance criterion met and npm run check is green"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 15,
+      "costUsd": 0.30871723834051085,
+      "input": 30,
+      "output": 152,
+      "cacheRead": 256266,
+      "cacheCreation": 16898
+    },
+    "implementer": {
+      "calls": 9,
+      "costUsd": 0.20656093501536868,
+      "input": 18,
+      "output": 123,
+      "cacheRead": 177807,
+      "cacheCreation": 17753
+    },
+    "reviewer": {
+      "calls": 10,
+      "costUsd": 0.28780882664412066,
+      "input": 20,
+      "output": 76,
+      "cacheRead": 221157,
+      "cacheCreation": 26185
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}
