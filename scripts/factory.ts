@@ -14,6 +14,8 @@
 //   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
 //   npm run factory -- selfcheck              do the project's checks catch planted defects? (selfcheck.yml in the home);
 //                                             exit 0 all caught, 8 when one escapes
+//   npm run factory -- schedule [install|remove|status]  weekly Coach + Gardener on this machine (launchd on macOS,
+//                                             else a crontab line to add), Mondays 07:00
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 //   npm run factory -- kickoff [--list]       settle the project's formalities with the owner (Telegram); --list only prints the open ones
 //   npm run factory -- kickoff-answer <id> <answer>  record one kickoff answer given in the session
@@ -32,6 +34,7 @@ import {
   openSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -61,6 +64,7 @@ import {
 } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadSelfcheck, selfcheck } from "../src/selfcheck/selfcheck.js";
+import { WEEKLY_LABEL, weeklyCron, weeklyPlist } from "../src/schedule/weekly.js";
 import {
   closeQuestion,
   findingHtml,
@@ -870,6 +874,44 @@ switch (command) {
       baselineMs: report.baseline.ms,
     });
     process.exit(report.escaped.length ? 8 : 0);
+    break;
+  }
+  case "schedule": {
+    const action = args[0] ?? "status";
+    const logDir = join(homedir(), ".local", "state", "ai-factory", "weekly");
+    const schedule = {
+      node: process.execPath,
+      cli: cliPath(),
+      project: factoryRoot(),
+      path: process.env.PATH ?? "/usr/bin:/bin",
+      logDir,
+    };
+    const plist = join(homedir(), "Library", "LaunchAgents", `${WEEKLY_LABEL}.plist`);
+    const domain = `gui/${process.getuid?.() ?? 0}`;
+    const launchctl = (...a: string[]) => spawnSync("launchctl", a, { encoding: "utf8" });
+    if (process.platform !== "darwin") {
+      console.log(`Add this line with \`crontab -e\`:\n${weeklyCron(schedule)}`);
+      break;
+    }
+    if (action === "install") {
+      mkdirSync(logDir, { recursive: true });
+      mkdirSync(dirname(plist), { recursive: true });
+      writeFileSync(plist, weeklyPlist(schedule));
+      launchctl("bootout", `${domain}/${WEEKLY_LABEL}`);
+      const r = launchctl("bootstrap", domain, plist);
+      if (r.status !== 0) {
+        console.error(`launchctl bootstrap failed: ${r.stderr.trim()}`);
+        process.exit(1);
+      }
+      out({ status: "installed", plist, log: join(logDir, "weekly.log"), when: "Mondays 07:00 local time" });
+    } else if (action === "remove") {
+      launchctl("bootout", `${domain}/${WEEKLY_LABEL}`);
+      rmSync(plist, { force: true });
+      out({ status: "removed" });
+    } else {
+      const loaded = launchctl("print", `${domain}/${WEEKLY_LABEL}`).status === 0;
+      out({ status: loaded ? "installed" : "not_installed", plist, log: join(logDir, "weekly.log") });
+    }
     break;
   }
   case "telegram-whoami": {
