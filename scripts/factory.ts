@@ -30,6 +30,7 @@
 //   npm run factory -- projects set <name> [--status s] [--milestone m]
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
+import { keepAwake } from "../src/power/keep-awake.js";
 import {
   closeSync,
   existsSync,
@@ -255,6 +256,8 @@ function client() {
   }
   return tgClient(cfg);
 }
+
+keepAwake(command);
 
 switch (command) {
   case "decide": {
