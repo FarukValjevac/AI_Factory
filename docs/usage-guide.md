@@ -181,6 +181,7 @@ What runs automatically: **hooks** while editing (format, typecheck, block commi
 ## Documents
 
 - [PLAN.md](PLAN.md): the v1 plan
+- [v1-acceptance.md](v1-acceptance.md): is v1 proven? The showcase app, decisions, cost stability and failures
 - [adr/](adr/): architecture decisions (first one: [TypeScript as the first stack](adr/0001-first-stack.md))
 
 ## Workflow
