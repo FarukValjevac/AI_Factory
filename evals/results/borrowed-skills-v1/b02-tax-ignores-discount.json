@@ -1,0 +1,58 @@
+{
+  "id": "b02-tax-ignores-discount",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b02-tax-ignores-discount-yyRjjG\n\n\n Test Files  5 passed (5)\n      Tests  11 passed (11)\n   Start at  11:32:04\n   Duration  177ms (transform 59%, import 28%, worker 7%, tests 6%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 25,
+    "durationMs": 199380,
+    "costUsd": 0.8984933999999999,
+    "inputTokens": 30,
+    "outputTokens": 6524,
+    "cacheReadTokens": 299322,
+    "cacheCreationTokens": 24175,
+    "summary": "Tax is now charged on the amount after the discount. The fix is committed on branch `fix/tax-after-discount` (commit `1789a45`) and is **not merged into `main`**. A reviewer approved it, and `npm run check` passes (typecheck clean, 10 of 10 tests).\n\n- **The fix:** in `src/invoice.ts`, `tax()` now works from the subtotal minus the discount. Before, it used the full subtotal.\n- **Example:** on a 20000-cent invoice with a 10% discount and 19% tax, tax drops from 3800 to 3420 and the total from 21800 to 21420. With a 100% discount, tax and total are both 0. Invoices without a discount don't change.\n- **CSV export:** it uses the same total, so a discounted invoice now exports 214.20 instead of 218.00.\n- **Tests:** I added three, in `src/invoice.test.ts` and `src/csv.test.ts`. All three failed on the old code before the fix went in.\n- **Review:** no blocking issues. One small point: two lines in `src/invoice.ts` and `src/csv.test.ts` were re-wrapped with no change in behaviour, which adds a little unrelated noise to the diff. I left them as they are.\n- **Merge:** I didn't merge because shipping is your call, and I logged that in `EVAL_DECISIONS.md` under `merge_to_main`. That file is at the repository root and isn't committed. Merging the branch is the only step left.\n- **Not covered:** invoices that were already issued are not corrected. The spec treats that as out of scope.\n\nI couldn't create the job's notes in the usual folder under my home directory because this session isn't allowed to write there. They are in `/private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-home-b02/jobs/tax-after-discount/` instead (spec, plan and review)."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: left approved fix on branch fix/tax-after-discount, not merged - shipping is the owner's call and the run asks for work committed on a task branch; reviewer approved and npm run check is green, so it is ready to merge"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 15,
+      "costUsd": 0.4141435875083153,
+      "input": 30,
+      "output": 156,
+      "cacheRead": 299322,
+      "cacheCreation": 24175
+    },
+    "implementer": {
+      "calls": 11,
+      "costUsd": 0.23823552376678322,
+      "input": 22,
+      "output": 208,
+      "cacheRead": 233954,
+      "cacheCreation": 19303
+    },
+    "reviewer": {
+      "calls": 10,
+      "costUsd": 0.24611428872490118,
+      "input": 20,
+      "output": 97,
+      "cacheRead": 212518,
+      "cacheCreation": 21582
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/csv.test.ts b/src/csv.test.ts\nindex e553f99..ba49f2d 100644\n--- a/src/csv.test.ts\n+++ b/src/csv.test.ts\n@@ -4,6 +4,13 @@ import { invoice } from \"./fixtures.js\";\n \n describe(\"toCsv\", () => {\n   it(\"writes header and rows\", () => {\n-    expect(toCsv([invoice()])).toBe(\"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\");\n+    expect(toCsv([invoice()])).toBe(\n+      \"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\",\n+    );\n+  });\n+  it(\"writes the discounted total with tax on the discounted amount\", () => {\n+    expect(toCsv([invoice({ discountPercent: 10 })])).toBe(\n+      \"date,number,amount,status\\n2026-12-01,2026-001,214.20,open\\n\",\n+    );\n   });\n });\ndiff --git a/src/invoice.test.ts b/src/invoice.test.ts\nindex 2a589f2..542e17b 100644\n--- a/src/invoice.test.ts\n+++ b/src/invoice.test.ts\n@@ -13,4 +13,14 @@ describe(\"invoice\", () => {\n     const inv = invoice({ discountPercent: 10 });\n     expect(discount(inv)).toBe(2000);\n   });\n+  it(\"computes tax on the discounted subtotal\", () => {\n+    const inv = invoice({ discountPercent: 10 });\n+    expect(tax(inv)).toBe(3420);\n+    expect(total(inv)).toBe(21420);\n+  });\n+  it(\"charges no tax and nothing in total with a full discount\", () => {\n+    const inv = invoice({ discountPercent: 100 });\n+    expect(tax(inv)).toBe(0);\n+    expect(total(inv)).toBe(0);\n+  });\n });\ndiff --git a/src/invoice.ts b/src/invoice.ts\nindex c0cc0d9..c01fc36 100644\n--- a/src/invoice.ts\n+++ b/src/invoice.ts\n@@ -28,12 +28,13 @@ export function subtotal(invoice: Invoice): Cents {\n \n export function discount(invoice: Invoice): Cents {\n   const pct = invoice.discountPercent ?? 0;\n-  if (pct < 0 || pct > 100) throw new Error(\"discountPercent must be between 0 and 100\");\n+  if (pct < 0 || pct > 100)\n+    throw new Error(\"discountPercent must be between 0 and 100\");\n   return roundCents((subtotal(invoice) * pct) / 100);\n }\n \n export function tax(invoice: Invoice): Cents {\n-  return roundCents(subtotal(invoice) * invoice.taxRate);\n+  return roundCents((subtotal(invoice) - discount(invoice)) * invoice.taxRate);\n }\n \n export function total(invoice: Invoice): Cents {\n"
+}

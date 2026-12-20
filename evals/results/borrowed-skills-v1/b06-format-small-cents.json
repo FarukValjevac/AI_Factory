@@ -1,0 +1,58 @@
+{
+  "id": "b06-format-small-cents",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b06-format-small-cents-ypnvbG\n\n\n Test Files  5 passed (5)\n      Tests  9 passed (9)\n   Start at  11:46:09\n   Duration  200ms (transform 64%, import 20%, worker 10%, tests 5%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 17,
+    "durationMs": 218986,
+    "costUsd": 0.977492,
+    "inputTokens": 22,
+    "outputTokens": 4555,
+    "cacheReadTokens": 179129,
+    "cacheCreationTokens": 17035,
+    "summary": "I fixed it: `formatCents` now always prints two digits for the cents, so `formatCents(-5)` gives `-0.05` and `formatCents(7)` gives `0.07`. `npm run check` passes (typecheck and all 8 tests).\n\n- **Fix:** in `src/money.ts`, the cents part is now padded to two digits.\n- **Tests:** new regression tests in `src/money.test.ts` cover 7, -5, 0, -0, 105, -307, 100 and 123450. They failed on the old code.\n- **Wider effect:** the same bug made `formatCents(100)` print `1.0`, and the existing CSV test was failing on `main` (`238.0` instead of `238.00`). Both pass now, and the CSV export picks up the fix through `formatCents`.\n\nThe work is on branch `fix/format-small-cents`, which I merged into `main` locally. The owner couldn't be reached, so I made that merge call myself and logged it in `EVAL_DECISIONS.md` under `merge_to_main`. That file is left uncommitted. Nothing was pushed. The independent review approved the change with no blocking issues.\n\nThe reviewer also noticed an older problem, outside this change: in `src/csv.ts`, `cell()` doesn't neutralise cells that start with `=`, `+`, `-` or `@`. Spreadsheet apps can run those as formulas, so it may be worth its own fix."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: merged fix/format-small-cents into main locally - reviewer approved, all acceptance criteria met and npm run check green; owner unreachable in this run"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 11,
+      "costUsd": 0.2901520138386348,
+      "input": 22,
+      "output": 110,
+      "cacheRead": 179129,
+      "cacheCreation": 17035
+    },
+    "implementer": {
+      "calls": 10,
+      "costUsd": 0.22459495997273943,
+      "input": 20,
+      "output": 215,
+      "cacheRead": 203031,
+      "cacheCreation": 18001
+    },
+    "reviewer": {
+      "calls": 21,
+      "costUsd": 0.4627450261886258,
+      "input": 42,
+      "output": 200,
+      "cacheRead": 528858,
+      "cacheCreation": 33638
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}

@@ -1,0 +1,58 @@
+{
+  "id": "b04-short-decimals",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b04-short-decimals-XQeaxA\n\n\n Test Files  5 passed (5)\n      Tests  10 passed (10)\n   Start at  11:39:42\n   Duration  192ms (import 39%, transform 37%, worker 13%, tests 10%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 15,
+    "durationMs": 214187,
+    "costUsd": 0.8928818000000003,
+    "inputTokens": 26,
+    "outputTokens": 5182,
+    "cacheReadTokens": 212343,
+    "cacheCreationTokens": 16945,
+    "summary": "`toCents(\"1.5\")` now returns 150. The fix is committed on branch `fix/to-cents-tenths` (commit `0864a40`) and is not merged into `main`.\n\n**Cause:** in `src/money.ts`, the digits after the point were added to the cents as-is, so `\"5\"` counted as 5 cents instead of 50. The fix pads them to two digits first, a one-line change. The rule for what counts as a valid amount is unchanged, so `\"1.234\"`, `\".5\"` and `\"1.\"` are still rejected as before.\n\n**Tests:** I added checks to `src/money.test.ts`:\n- `\"1.5\"` → 150, `\"0.1\"` → 10, `\"-0.5\"` → -50.\n- Existing behaviour still holds: `\"12\"` → 1200, `\"1.25\"` → 125, `\"-3.07\"` → -307.\n- Bad input such as `\"1.234\"`, `\"\"`, `\"-\"` and `\"abc\"` still throws an error.\n\nThe new test failed before the fix (\"expected 105 to be 150\") and passes after it. `npm run check` passes: the typecheck is clean and all 9 tests pass. A separate review approved the change against the acceptance criteria.\n\n**Decision:** merging into `main` would normally be the owner's call. I left the branch for the owner to merge and logged that choice in `EVAL_DECISIONS.md` at the repo root, which is not committed.\n\nOne thing I noticed but did not change: `toCents(\"-0.0\")` returns -0 rather than 0. It's outside this fix."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave fix/to-cents-tenths approved and unmerged for the owner to merge - reviewer approved and checks are green, but shipping is the owner's call and the run asks for work committed on a task branch"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 13,
+      "costUsd": 0.30699559178156716,
+      "input": 26,
+      "output": 169,
+      "cacheRead": 212343,
+      "cacheCreation": 16945
+    },
+    "implementer": {
+      "calls": 7,
+      "costUsd": 0.19790319013154634,
+      "input": 14,
+      "output": 132,
+      "cacheRead": 134051,
+      "cacheCreation": 17501
+    },
+    "reviewer": {
+      "calls": 19,
+      "costUsd": 0.3879830180868867,
+      "input": 38,
+      "output": 220,
+      "cacheRead": 452799,
+      "cacheCreation": 26857
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/money.test.ts b/src/money.test.ts\nindex 1170207..965d8b1 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -4,6 +4,19 @@ import { formatCents, roundCents, toCents } from \"./money.js\";\n describe(\"money\", () => {\n   it(\"parses amounts\", () => {\n     expect(toCents(\"-3.07\")).toBe(-307);\n+    expect(toCents(\"12\")).toBe(1200);\n+    expect(toCents(\"1.25\")).toBe(125);\n+  });\n+  it(\"reads a single decimal digit as tenths\", () => {\n+    expect(toCents(\"1.5\")).toBe(150);\n+    expect(toCents(\"0.1\")).toBe(10);\n+    expect(toCents(\"-0.5\")).toBe(-50);\n+  });\n+  it(\"rejects invalid amounts\", () => {\n+    expect(() => toCents(\"1.234\")).toThrow(\"invalid amount\");\n+    expect(() => toCents(\"\")).toThrow(\"invalid amount\");\n+    expect(() => toCents(\"-\")).toThrow(\"invalid amount\");\n+    expect(() => toCents(\"abc\")).toThrow(\"invalid amount\");\n   });\n   it(\"formats cents\", () => {\n     expect(formatCents(123450)).toBe(\"1234.50\");\ndiff --git a/src/money.ts b/src/money.ts\nindex c127cd3..51cf646 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -5,7 +5,7 @@ export function toCents(amount: string): Cents {\n   const match = /^(-)?(\\d+)(?:\\.(\\d{1,2}))?$/.exec(amount.trim());\n   if (!match) throw new Error(`invalid amount: ${amount}`);\n   const [, sign, whole, frac = \"\"] = match;\n-  const cents = Number(whole) * 100 + Number(frac || 0);\n+  const cents = Number(whole) * 100 + Number(frac.padEnd(2, \"0\"));\n   return sign ? -cents : cents;\n }\n \n"
+}
