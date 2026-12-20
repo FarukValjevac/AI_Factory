@@ -104,7 +104,7 @@ describe("runTask", () => {
     const fake = (cmd: string, args: string[], cwd: string) => {
       if (cmd === "claude") {
         // Stand-in for the agent: restore the original file and record one decision.
-        const original = join(evalsRoot, "fixtures", task.fixture, "src", "money.ts");
+        const original = join(evalsRoot, "fixtures", task.fixture as string, "src", "money.ts");
         writeFileSync(join(cwd, "src", "money.ts"), readFileSync(original, "utf8"));
         writeFileSync(join(cwd, "EVAL_DECISIONS.md"), "- architecture_choice: keep - small fix\n");
         return ok(claudeJson);
