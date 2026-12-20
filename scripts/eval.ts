@@ -10,6 +10,7 @@
 //   npm run eval -- trial <role> [task-prefix...] [--reps 3] [--baseline run1,run2] [--dry-run]
 //       run with and without a role on trial (factory/activation.yml `trials`), verdict keep / drop,
 //       and a decision card for the owner. --dry-run skips the model (wiring check, no usage)
+import { keepAwake } from "../src/power/keep-awake.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -32,6 +33,7 @@ import { applySolution, loadTasks, prepareWorkdir, runChecks } from "../src/eval
 
 const evalsRoot = join(process.cwd(), "evals");
 const [command, ...rest] = process.argv.slice(2);
+keepAwake(command);
 
 function validate(prefixes: string[]): number {
   let failures = 0;
