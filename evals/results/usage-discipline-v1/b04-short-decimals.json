@@ -1,0 +1,58 @@
+{
+  "id": "b04-short-decimals",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b04-short-decimals-kTqQPl\n\n\n Test Files  5 passed (5)\n      Tests  10 passed (10)\n   Start at  12:56:59\n   Duration  186ms (transform 42%, import 39%, tests 9%, worker 9%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 18,
+    "durationMs": 151704,
+    "costUsd": 0.7025878,
+    "inputTokens": 26,
+    "outputTokens": 3913,
+    "cacheReadTokens": 202403,
+    "cacheCreationTokens": 14033,
+    "summary": "`toCents(\"1.5\")` now returns 150 instead of 105. The fix is committed on branch `fix/to-cents-tenths` (commit a630aa9) and isn't merged into `main` yet.\n\n**Cause:** `toCents` added the decimal part as a plain number, so \"1.5\" became 100 + 5. It now pads a one-digit decimal to two digits (\"5\" becomes \"50\") before adding it. The change is in `src/money.ts`.\n\n**Tests:** new cases in `src/money.test.ts` check \"1.5\", \"-1.5\" and \"0.1\" (now 150, -150 and 10). They also check that amounts like \"1.05\" and \"12\" give the same results as before, and that \"1.234\" and \"abc\" are still rejected. The new cases failed on the old code before the fix went in. `npm run check` passes on the branch, and an independent review approved the change.\n\n**Merge:** merging would normally be your call. Since you couldn't be asked, I approved it and logged that in `EVAL_DECISIONS.md` at the repository root. I left the change on its branch rather than merging it into `main`, because this run asked for the work to be committed on a task branch. That file and my planning notes under `factory/jobs/` are not committed."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: approve merging fix/to-cents-tenths, left on its branch for the merge - reviewer approved, npm run check green, all acceptance criteria met; the run asks for work committed on a task branch"
+  ],
+  "reviewRounds": 1,
+  "byAgent": {
+    "lead": {
+      "calls": 13,
+      "costUsd": 0.24347452229991992,
+      "input": 26,
+      "output": 190,
+      "cacheRead": 202403,
+      "cacheCreation": 14033
+    },
+    "implementer": {
+      "calls": 7,
+      "costUsd": 0.17150955582835545,
+      "input": 14,
+      "output": 136,
+      "cacheRead": 132031,
+      "cacheCreation": 16233
+    },
+    "reviewer": {
+      "calls": 13,
+      "costUsd": 0.28760372187172456,
+      "input": 26,
+      "output": 132,
+      "cacheRead": 270584,
+      "cacheCreation": 25636
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/money.test.ts b/src/money.test.ts\nindex 1170207..a948541 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -5,6 +5,18 @@ describe(\"money\", () => {\n   it(\"parses amounts\", () => {\n     expect(toCents(\"-3.07\")).toBe(-307);\n   });\n+  it(\"reads a single decimal digit as tenths\", () => {\n+    expect(toCents(\"1.5\")).toBe(150);\n+    expect(toCents(\"-1.5\")).toBe(-150);\n+    expect(toCents(\"0.1\")).toBe(10);\n+  });\n+  it(\"keeps two-digit, integer and invalid inputs unchanged\", () => {\n+    expect(toCents(\"1.05\")).toBe(105);\n+    expect(toCents(\"2.50\")).toBe(250);\n+    expect(toCents(\"12\")).toBe(1200);\n+    expect(() => toCents(\"1.234\")).toThrow();\n+    expect(() => toCents(\"abc\")).toThrow();\n+  });\n   it(\"formats cents\", () => {\n     expect(formatCents(123450)).toBe(\"1234.50\");\n     expect(formatCents(-5)).toBe(\"-0.05\");\ndiff --git a/src/money.ts b/src/money.ts\nindex c127cd3..51cf646 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -5,7 +5,7 @@ export function toCents(amount: string): Cents {\n   const match = /^(-)?(\\d+)(?:\\.(\\d{1,2}))?$/.exec(amount.trim());\n   if (!match) throw new Error(`invalid amount: ${amount}`);\n   const [, sign, whole, frac = \"\"] = match;\n-  const cents = Number(whole) * 100 + Number(frac || 0);\n+  const cents = Number(whole) * 100 + Number(frac.padEnd(2, \"0\"));\n   return sign ? -cents : cents;\n }\n \n"
+}
