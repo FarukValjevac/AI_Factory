@@ -95,6 +95,22 @@ If your plan's usage limit is reached mid-run, the run stops instead of scoring 
 
 **Hard subset** ✅: the 20 original tasks are at the ceiling (100 %), so an ablation or role trial there can only show harm. The tasks `h01`-`h08` are harder (multi-file features, a spec that implies more than it says, a bug far from its symptom, a refactor across 8 files, untrusted input, a performance limit) and are meant to pass only partly. Use them for ablations and trials: `npm run eval -- trial <role> h --reps 3`.
 
+**Do the checks catch real bugs?** ✅ `npm run factory -- selfcheck --project <path>` plants known defects (a flipped comparison, a dropped write, an off-by-one) one at a time in a throwaway copy of the project's committed tree and runs its check command. A defect the check still passes is an escape: a gap in the tests to close before trusting a green result. No model calls. The project is never touched; the defects live in the home's `selfcheck.yml`:
+
+```yaml
+check: npm run -s test # must pass on the clean tree
+timeout_seconds: 600 # a timeout counts as caught
+link: [node_modules] # linked from the checkout, not copied
+defects:
+  - id: settle-flip
+    file: src/lib/settle.ts
+    find: "balance > 0" # exact text, exactly once in the file
+    replace: "balance >= 0"
+    why: a member with a zero balance is asked to pay
+```
+
+Each defect must change what the code does: one that only removes a shortcut (a filter a later step repeats) escapes without showing a gap, so check each escape before writing a test for it. It prints `{"status","caught","escaped"}` and exits 0 when every defect is caught, 8 when one escapes, 2 when the clean check is red or a defect cannot be planted.
+
 ## Step 6: Let it improve
 
 Once a week the Agent Coach turns failures into fixes and the Context Gardener trims stale context. Both open pull requests; changes to agents and skills need passing evals and your approval. ✅ code, workflows and the merge gate · 🚧 first scheduled runs not yet observed ([#46](https://github.com/FarukValjevac/AI_Factory/issues/46))
