@@ -1,4 +1,12 @@
 // One headless factory job: a GitHub issue in, a pull request out, within a dollar budget.
+import {
+  criteriaOutcome,
+  criteriaRule,
+  parseCriteria,
+  readCriteriaReport,
+  tickBody,
+  unmetComment,
+} from "./criteria.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { home as homePaths } from "../projects/home.js";
@@ -53,7 +61,7 @@ export interface JobDeps {
    * may throw when GitHub cannot be read.
    */
   findPullRequest: (issue: number) => string | undefined;
-  /** Tells the owner (Telegram). Nothing about the job is ever posted to the project (lesson 42). */
+  /** Tells the owner (Telegram). Nothing about the factory is ever posted to the project (lesson 42). */
   notify: (event: string, text: string) => void;
   now: () => Date;
   /** Docker, to remove the compose projects job helpers leave in worktrees; absent: no cleanup. */
@@ -62,6 +70,11 @@ export interface JobDeps {
   checkout?: () => CheckoutState | undefined;
   /** The checkout's real path when it differs (symlinks): compose reports the path it was started from. */
   realRoot?: string;
+  /**
+   * Updates the job's issue: the new body (met criteria ticked) and an optional comment on unmet ones. The texts
+   * never mention the factory. Absent: the issue is left as it is.
+   */
+  updateIssue?: (issue: number, body: string, comment?: string) => void;
 }
 
 /** Where a job runs and where the factory keeps its files. */
@@ -168,6 +181,9 @@ export function jobPrompt(
         ]
       : []),
     TURN_RULE,
+    ...(home && parseCriteria(issue.body).some((c) => !c.checked)
+      ? [criteriaRule(join(homePaths.jobs(home), String(issue.number)))]
+      : []),
     INVISIBLE_RULE,
     ...(resume ? [RESUME_NOTE] : []),
     ...(skillsDir
@@ -368,6 +384,24 @@ export function runJob(
         root,
         ...(deps.realRoot ? [deps.realRoot] : []),
       ]);
+  }
+
+  // A finished job ticks the criteria its Lead reports as met and notes the unmet ones (#208).
+  if (status === "done") {
+    const crit = criteriaOutcome(
+      issue.body,
+      readCriteriaReport(join(homePaths.jobs(home), String(issue.number))),
+    );
+    if (deps.updateIssue && (crit.tick.length || crit.unmet.length)) {
+      const update = deps.updateIssue;
+      const failed =
+        safe(
+          () => (update(issue.number, tickBody(issue.body, crit.tick), unmetComment(crit.unmet)), false),
+        ) ?? true;
+      if (failed) crit.summary.unshift("Could not update the issue's acceptance criteria.");
+    }
+    if (crit.summary.length)
+      summary = summary ? `${crit.summary.join("\n")}\n\n${summary}` : crit.summary.join("\n");
   }
 
   // The main checkout must stay on the default branch and clean; only warn, never reset or delete (lesson 46).

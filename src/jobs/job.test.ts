@@ -384,3 +384,51 @@ describe("runJob", () => {
     expect(readFileSync(seen[1]!.logFile, "utf8")).toContain('"type":"result"');
   });
 });
+
+describe("acceptance criteria (#208)", () => {
+  const withBoxes = { ...issue, body: "Do it.\n- [ ] CSV export\n- [ ] Escapes quotes" };
+  const done = () => result({ subtype: "success", is_error: false, total_cost_usd: 1 });
+
+  it("asks the Lead for criteria.json only when the issue has open checkboxes", () => {
+    expect(jobPrompt(withBoxes, "d", false, "/h")).toContain("/h/jobs/42/criteria.json");
+    expect(jobPrompt(issue, "d", false, "/h")).not.toContain("criteria.json");
+  });
+
+  it("ticks met criteria, comments on unmet ones and lists them in the summary", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-crit-"));
+    const notes = join(root, "home", "jobs", "42");
+    mkdirSync(notes, { recursive: true });
+    writeFileSync(
+      join(notes, "criteria.json"),
+      JSON.stringify([
+        { n: 1, met: true, evidence: "export.test.ts" },
+        { n: 2, met: false, evidence: "newlines not handled" },
+      ]),
+    );
+    const updates: [number, string, string | undefined][] = [];
+    const d = deps([done()]);
+    d.updateIssue = (n, body, comment) => updates.push([n, body, comment]);
+    const r = runJob(at(root), withBoxes, budgets, d);
+    expect(r.status).toBe("done");
+    expect(updates).toEqual([
+      [
+        42,
+        "Do it.\n- [x] CSV export\n- [ ] Escapes quotes",
+        "Not met yet:\n- Escapes quotes: newlines not handled",
+      ],
+    ]);
+    expect(r.summary).toContain("Not met: 2. Escapes quotes (newlines not handled)");
+    expect(updates[0]?.[2]).not.toMatch(/factory|lead|job/i);
+  });
+
+  it("reports a missing criteria.json and keeps the job done when the update fails", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-crit-"));
+    const d = deps([done()]);
+    d.updateIssue = () => {
+      throw new Error("gh down");
+    };
+    const r = runJob(at(root), withBoxes, budgets, d);
+    expect(r.status).toBe("done");
+    expect(r.summary).toContain("Acceptance criteria not reported (no criteria.json): 2 left unticked.");
+  });
+});
