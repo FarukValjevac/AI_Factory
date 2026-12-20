@@ -2,6 +2,7 @@
 
 - Event: `agent_or_skill_change`
 - Outcome: Chose **A) Approve** (the recommendation)
+- Decided by: owner, via telegram
 - At: 2026-12-20T10:58:56.817Z
 
 ## Context
