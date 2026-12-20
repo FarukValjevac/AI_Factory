@@ -107,6 +107,8 @@ export interface TaskResult {
   calls?: CallUsage[];
   diff: string;
   workdir?: string;
+  /** The model never started, even on the retry (no output, 0 turns, no cost): not scored, rerun by --resume. */
+  notStarted?: boolean;
 }
 
 export function buildClaudeArgs(task: Task, opts: RunOptions): string[] {
@@ -184,6 +186,29 @@ export function parseClaudeOutput(stdout: string): RunUsage {
  */
 export function invalidRun(u: RunUsage): boolean {
   return u.subtype !== "no_output" && u.costUsd === 0;
+}
+
+/**
+ * A run the model never started: no result line at all, 0 turns, no cost (a crash or a hang before the first
+ * call). Not a failed task: it says nothing about the factory. Dry runs look the same, so callers skip this check
+ * for them.
+ */
+export function notStarted(u: RunUsage): boolean {
+  return u.subtype === "no_output" && u.turns === 0 && u.costUsd === 0;
+}
+
+/** Runs a task, and once more if the model never started; still not started → marked, never scored as failed. */
+export function runWithRetry(
+  attempt: () => TaskResult,
+  dryRun = false,
+  log: (m: string) => void = console.log,
+): TaskResult {
+  const first = attempt();
+  if (dryRun || !notStarted(first.usage)) return first;
+  log(`retry ${first.id}: the model never started (no output, 0 turns)`);
+  const second = attempt();
+  if (!notStarted(second.usage)) return second;
+  return { ...second, passed: false, notStarted: true };
 }
 
 /** Each non-empty line of EVAL_DECISIONS.md is one decision the owner would have been asked. */

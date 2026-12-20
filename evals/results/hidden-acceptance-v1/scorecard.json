@@ -1,0 +1,49 @@
+{
+  "run": "hidden-acceptance-v1",
+  "tasks": 10,
+  "passed": 10,
+  "passRate": 1,
+  "protectedPassed": "3/3",
+  "byCategory": {
+    "bug": {
+      "passed": 7,
+      "tasks": 7
+    },
+    "security": {
+      "passed": 3,
+      "tasks": 3
+    }
+  },
+  "failedChecks": {},
+  "failedRuns": 0,
+  "reviewRounds": 3,
+  "interventions": 12,
+  "nonRoutineDecisions": 2,
+  "decisionsByEvent": {
+    "merge_to_main": 10,
+    "security_exception": 2
+  },
+  "unknownEvents": [],
+  "costUsd": 8.06,
+  "costPerPassedUsd": 0.81,
+  "cacheHitRate": 0.93,
+  "failures": [],
+  "byAgent": {
+    "lead": {
+      "calls": 135,
+      "costUsd": 2.99,
+      "cacheHitRate": 0.93
+    },
+    "implementer": {
+      "calls": 91,
+      "costUsd": 2.26,
+      "cacheHitRate": 0.898
+    },
+    "reviewer": {
+      "calls": 101,
+      "costUsd": 2.81,
+      "cacheHitRate": 0.891
+    }
+  },
+  "cacheBreaks": []
+}

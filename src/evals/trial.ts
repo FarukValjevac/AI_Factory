@@ -14,7 +14,7 @@ export interface ArmRun {
 
 export function armRun(results: TaskResult[]): ArmRun {
   const s = score("trial", results);
-  const n = results.length || 1;
+  const n = s.tasks || 1;
   return { passRate: s.passRate, interventionsPerTask: s.interventions / n, costPerTaskUsd: s.costUsd / n };
 }
 

@@ -26,6 +26,8 @@ export interface Scorecard {
   byAgent: Record<string, { calls: number; costUsd: number; cacheHitRate: number }>;
   /** "<task>: <role>" for every conversation that stopped reading the cache. */
   cacheBreaks: string[];
+  /** Tasks the model never started, even on a retry: left out of every number above. */
+  notStarted: string[];
 }
 
 export function loadRun(dir: string): TaskResult[] {
@@ -46,7 +48,8 @@ export function decisionEvent(line: string): string {
 const ROUTINE_EVENTS = new Set(["merge_to_main"]);
 
 /** Scores a run. `knownEvents` (the events of factory/decisions.yml) marks made-up decision labels. */
-export function score(run: string, results: TaskResult[], knownEvents?: Set<string>): Scorecard {
+export function score(run: string, all: TaskResult[], knownEvents?: Set<string>): Scorecard {
+  const results = all.filter((r) => !r.notStarted);
   const decisionsByEvent: Record<string, number> = {};
   const unknownEvents = new Set<string>();
   for (const line of results.flatMap((r) => r.decisions ?? [])) {
@@ -107,6 +110,7 @@ export function score(run: string, results: TaskResult[], knownEvents?: Set<stri
     failures: results.filter((r) => !r.passed).map((r) => r.id),
     byAgent,
     cacheBreaks: results.flatMap((r) => (r.cacheBreaks ?? []).map((a) => `${r.id}: ${a}`)),
+    notStarted: all.filter((r) => r.notStarted).map((r) => r.id),
   };
 }
 
@@ -172,6 +176,9 @@ export function renderMarkdown(s: Scorecard, prev?: Scorecard): string {
         : "",
     ),
     row("Cache hit rate", pct(s.cacheHitRate), delta(s.cacheHitRate, prev?.cacheHitRate, pct, true)),
+    ...(s.notStarted?.length
+      ? [row("Not started (not scored, rerun with --resume)", s.notStarted.join(", "))]
+      : []),
     "",
     "## By category",
     "",
