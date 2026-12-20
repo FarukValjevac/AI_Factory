@@ -393,6 +393,10 @@ switch (command) {
           return pulls.find((p) => (p.state === "open" || p.merged_at) && closesIssue(p.body, issue))
             ?.html_url;
         },
+        updateIssue: (issue, body, comment) => {
+          gh(`repos/{owner}/{repo}/issues/${issue}`, "-X", "PATCH", "-f", `body=${body}`);
+          if (comment) gh(`repos/{owner}/{repo}/issues/${issue}/comments`, "-f", `body=${comment}`);
+        },
         notify: (event, text) => {
           console.error(text);
           if (tg && classify(loadHomePolicy(home), event).class !== "never")
