@@ -132,3 +132,12 @@ describe("loadRun", () => {
     expect(loadRun(dir).map((r) => r.id)).toEqual(["b01"]);
   });
 });
+
+describe("tasks that never started (#207)", () => {
+  it("leaves them out of every number and lists them separately", () => {
+    const card = score("run-b", [result("b01", true), result("b02", false, { notStarted: true })]);
+    expect(card).toMatchObject({ tasks: 1, passed: 1, passRate: 1, failures: [], notStarted: ["b02"] });
+    expect(renderMarkdown(card)).toContain("| Not started (not scored, rerun with --resume) | b02 |");
+    expect(renderMarkdown(score("run-c", [result("b01", true)]))).not.toContain("Not started");
+  });
+});

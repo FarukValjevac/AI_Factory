@@ -19,6 +19,7 @@ import { loadDecisionPolicy, policyEvents } from "../src/decisions/policy.js";
 import {
   defaultExec,
   invalidRun,
+  runWithRetry,
   parseRoleOverrides,
   runTask,
   type Exec,
@@ -66,6 +67,8 @@ interface SetOptions {
   /** Keep the tasks this run already finished and run only the rest. */
   resume?: boolean;
   exec?: Exec;
+  /** Dry runs have no model output by design: no retry for "never started". */
+  dryRun?: boolean;
 }
 
 /** Runs the factory on a set of tasks and stores every result under evals/results/<name>/. */
@@ -76,23 +79,30 @@ function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
   for (const task of loadTasks(evalsRoot, prefixes)) {
     const saved = join(out, `${task.id}.json`);
     if (o.resume && existsSync(saved)) {
-      results.push(JSON.parse(readFileSync(saved, "utf8")) as TaskResult);
-      console.log(`kept ${task.id} (already finished)`);
-      continue;
+      const kept = JSON.parse(readFileSync(saved, "utf8")) as TaskResult;
+      if (!kept.notStarted) {
+        results.push(kept);
+        console.log(`kept ${task.id} (already finished)`);
+        continue;
+      }
     }
-    const r = runTask(
-      evalsRoot,
-      task,
-      {
-        factoryRoot: process.cwd(),
-        exclude: o.exclude,
-        removeSections: o.removeSections,
-        trialRole: o.trialRole,
-        roles: o.roles,
-        model: o.model,
-        keepWorkdir: o.keep,
-      },
-      o.exec,
+    const r = runWithRetry(
+      () =>
+        runTask(
+          evalsRoot,
+          task,
+          {
+            factoryRoot: process.cwd(),
+            exclude: o.exclude,
+            removeSections: o.removeSections,
+            trialRole: o.trialRole,
+            roles: o.roles,
+            model: o.model,
+            keepWorkdir: o.keep,
+          },
+          o.exec,
+        ),
+      o.dryRun,
     );
     if (invalidRun(r.usage))
       throw new Error(
@@ -106,6 +116,10 @@ function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
     writeFileSync(join(out, `${task.id}.usage.jsonl`), calls.map((c) => JSON.stringify(c)).join("\n") + "\n");
     if (r.cacheBreaks.length)
       console.log(`     cache break: ${r.cacheBreaks.join(", ")} stopped reading the cache`);
+    if (r.notStarted) {
+      console.log(`NOT STARTED ${task.id}: not scored; rerun with the same --name and --resume`);
+      continue;
+    }
     console.log(
       `${r.passed ? "pass" : "FAIL"} ${task.id}  $${r.usage.costUsd.toFixed(2)}  turns=${r.usage.turns}  ` +
         `asks=${r.interventions}  reviews=${r.reviewRounds}  run=${r.usage.subtype}${r.workdir ? `  ${r.workdir}` : ""}`,
@@ -225,7 +239,10 @@ function ablateCommand(argv: string[]): number {
     return 0;
   }
   const reps = Number(values.reps);
-  const rate = (rs: TaskResult[]) => (rs.length ? rs.filter((r) => r.passed).length / rs.length : 0);
+  const rate = (all: TaskResult[]) => {
+    const rs = all.filter((r) => !r.notStarted);
+    return rs.length ? rs.filter((r) => r.passed).length / rs.length : 0;
+  };
   const id = `${piece.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "")}-${stamp()}`;
   const baseline = values.baseline
     ? values.baseline.split(",").map((n) => rate(loadRun(join(evalsRoot, "results", n))))
@@ -295,7 +312,7 @@ function trialCommand(argv: string[]): number {
   }
   const exec = values["dry-run"] ? dryExec : undefined;
   const id = `${values["dry-run"] ? "dry-" : ""}${role}-${stamp()}`;
-  const set = { model: values.model, exec };
+  const set = { model: values.model, exec, dryRun: values["dry-run"] };
   const without = values.baseline
     ? values.baseline.split(",").map((n) => armRun(loadRun(join(evalsRoot, "results", n))))
     : Array.from({ length: reps }, (_, i) =>
