@@ -12,7 +12,9 @@
 //       and a decision card for the owner. --dry-run skips the model (wiring check, no usage)
 import { keepAwake } from "../src/power/keep-awake.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { stringify } from "yaml";
 import { parseArgs } from "node:util";
 import { isProtected, loadAblationConfig, parsePiece, stats, verdict } from "../src/evals/ablate.js";
 import { loadActivation, missingRoleFiles } from "../src/config/activation.js";
@@ -29,9 +31,16 @@ import {
 } from "../src/evals/run.js";
 import { armRun, trialCard, trialVerdict } from "../src/evals/trial.js";
 import { loadRun, renderMarkdown, score } from "../src/evals/scorecard.js";
-import { applySolution, loadTasks, prepareWorkdir, runChecks } from "../src/evals/task.js";
+import {
+  applySolution,
+  evalsRootFrom,
+  loadTasks,
+  prepareWorkdir,
+  runChecks,
+  TaskSchema,
+} from "../src/evals/task.js";
 
-const evalsRoot = join(process.cwd(), "evals");
+const evalsRoot = evalsRootFrom(process.cwd());
 const [command, ...rest] = process.argv.slice(2);
 keepAwake(command);
 
@@ -348,8 +357,75 @@ function trialCommand(argv: string[]): number {
   return 0;
 }
 
+/**
+ * Cuts a task from a real project's history into a local set (FACTORY_EVALS): the project at the commit's
+ * parent, the commit's test files as hidden tests, its other files as the reference solution.
+ */
+function harvest(argv: string[]): number {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      repo: { type: "string" },
+      commit: { type: "string" },
+      id: { type: "string" },
+      category: { type: "string", default: "bug" },
+      title: { type: "string" },
+      "prompt-file": { type: "string" },
+      check: { type: "string", multiple: true },
+      link: { type: "string", default: "node_modules" },
+      budget: { type: "string", default: "15" },
+      tests: { type: "string", default: "(\\.test\\.|\\.spec\\.|/__tests__/|/tests?/)" },
+    },
+  });
+  const { repo, commit, id, title } = values;
+  const promptFile = values["prompt-file"];
+  if (!repo || !commit || !id || !title || !promptFile || !values.check?.length) {
+    console.error(
+      "usage: eval harvest --repo <path> --commit <sha> --id <x00-name> --title <t> --prompt-file <f> --check <cmd>... [--category bug] [--link a,b] [--budget 15]",
+    );
+    return 2;
+  }
+  if (!process.env.FACTORY_EVALS) {
+    console.error("harvest writes only to a local set: set FACTORY_EVALS to a folder outside any repository");
+    return 2;
+  }
+  const git = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+  const solution = git("rev-parse", commit).trim();
+  const base = git("rev-parse", `${solution}^`).trim();
+  const testRe = new RegExp(values.tests);
+  const hidden = git("diff", "--name-only", "--diff-filter=AM", base, solution)
+    .split("\n")
+    .filter((f) => f && testRe.test(f));
+  if (!hidden.length) {
+    console.error(`commit ${commit} adds or changes no test files`);
+    return 2;
+  }
+  const dir = join(evalsRoot, "tasks", id);
+  mkdirSync(join(dir, "hidden"), { recursive: true });
+  for (const f of hidden) {
+    mkdirSync(dirname(join(dir, "hidden", f)), { recursive: true });
+    writeFileSync(join(dir, "hidden", f), execFileSync("git", ["-C", repo, "show", `${solution}:${f}`]));
+  }
+  const task = {
+    id,
+    category: values.category,
+    title,
+    repo: { path: resolve(repo), base, solution, link: values.link.split(",") },
+    prompt: readFileSync(promptFile, "utf8").trim() + "\n",
+    budget_usd: Number(values.budget),
+    protected: values.category === "security",
+    hidden_files: hidden,
+    checks: values.check,
+  };
+  TaskSchema.parse(task);
+  writeFileSync(join(dir, "task.yml"), stringify(task));
+  console.log(`${id}: ${hidden.length} hidden test file(s); now: npm run eval -- validate ${id}`);
+  return 0;
+}
+
 const commands: Record<string, (argv: string[]) => number> = {
   validate,
+  harvest,
   run,
   score: scoreCommand,
   ablate: ablateCommand,

@@ -136,6 +136,10 @@ scenarios:
 
 After a job, `npm run factory -- acceptance --project <path> [--ref <branch>] [--base main] [--all]` copies the committed result to a temp folder, adds the scenarios whose `touches` match the files the change touched, runs them and prints only a verdict per scenario (`id`, `why`, passed). The full output stays in the holdout's `runs/` as evidence. Exit 0 when all pass or none applies, 9 when one fails, 2 on a setup error. No model calls. Known gap until jobs run in containers ([#259](https://github.com/FarukValjevac/AI_Factory/issues/259)): a script a job writes and runs could still read the folder.
 
+### Evals from real project history (local only)
+
+The built-in set is small and catches breakage; realistic tasks come from your own projects' history and stay on your machine. `FACTORY_EVALS=<folder outside any repository> npm run eval -- harvest --repo <checkout> --commit <sha> --id l01-<name> --title <t> --prompt-file <issue.md> --check "<test command>"` cuts a task: the project at the commit's parent, the commit's test files as hidden tests, its other files as the reference solution. Write the request as the original issue would (the problem, not the fix), and name the functions the hidden tests import. `npm run eval -- validate` (with the same `FACTORY_EVALS`) keeps only tasks that fail before and pass with the original change; `run` and `trial` then work on the set as usual, with results in the same folder. A task cut from a project refuses to load from inside any git repository, so it cannot end up in one.
+
 ## Step 6: Let it improve
 
 Once a week the Agent Coach turns failures into fixes and the Context Gardener trims stale context. Both open pull requests; changes to agents and skills need passing evals and your approval. ✅ code, workflows and the merge gate · 🚧 first scheduled runs not yet observed ([#46](https://github.com/FarukValjevac/AI_Factory/issues/46))
