@@ -17,6 +17,7 @@ What the AI Factory cannot do yet, stated plainly. Each limit links the issue or
 
 ## Environment
 
+- **Guards are not isolated yet.** A headless job runs as the same user as its guards, so a script the job writes could change or bypass them. Jobs should run in a container or as a separate user with the guards read-only. Work: [#259](https://github.com/FarukValjevac/AI_Factory/issues/259).
 - **Local only, no deployment.** Built apps run and are tested locally; nothing is deployed. Work: [#255](https://github.com/FarukValjevac/AI_Factory/issues/255).
 - **State in local files.** Each project's jobs, decisions and costs live in files in its factory home on one machine. There is no shared database and no dashboard across projects; `factory projects` is the closest. Work: state in a database [#241](https://github.com/FarukValjevac/AI_Factory/issues/241).
 - **Tied to Claude Code and a Claude subscription.** The orchestrator and every role run in Claude Code, on the owner's subscription, so the plan's session and weekly usage limits cap how much work gets done. Other models are not wired in yet. Work: gateway [#209](https://github.com/FarukValjevac/AI_Factory/issues/209), routing [#214](https://github.com/FarukValjevac/AI_Factory/issues/214), swappable orchestrator [#232](https://github.com/FarukValjevac/AI_Factory/issues/232).
