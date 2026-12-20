@@ -33,11 +33,15 @@
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
 import {
   addAgent,
+  agentsArg,
+  coreAgents,
   findAgent,
   type LibraryAgent,
   libraryDirs,
   listLibrary,
+  logAgentUse,
   parseAgent,
+  projectAgents,
   searchLibrary,
 } from "../src/agents/library.js";
 import { keepAwake } from "../src/power/keep-awake.js";
@@ -381,11 +385,39 @@ switch (command) {
       html_url: string;
     };
     const activation = loadActivation(home, "activation.yml");
+    // Only the library agents this project's activation names are loaded (the agent library, #296).
+    const library = projectAgents(
+      activation.roles,
+      activation.levels,
+      coreAgents(factoryRoot()),
+      libraryDirs(factoryRoot()),
+    );
+    if (library.unknown.length) {
+      console.error(
+        `Job #${n} not started: ${homePaths.activation(home)} names roles found neither in the factory nor in the agent library: ${library.unknown.join(", ")} (factory agents list).`,
+      );
+      out({ issue: n, status: "unknown_roles", roles: library.unknown });
+      process.exit(2);
+    }
+    let agents: { file: string; names: string[] } | undefined;
+    if (library.agents.length) {
+      const jobDir = join(homePaths.jobs(home), String(n));
+      mkdirSync(jobDir, { recursive: true });
+      const file = join(jobDir, "agents.json");
+      writeFileSync(file, JSON.stringify(agentsArg(library.agents, library.models), null, 2) + "\n");
+      agents = { file, names: library.agents.map((a) => a.name) };
+      logAgentUse(libraryDirs(factoryRoot()), {
+        day: new Date().toISOString().slice(0, 10),
+        project: projectName(root),
+        issue: n,
+        agents: agents.names,
+      });
+    }
     const tgConfig = telegramConfigFromEnv();
     const tg = tgConfig ? tgClient(tgConfig) : undefined;
     const pending: Promise<unknown>[] = [];
     const result = runJob(
-      { root, home, pluginDir: factoryRoot(), cli: cliPath() },
+      { root, home, pluginDir: factoryRoot(), cli: cliPath(), agents },
       { number: raw.number, title: raw.title, body: raw.body ?? "", url: raw.html_url },
       activation.budgets,
       {

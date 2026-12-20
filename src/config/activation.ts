@@ -141,10 +141,12 @@ export function rolesFor(cfg: Activation, jobType: string) {
   });
 }
 
-/** Roles referenced in the config (core and on trial) that have no agent file. */
+/** Roles referenced in the config (core and on trial) with no agent file in .claude/agents or the agent library. */
 export function missingRoleFiles(cfg: Activation, root: string): string[] {
   return [...Object.keys(cfg.roles), ...Object.keys(cfg.trials)].filter(
-    (r) => !existsSync(join(root, ".claude/agents", `${r}.md`)),
+    (r) =>
+      !existsSync(join(root, ".claude/agents", `${r}.md`)) &&
+      !existsSync(join(root, "factory/agent-library", `${r}.md`)),
   );
 }
 

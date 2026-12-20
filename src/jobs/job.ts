@@ -87,13 +87,15 @@ export interface JobPlace {
   pluginDir?: string;
   /** Absolute path of the factory CLI (factory/bin/factory.mjs). */
   cli?: string;
+  /** The project's active library agents: a file with the --agents object, and their names. */
+  agents?: { file: string; names: string[] };
 }
 
 /** How long a Bash call may wait for the owner: the decision policy timeout (4 h) plus a minute. */
 export const DECISION_WAIT_MS = 241 * 60_000;
 
 /** The factory CLI commands a job may run without asking. */
-export const CLI_COMMANDS = ["decide", "notify", "log-decision"];
+export const CLI_COMMANDS = ["decide", "notify", "log-decision", "agents"];
 
 export const JOB_ALLOWED_TOOLS = [
   "Read",
@@ -166,6 +168,7 @@ export function jobPrompt(
   home?: string,
   cli?: string,
   resume = false,
+  libraryAgents: string[] = [],
 ): string {
   return [
     `Job: GitHub issue #${issue.number}. Date: ${day}.`,
@@ -179,6 +182,9 @@ export function jobPrompt(
       ? [
           `Job notes (spec, plan, reviews, cards): ${join(homePaths.jobs(home), String(issue.number))}/, outside the repository: never copy them into it or commit them. Templates: ${homePaths.templates(home)}/, golden examples: ${join(home, "golden-examples")}/, policy: ${homePaths.decisions(home)} and ${homePaths.activation(home)}. The factory CLI (<cli> in the instructions): node ${cli ?? "$FACTORY_CLI"} <command>, with the path written out.`,
         ]
+      : []),
+    ...(libraryAgents.length
+      ? [`Library agents active in this project (call them by these names): ${libraryAgents.join(", ")}.`]
       : []),
     TURN_RULE,
     ...(home && parseCriteria(issue.body).some((c) => !c.checked)
@@ -212,9 +218,11 @@ export function buildJobArgs(
   const cliTools = place?.cli ? CLI_COMMANDS.map((c) => `Bash(node ${place.cli} ${c} *)`) : [];
   return [
     "-p",
-    jobPrompt(issue, day, skillsDir, place?.home, place?.cli, resume),
+    jobPrompt(issue, day, skillsDir, place?.home, place?.cli, resume, place?.agents?.names),
     "--agent",
     agent,
+    // Only the library agents this project activates; the rest of the library stays unloaded.
+    ...(place?.agents?.names.length ? ["--agents", place.agents.file] : []),
     // The factory's roles and hooks load from the factory checkout, and the notes go to the home: nothing in the repo.
     ...(place?.pluginDir ? ["--plugin-dir", place.pluginDir] : []),
     ...(place?.home ? ["--add-dir", place.home] : []),
@@ -343,6 +351,7 @@ export function runJob(
             home,
             pluginDir: place.pluginDir,
             cli: pinned.env.FACTORY_CLI ?? place.cli,
+            agents: place.agents,
           },
           incomplete !== undefined,
         ),

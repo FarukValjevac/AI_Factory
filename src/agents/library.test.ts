@@ -2,7 +2,17 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addAgent, agentsArg, findAgent, listLibrary, parseAgent, searchLibrary } from "./library.js";
+import {
+  addAgent,
+  agentsArg,
+  coreAgents,
+  findAgent,
+  listLibrary,
+  logAgentUse,
+  parseAgent,
+  projectAgents,
+  searchLibrary,
+} from "./library.js";
 
 const agent = (name: string, description: string, extra = "") =>
   `---\nname: ${name}\ndescription: ${description}\n${extra}---\n\nYou do one thing well and report it in a few lines.\n`;
@@ -87,5 +97,35 @@ describe("agent library", () => {
         model: "sonnet",
       },
     });
+  });
+});
+
+describe("project agents", () => {
+  const levels = { L1: { model: "haiku" }, L2: { model: "sonnet" }, L3: { model: "opus" } };
+  it("loads only the library agents a project's activation names, at its level", () => {
+    const r = projectAgents(
+      { lead: "L3", implementer: "L2", security: "L2" },
+      levels,
+      ["lead", "implementer"],
+      dirs,
+    );
+    expect(r.agents.map((a) => a.name)).toEqual(["security"]);
+    expect(r.models).toEqual({ security: "sonnet" });
+    expect(r.unknown).toEqual([]);
+  });
+  it("reports roles found nowhere", () => {
+    expect(projectAgents({ lead: "L3", ghost: "L1", Explore: "L1" }, levels, ["lead"], dirs).unknown).toEqual(
+      ["ghost"],
+    );
+  });
+  it("reads the core agents from the plugin manifest", () => {
+    expect(coreAgents(process.cwd())).toEqual(
+      expect.arrayContaining(["lead", "implementer", "reviewer", "clerk"]),
+    );
+  });
+  it("logs which library agents a job loaded, nothing when none", () => {
+    logAgentUse(dirs, { day: "d", project: "p", issue: 1, agents: [] });
+    logAgentUse(dirs, { day: "d", project: "p", issue: 2, agents: ["security"] });
+    expect(readFileSync(join(dirs.home, "usage.jsonl"), "utf8").trim().split("\n")).toHaveLength(1);
   });
 });

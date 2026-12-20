@@ -152,3 +152,44 @@ export function agentsArg(agents: LibraryAgent[], models: Record<string, string 
     }),
   );
 }
+
+/**
+ * The library agents a project's activation names: roles that are not core (core: the plugin's agents and
+ * Claude Code's built-in ones). `unknown` lists roles found nowhere, which the job refuses to start with.
+ */
+export function projectAgents(
+  roles: Record<string, string>,
+  levels: Record<string, { model: string }>,
+  core: string[],
+  dirs: { repo: string; home: string },
+): { agents: LibraryAgent[]; models: Record<string, string | undefined>; unknown: string[] } {
+  const builtIn = new Set(["Explore", "Plan", "general-purpose"]);
+  const wanted = Object.keys(roles).filter((r) => !core.includes(r) && !builtIn.has(r));
+  const agents: LibraryAgent[] = [];
+  const unknown: string[] = [];
+  for (const name of wanted) {
+    const a = findAgent(dirs, name);
+    if (a) agents.push(a);
+    else unknown.push(name);
+  }
+  const models = Object.fromEntries(agents.map((a) => [a.name, levels[roles[a.name] ?? ""]?.model]));
+  return { agents, models, unknown };
+}
+
+/** Core agent names: the ones the factory plugin ships (.claude-plugin/plugin.json). */
+export function coreAgents(factoryRoot: string): string[] {
+  const manifest = JSON.parse(readFileSync(join(factoryRoot, ".claude-plugin", "plugin.json"), "utf8")) as {
+    agents?: string[];
+  };
+  return (manifest.agents ?? []).map((p) => p.split("/").pop()?.replace(/\.md$/, "") ?? p);
+}
+
+/** One line per job in the home library's usage.jsonl: which library agents it loaded (read by the Coach). */
+export function logAgentUse(
+  dirs: { home: string },
+  entry: { day: string; project: string; issue: number; agents: string[] },
+): void {
+  if (!entry.agents.length) return;
+  mkdirSync(dirs.home, { recursive: true });
+  writeFileSync(join(dirs.home, "usage.jsonl"), JSON.stringify(entry) + "\n", { flag: "a" });
+}
