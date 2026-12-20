@@ -151,6 +151,10 @@ Once a week the Agent Coach turns failures into fixes and the Context Gardener t
 
   Any PR that makes the always-loaded context bigger also needs `Budget: <why>` (one in, one out). CI never runs the paid evals; it checks the evidence. Without paid branch protection the red check does not lock the merge button: the factory's merge flow refuses red CI. ✅
 
+### The agent library
+
+Every agent the factory ever made is kept in the library and never deleted: reviewed ones in [factory/agent-library/](../factory/agent-library/), ones that jobs created in `~/.local/share/ai-factory/agent-library/`. Only the core team and the library agents a project names in its activation are loaded. `factory agents list` shows them, `agents search <words>` finds one, `agents show <name>` prints it, `agents add <agent.md>` saves a new one (an existing name is refused).
+
 ## Step 7: Keep track of your projects
 
 [`factory/projects.yml`](../factory/projects.yml) lists every project the factory works on: repo, local checkout, status (`planned`, `in_progress`, `paused`, `done`), current milestone and start date. ✅
