@@ -6,7 +6,8 @@ import type { Card } from "../decisions/card.js";
 import type { CriteriaOutcome } from "../jobs/criteria.js";
 import { copyCommittedTree, runShell, type RunCheck } from "../selfcheck/selfcheck.js";
 import { changedFiles, runAcceptance, type Acceptance } from "./acceptance.js";
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 export interface FinalOptions {
   root: string;
@@ -23,19 +24,25 @@ export interface FinalOptions {
   /** What the job reported about the issue's checkboxes (#208), and how many there are. */
   criteria: CriteriaOutcome & { total: number; alreadyTicked: number };
   run?: RunCheck;
+  /** Where the evidence goes (the job's run folder in the home): the test log and final-acceptance.json. */
+  evidenceDir?: string;
+  /** The job's criteria report (criteria.json), named as the criteria's evidence. */
+  criteriaFile?: string;
 }
 
 export interface FinalReport {
   sha: string;
   passed: boolean;
-  tests: { status: "pass" | "fail" | "skipped"; ms?: number };
+  tests: { status: "pass" | "fail" | "skipped"; ms?: number; evidence?: string };
   hidden: {
     status: "pass" | "fail" | "none" | "not_configured";
     ran: number;
     failed: string[];
     evidence?: string;
   };
-  criteria: { met: number; total: number; open: string[] };
+  criteria: { met: number; total: number; open: string[]; evidence?: string };
+  /** The full report, written next to the test log. */
+  evidence?: string;
 }
 
 export function finalAcceptance(o: FinalOptions): FinalReport {
@@ -46,6 +53,15 @@ export function finalAcceptance(o: FinalOptions): FinalReport {
     try {
       const r = run(copy, o.check, (o.checkTimeoutSeconds ?? 1800) * 1000);
       tests = { status: r.exitCode === 0 && !r.timedOut ? "pass" : "fail", ms: r.ms };
+      if (o.evidenceDir) {
+        mkdirSync(o.evidenceDir, { recursive: true });
+        const log = join(o.evidenceDir, "final-check.log");
+        writeFileSync(
+          log,
+          `$ ${o.check}\nexit ${r.exitCode}${r.timedOut ? " (timeout)" : ""}, ${r.ms} ms\n\n${r.tail}\n`,
+        );
+        tests.evidence = log;
+      }
     } finally {
       rmSync(copy, { recursive: true, force: true });
     }
@@ -66,9 +82,15 @@ export function finalAcceptance(o: FinalOptions): FinalReport {
   }
   const c = o.criteria;
   const open = [...c.unmet.map((u) => `${u.n}. ${u.text}`), ...c.unreported.map((u) => `${u.n}. ${u.text}`)];
-  const criteria = { met: c.alreadyTicked + c.tick.length, total: c.total, open };
+  const criteria = { met: c.alreadyTicked + c.tick.length, total: c.total, open, evidence: o.criteriaFile };
   const passed = tests.status !== "fail" && hidden.status !== "fail" && open.length === 0;
-  return { sha: o.sha, passed, tests, hidden, criteria };
+  const report: FinalReport = { sha: o.sha, passed, tests, hidden, criteria };
+  if (o.evidenceDir) {
+    mkdirSync(o.evidenceDir, { recursive: true });
+    report.evidence = join(o.evidenceDir, "final-acceptance.json");
+    writeFileSync(report.evidence, JSON.stringify(report, null, 2) + "\n");
+  }
+  return report;
 }
 
 const secs = (ms?: number) => (ms === undefined ? "" : ` (${Math.round(ms / 1000)} s)`);
