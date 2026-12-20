@@ -9,6 +9,10 @@ import {
   applyRoleOverrides,
   buildClaudeArgs,
   invalidRun,
+  notStarted,
+  runWithRetry,
+  type RunUsage,
+  type TaskResult,
   parseClaudeOutput,
   parseRoleOverrides,
   readDecisions,
@@ -205,5 +209,49 @@ describe("role overrides", () => {
       "---\nname: implementer\neffort: medium\nmodel: sonnet\n---\nBody mentions model: opus.\n",
     );
     expect(() => applyRoleOverrides(work, { ghost: { model: "haiku" } })).toThrow(/no role "ghost"/);
+  });
+});
+
+describe("tasks the model never started (#207)", () => {
+  const result = (usage: Partial<RunUsage>, id = "b01") =>
+    ({ id, passed: false, usage: { ...parseClaudeOutput(""), ...usage } }) as TaskResult;
+  const started = { subtype: "success", ok: true, turns: 12, costUsd: 0.8 };
+
+  it("recognises a run with no output, no turns and no cost", () => {
+    expect(notStarted(parseClaudeOutput(""))).toBe(true);
+    expect(notStarted(parseClaudeOutput("Error: crashed"))).toBe(true);
+    expect(notStarted(result(started).usage)).toBe(false);
+    expect(notStarted(result({ subtype: "error_max_turns", turns: 30, costUsd: 2 }).usage)).toBe(false);
+  });
+
+  it("retries once and keeps the second result when it starts", () => {
+    const runs = [result({}), { ...result(started), passed: true }];
+    const log: string[] = [];
+    const r = runWithRetry(
+      () => runs.shift() as TaskResult,
+      false,
+      (m) => log.push(m),
+    );
+    expect(r.passed).toBe(true);
+    expect(r.notStarted).toBeUndefined();
+    expect(log).toHaveLength(1);
+  });
+
+  it("marks a task that never starts as not started instead of failed", () => {
+    let calls = 0;
+    const r = runWithRetry(
+      () => (calls++, result({})),
+      false,
+      () => undefined,
+    );
+    expect(calls).toBe(2);
+    expect(r.notStarted).toBe(true);
+  });
+
+  it("does not retry dry runs or runs that started", () => {
+    let calls = 0;
+    runWithRetry(() => (calls++, result({})), true);
+    runWithRetry(() => (calls++, result(started)), false);
+    expect(calls).toBe(2);
   });
 });
