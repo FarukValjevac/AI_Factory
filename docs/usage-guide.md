@@ -73,7 +73,14 @@ In headless runs (no terminal), anything the run is not allowed to do on its own
 
 ## Step 4: Review and merge
 
-The Implementer opens a pull request, CI runs every gate, and the Reviewer checks the diff against the spec. You get a merge card when everything is green. ✅ gates and PR flow · 🚧 agents [#8](https://github.com/FarukValjevac/AI_Factory/issues/8)
+The Implementer opens a pull request, CI runs every gate, and the Reviewer checks the diff against the spec. ✅ gates and PR flow · 🚧 agents [#8](https://github.com/FarukValjevac/AI_Factory/issues/8)
+
+**Final acceptance, no operator session needed** ✅: when a headless job (`run-issue`) has opened its final pull request, the runner checks it again on a fresh copy of the pull request's head: the project's check command (`jobs.final_check` in the home's `activation.yml`, e.g. `npm run -s test`; unset: skipped), the hidden scenarios the change touches, and the acceptance criteria the job reported. Then, by the home's `decisions.yml` event `merge_to_main`:
+
+- `ask`: you get **one merge card** with the evidence (tests, hidden scenarios, criteria, job cost) and a recommendation; _Merge_ squash-merges it, no answer pauses and nothing is merged.
+- `fyi` or `never`: it merges on its own **only when everything passed**; otherwise it stays open and you get a message with the evidence.
+
+`run-issue <n> --no-accept` skips this. The result JSON carries `acceptance` (`passed`, `merged`, `evidence`, `decision`).
 
 ## Step 5: Check how good the factory is
 
