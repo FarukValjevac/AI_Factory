@@ -1,0 +1,29 @@
+name: Feature or idea
+description: A concrete change you propose. Open-ended ideas fit Discussions better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What does not work, or what can the factory not do today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+    validations:
+      required: true
+  - type: textarea
+    id: verify
+    attributes:
+      label: How to verify
+      description: "How would we know it works? A test, an eval, a command and its expected output."
+    validations:
+      required: true
+  - type: input
+    id: roadmap
+    attributes:
+      label: Related roadmap stage or issue
+      description: "For example #214. See ROADMAP.md."

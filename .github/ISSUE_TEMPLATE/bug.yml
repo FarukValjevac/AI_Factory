@@ -1,0 +1,40 @@
+name: Bug report
+description: A command failed, a job did something it should not, or a check gave a wrong result.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The `version` in `package.json`, or the commit you run.
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      description: The command you ran.
+      placeholder: npm run factory -- --project <path> run-issue 12
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: The output or the end of the log. Remove tokens, local paths, Telegram ids and anything private first.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The steps, so someone else can see it happen and verify the fix.
+    validations:
+      required: true
