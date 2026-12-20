@@ -32,7 +32,7 @@ The direction, not a fixed number: many products built in parallel by many agent
 
 ## Quickstart
 
-Requires Node.js ≥ 22, [Claude Code](https://code.claude.com) logged in, and the [GitHub CLI](https://cli.github.com).
+Requires Node.js ≥ 22, the [GitHub CLI](https://cli.github.com) and a coding agent as the orchestrator. Today the supported orchestrator is [Claude Code](https://code.claude.com), logged in. Adapters for others, such as the Codex CLI or an open agent runtime, are welcome: see [#262](https://github.com/FarukValjevac/AI_Factory/issues/262).
 
 ```sh
 git clone https://github.com/FarukValjevac/AI_Factory
