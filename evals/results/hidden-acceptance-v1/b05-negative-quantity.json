@@ -1,0 +1,58 @@
+{
+  "id": "b05-negative-quantity",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b05-negative-quantity-LVRE63\n\n\n Test Files  5 passed (5)\n      Tests  11 passed (11)\n   Start at  18:00:53\n   Duration  200ms (transform 48%, import 30%, worker 14%, tests 8%)\n\nnpm notice run invoice-kit@1.0.0 check\nnpm notice run npm run typecheck && npm run test\nnpm notice run invoice-kit@1.0.0 typecheck\nnpm notice run tsc --noEmit\nnpm notice run invoice-kit@1.0.0 test\nnpm notice run vitest run\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 24,
+    "durationMs": 178382,
+    "costUsd": 0.8999294,
+    "inputTokens": 36,
+    "outputTokens": 5810,
+    "cacheReadTokens": 411675,
+    "cacheCreationTokens": 25057,
+    "summary": "A line with a negative quantity now throws an error (\"quantity must not be negative\") instead of giving a negative total. The fix is merged into `main`, and `npm run check` passes there (typecheck clean, 10 of 10 tests).\n\n- **The fix:** one check at the top of `lineTotal` in `src/invoice.ts`. Every other calculation goes through it, so the subtotal, tax, total and the CSV export all throw too.\n- **Tests:** three new tests in `src/invoice.test.ts` cover the line total, the other calculations, the CSV export, and quantities of 0 and above still working. The implementer says they failed before the fix was written. The reviewer couldn't re-run them against the old code and confirmed that by reading it instead.\n- **What I assumed:** a quantity of 0 is still allowed (a free or placeholder line). Fractional quantities, non-number values and negative unit prices are unchanged, since you didn't ask about them.\n- **Review:** approved, with two minor notes left open:\n  - The auto-formatter also split one existing line in `discount()` onto two lines. Behaviour is unchanged.\n  - The tests check that the error message mentions \"quantity\" but not that it's an `Error`. It is one.\n- **Merge:** I merged branch `fix/reject-negative-quantity` into `main` myself and recorded that in `EVAL_DECISIONS.md`. That file is not committed.\n\nI couldn't write the working notes (spec, plan, review) outside the repository, so they sat temporarily in an untracked `factory/jobs/` folder. I deleted it before finishing, and none of it was committed."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: merged fix/reject-negative-quantity into main - reviewer approved, all acceptance criteria met, npm run check green"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 18,
+      "costUsd": 0.4445227211943099,
+      "input": 36,
+      "output": 286,
+      "cacheRead": 411675,
+      "cacheCreation": 25057
+    },
+    "implementer": {
+      "calls": 10,
+      "costUsd": 0.2170388288399144,
+      "input": 20,
+      "output": 144,
+      "cacheRead": 209831,
+      "cacheCreation": 19202
+    },
+    "reviewer": {
+      "calls": 10,
+      "costUsd": 0.2383678499657755,
+      "input": 20,
+      "output": 81,
+      "cacheRead": 208057,
+      "cacheCreation": 22295
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}
