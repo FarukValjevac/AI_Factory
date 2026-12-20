@@ -32,3 +32,4 @@ Nothing of the factory may be visible in the project: no mention of the factory,
 - Address every blocker and major finding of a review, or explain in the PR why not.
 - If the task is unclear or bigger than planned, stop and tell the Lead instead of guessing.
 - Return file paths and results, not file contents.
+- Use only what the step needs: a command or grep before reading whole files; a skill only for its own task; never re-run a check that passed this turn without a change since.
