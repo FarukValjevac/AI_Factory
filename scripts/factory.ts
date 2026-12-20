@@ -25,11 +25,26 @@
 //   npm run factory -- listen                 Telegram hub: owner messages → prompts (stdout), /usage, /status, /jobs,
 //                                             alerts, watchdog every 5 min (WAKE lines on stdout)
 //   npm run factory -- inbox-ack <id>         mark a Telegram prompt as picked up by the session
+//   npm run factory -- agents [list|search <words>|show <name>|add <agent.md>]  the agent library (never deletes)
 //   npm run factory -- projects [--json]      every registered project: status, milestone, jobs, cost, open work
 //   npm run factory -- projects add <owner/repo> [--name n] [--path p] [--status s] [--milestone m]
 //   npm run factory -- projects set <name> [--status s] [--milestone m]
 // Telegram config: FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID, from the environment
 // or ~/.config/ai-factory/.env. Exit code 3 = Telegram not configured (ask in the session instead).
+import {
+  addAgent,
+  agentsArg,
+  coreAgents,
+  findAgent,
+  type LibraryAgent,
+  libraryDirs,
+  listLibrary,
+  logAgentUse,
+  parseAgent,
+  projectAgents,
+  searchLibrary,
+} from "../src/agents/library.js";
+import { keepAwake } from "../src/power/keep-awake.js";
 import {
   closeSync,
   existsSync,
@@ -256,6 +271,8 @@ function client() {
   return tgClient(cfg);
 }
 
+keepAwake(command);
+
 switch (command) {
   case "decide": {
     const card = CardSchema.parse(JSON.parse(readFileSync(args[0] ?? "/dev/stdin", "utf8")));
@@ -368,11 +385,39 @@ switch (command) {
       html_url: string;
     };
     const activation = loadActivation(home, "activation.yml");
+    // Only the library agents this project's activation names are loaded (the agent library, #296).
+    const library = projectAgents(
+      activation.roles,
+      activation.levels,
+      coreAgents(factoryRoot()),
+      libraryDirs(factoryRoot()),
+    );
+    if (library.unknown.length) {
+      console.error(
+        `Job #${n} not started: ${homePaths.activation(home)} names roles found neither in the factory nor in the agent library: ${library.unknown.join(", ")} (factory agents list).`,
+      );
+      out({ issue: n, status: "unknown_roles", roles: library.unknown });
+      process.exit(2);
+    }
+    let agents: { file: string; names: string[] } | undefined;
+    if (library.agents.length) {
+      const jobDir = join(homePaths.jobs(home), String(n));
+      mkdirSync(jobDir, { recursive: true });
+      const file = join(jobDir, "agents.json");
+      writeFileSync(file, JSON.stringify(agentsArg(library.agents, library.models), null, 2) + "\n");
+      agents = { file, names: library.agents.map((a) => a.name) };
+      logAgentUse(libraryDirs(factoryRoot()), {
+        day: new Date().toISOString().slice(0, 10),
+        project: projectName(root),
+        issue: n,
+        agents: agents.names,
+      });
+    }
     const tgConfig = telegramConfigFromEnv();
     const tg = tgConfig ? tgClient(tgConfig) : undefined;
     const pending: Promise<unknown>[] = [];
     const result = runJob(
-      { root, home, pluginDir: factoryRoot(), cli: cliPath() },
+      { root, home, pluginDir: factoryRoot(), cli: cliPath(), agents },
       { number: raw.number, title: raw.title, body: raw.body ?? "", url: raw.html_url },
       activation.budgets,
       {
@@ -828,6 +873,53 @@ switch (command) {
     }
     ackInbox(spoolDir(), id, new Date());
     out({ status: "acked", id });
+    break;
+  }
+  case "agents": {
+    // The agent library (src/agents/library.ts): list | search <words> | show <name> | add <file.md>
+    const dirs = libraryDirs(factoryRoot());
+    const [sub = "list", ...rest] = args;
+    const brief = (a: LibraryAgent) => ({
+      name: a.name,
+      description: a.description,
+      source: a.source,
+      trial: a.trial,
+    });
+    if (sub === "list") {
+      out({ agents: listLibrary(dirs).map(brief) });
+    } else if (sub === "search") {
+      out({ agents: searchLibrary(dirs, rest).map(brief) });
+    } else if (sub === "show") {
+      const a = rest[0] ? findAgent(dirs, rest[0]) : undefined;
+      if (!a) {
+        console.error(`usage: factory agents show <name> (not in the library: ${rest[0] ?? "no name"})`);
+        process.exit(2);
+      }
+      out(a);
+    } else if (sub === "add") {
+      const file = rest[0];
+      if (!file || !existsSync(file)) {
+        console.error(
+          "usage: factory agents add <agent.md> (frontmatter name, description, optional tools and model)",
+        );
+        process.exit(2);
+      }
+      try {
+        const a = parseAgent(readFileSync(file, "utf8"), "home", file);
+        const saved = addAgent(
+          dirs,
+          { ...a, tools: a.tools?.join(", ") },
+          new Date().toISOString().slice(0, 10),
+        );
+        out({ status: "added", name: a.name, file: saved });
+      } catch (e) {
+        out({ status: "refused", reason: (e as Error).message });
+        process.exit(2);
+      }
+    } else {
+      console.error("usage: factory agents list | search <words> | show <name> | add <agent.md>");
+      process.exit(2);
+    }
     break;
   }
   case "projects": {

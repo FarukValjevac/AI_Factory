@@ -431,4 +431,16 @@ describe("acceptance criteria (#208)", () => {
     expect(r.status).toBe("done");
     expect(r.summary).toContain("Acceptance criteria not reported (no criteria.json): 2 left unticked.");
   });
+  it("passes only the project's library agents and names them in the prompt", () => {
+    const args = buildJobArgs(issue, "d", 1, "factory:lead", [], false, {
+      home: "/h",
+      agents: { file: "/h/jobs/7/agents.json", names: ["security"] },
+    });
+    expect(args.slice(args.indexOf("--agents"), args.indexOf("--agents") + 2)).toEqual([
+      "--agents",
+      "/h/jobs/7/agents.json",
+    ]);
+    expect(args[1]).toContain("Library agents active in this project (call them by these names): security.");
+    expect(buildJobArgs(issue, "d", 1)).not.toContain("--agents");
+  });
 });
