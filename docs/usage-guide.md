@@ -1,4 +1,4 @@
-# Owner guide: building software with the factory
+# Using the AI Factory
 
 The step-by-step guide for the person who runs the factory. ✅ = works today · 🚧 = planned, with the issue that delivers it. For an overview, see the [README](../README.md).
 

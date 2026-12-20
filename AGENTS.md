@@ -38,7 +38,7 @@ Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `
 - Every change starts as a GitHub issue, lives on branch `<issue>-<slug>`, lands via PR with `Closes #<n>` (skill: `github-story-to-merge`, from the owner's `faruk-agent-skills` marketplace, enabled in `.claude/settings.json`).
 - PR titles and commits use a prefix: `feat:` `fix:` `test:` `docs:` `refactor:` `ci:` `chore:`.
 - One concern per PR. Unrelated fixes become new issues.
-- A PR that delivers a step in `docs/owner-guide.md` flips it from 🚧 to ✅ and updates the instructions.
+- A PR that delivers a step in `docs/usage-guide.md` flips it from 🚧 to ✅ and updates the instructions.
 - Squash-merge only on green CI. `main` has no server-side protection yet (free plan): see `docs/branch-protection.md`.
 
 ## Hooks (enforced, not optional)

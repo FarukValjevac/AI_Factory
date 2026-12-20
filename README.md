@@ -44,11 +44,11 @@ npm run factory -- --project <path> kickoff     # answer the kickoff questions
 npm run factory -- --project <path> run-issue <n>   # work issue <n> headless
 ```
 
-Telegram is optional but recommended: [docs/telegram.md](docs/telegram.md) (about 10 minutes). Interactive use, budgets, the eval set and everything else: [docs/owner-guide.md](docs/owner-guide.md).
+Telegram is optional but recommended: [docs/telegram.md](docs/telegram.md) (about 10 minutes). Interactive use, budgets, the eval set and everything else: [docs/usage-guide.md](docs/usage-guide.md).
 
 ## Documents
 
-- [docs/owner-guide.md](docs/owner-guide.md): the full guide, step by step, with what works today
+- [docs/usage-guide.md](docs/usage-guide.md): the full guide, step by step, with what works today
 - [ROADMAP.md](ROADMAP.md): vision, principles, stages and where help is wanted
 - [LIMITATIONS.md](LIMITATIONS.md): what it cannot do yet, each limit with its issue
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to pick an issue and open a pull request
