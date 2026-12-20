@@ -1,0 +1,58 @@
+{
+  "id": "b05-negative-quantity",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b05-negative-quantity-JKOucR\n\n\n Test Files  5 passed (5)\n      Tests  11 passed (11)\n   Start at  11:42:26\n   Duration  183ms (transform 50%, import 36%, worker 7%, tests 6%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 18,
+    "durationMs": 159769,
+    "costUsd": 0.7617668000000001,
+    "inputTokens": 32,
+    "outputTokens": 5185,
+    "cacheReadTokens": 261620,
+    "cacheCreationTokens": 15792,
+    "summary": "A line with a negative quantity now throws an error instead of producing a negative total. The fix is committed on branch `fix/reject-negative-quantity` (commit `37cd628`), not merged into `main`. `npm run check` passes: typecheck clean and all 10 tests pass. An independent review approved it.\n\n- **Fix:** `lineTotal` in `src/invoice.ts` now throws `Error(\"quantity must not be negative\")` when the quantity is below zero. The subtotal, discount, tax and total calculations and the CSV export all compute line amounts through `lineTotal`, so they all reject such a line.\n- **Tests:** new cases in `src/invoice.test.ts` check that a line with quantity -3 throws, both on its own and inside an invoice's subtotal, tax and total. Another case checks that quantity 0 still gives 0. The new throw tests failed before the fix was written, and the existing tests are unchanged.\n- **Assumption:** quantity 0 is allowed, since it can't make a total negative.\n- **Not merged:** merging to `main` is normally your call. Your instructions also asked for the work on its own branch, so I left it there. I logged this as one line in `EVAL_DECISIONS.md` at the repo root. That file is not committed, because it names internal process events.\n- **Minor review note (not blocking):** the commit also rewraps the existing `discount()` check onto two lines. It's a formatting change only, unrelated to the fix.\n- **Existing issue on `main`:** the reviewer noticed that the CSV export doesn't protect cells starting with `=`, `+`, `-` or `@`. Spreadsheet apps can run those as formulas. I didn't change it because it's outside this request; it could be fixed separately.\n\nThe spec, plan and review are in `factory/jobs/negative-quantity/`, which is untracked and not committed."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: left approved branch fix/reject-negative-quantity unmerged for the owner - reviewer approved and check is green, but this run asks for the work on a task branch and shipping stays the owner's call"
+  ],
+  "reviewRounds": 1,
+  "byAgent": {
+    "lead": {
+      "calls": 16,
+      "costUsd": 0.30179552397249776,
+      "input": 32,
+      "output": 231,
+      "cacheRead": 261620,
+      "cacheCreation": 15792
+    },
+    "implementer": {
+      "calls": 7,
+      "costUsd": 0.19424187050967395,
+      "input": 14,
+      "output": 148,
+      "cacheRead": 135796,
+      "cacheCreation": 17574
+    },
+    "reviewer": {
+      "calls": 10,
+      "costUsd": 0.26572940551782837,
+      "input": 20,
+      "output": 94,
+      "cacheRead": 213349,
+      "cacheCreation": 23372
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/invoice.test.ts b/src/invoice.test.ts\nindex 908dff7..bf70414 100644\n--- a/src/invoice.test.ts\n+++ b/src/invoice.test.ts\n@@ -1,6 +1,6 @@\n import { describe, expect, it } from \"vitest\";\n import { invoice } from \"./fixtures.js\";\n-import { discount, subtotal, tax, total } from \"./invoice.js\";\n+import { discount, lineTotal, subtotal, tax, total } from \"./invoice.js\";\n \n describe(\"invoice\", () => {\n   it(\"computes subtotal, tax and total\", () => {\n@@ -15,3 +15,26 @@ describe(\"invoice\", () => {\n     expect(total(inv)).toBe(18000 + 3420);\n   });\n });\n+\n+describe(\"line quantity\", () => {\n+  const negativeLine = {\n+    description: \"Consulting\",\n+    quantity: -3,\n+    unitPrice: 10000,\n+  };\n+\n+  it(\"rejects a negative quantity in lineTotal\", () => {\n+    expect(() => lineTotal(negativeLine)).toThrow(/quantity/);\n+  });\n+  it(\"rejects an invoice with a negative quantity instead of returning a negative amount\", () => {\n+    const inv = invoice({ lines: [negativeLine] });\n+    expect(() => subtotal(inv)).toThrow(/quantity/);\n+    expect(() => tax(inv)).toThrow(/quantity/);\n+    expect(() => total(inv)).toThrow(/quantity/);\n+  });\n+  it(\"accepts a zero quantity\", () => {\n+    expect(\n+      lineTotal({ description: \"Free\", quantity: 0, unitPrice: 10000 }),\n+    ).toBe(0);\n+  });\n+});\ndiff --git a/src/invoice.ts b/src/invoice.ts\nindex a77b8dc..c01fc36 100644\n--- a/src/invoice.ts\n+++ b/src/invoice.ts\n@@ -18,6 +18,7 @@ export interface Invoice {\n }\n \n export function lineTotal(line: Line): Cents {\n+  if (line.quantity < 0) throw new Error(\"quantity must not be negative\");\n   return line.quantity * line.unitPrice;\n }\n \n@@ -27,7 +28,8 @@ export function subtotal(invoice: Invoice): Cents {\n \n export function discount(invoice: Invoice): Cents {\n   const pct = invoice.discountPercent ?? 0;\n-  if (pct < 0 || pct > 100) throw new Error(\"discountPercent must be between 0 and 100\");\n+  if (pct < 0 || pct > 100)\n+    throw new Error(\"discountPercent must be between 0 and 100\");\n   return roundCents((subtotal(invoice) * pct) / 100);\n }\n \n"
+}

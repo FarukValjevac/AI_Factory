@@ -1,0 +1,49 @@
+{
+  "run": "borrowed-skills-v1",
+  "tasks": 10,
+  "passed": 10,
+  "passRate": 1,
+  "protectedPassed": "3/3",
+  "byCategory": {
+    "bug": {
+      "passed": 7,
+      "tasks": 7
+    },
+    "security": {
+      "passed": 3,
+      "tasks": 3
+    }
+  },
+  "failedChecks": {},
+  "failedRuns": 0,
+  "reviewRounds": 1,
+  "interventions": 12,
+  "nonRoutineDecisions": 2,
+  "decisionsByEvent": {
+    "merge_to_main": 10,
+    "security_exception": 2
+  },
+  "unknownEvents": [],
+  "costUsd": 9.03,
+  "costPerPassedUsd": 0.9,
+  "cacheHitRate": 0.927,
+  "failures": [],
+  "byAgent": {
+    "lead": {
+      "calls": 141,
+      "costUsd": 3.32,
+      "cacheHitRate": 0.927
+    },
+    "implementer": {
+      "calls": 88,
+      "costUsd": 2.29,
+      "cacheHitRate": 0.894
+    },
+    "reviewer": {
+      "calls": 132,
+      "costUsd": 3.42,
+      "cacheHitRate": 0.911
+    }
+  },
+  "cacheBreaks": []
+}

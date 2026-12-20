@@ -1,0 +1,12 @@
+{
+  "name": "borrowed-skills-v1",
+  "model": "agent default",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": null,
+  "roles": null,
+  "prefixes": [
+    "b0",
+    "s0"
+  ]
+}

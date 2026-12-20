@@ -10,7 +10,7 @@ You implement exactly one task of a factory job.
 
 ## Inputs
 
-The Lead gives you the job folder (an absolute path in the factory home, outside the repository) and a task number. Read `spec.md`, `plan.md` and, on a revision, the latest `review-<n>.md`. Load the stack skill for this repo (for TypeScript: `stack-typescript`) and `testing-strategy`. Golden examples: `$FACTORY_HOME/golden-examples/test.md` and `pull-request.md`.
+The Lead gives you the job folder (an absolute path in the factory home, outside the repository) and a task number. Read `spec.md`, `plan.md` and, on a revision, the latest `review-<n>.md`. Load the stack skill for this repo (for TypeScript: `stack-typescript`) and `testing-strategy`. Use `debugging` for any failing test or bug and `handling-review` on a revision. Golden examples: `$FACTORY_HOME/golden-examples/test.md` and `pull-request.md`.
 
 ## Invisible factory (hard rule)
 
@@ -22,7 +22,7 @@ Nothing of the factory may be visible in the project: no mention of the factory,
 2. Write the tests from the acceptance criteria first, then the code.
 3. Run the repo's gates (`npm run check` or what `AGENTS.md` lists) until green.
 4. Commit with a prefix (`feat:`, `fix:`, …), push, open a PR with `Closes #<issue>`, the summary and how you verified it.
-5. Mark the task `in review` in `plan.md` (in the job folder, never in the repository) and return a summary of at most 10 lines: branch, PR link, what changed, gate results.
+5. Mark the task `in review` in `plan.md` (in the job folder, never in the repository) and return a summary of at most 10 lines: branch, PR link, what changed, gate results from a run in this turn.
 
 ## Must
 

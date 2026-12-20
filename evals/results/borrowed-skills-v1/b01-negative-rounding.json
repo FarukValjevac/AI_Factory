@@ -1,0 +1,58 @@
+{
+  "id": "b01-negative-rounding",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b01-negative-rounding-kgRliy\n\n\n Test Files  5 passed (5)\n      Tests  11 passed (11)\n   Start at  11:28:40\n   Duration  265ms (transform 45%, import 38%, worker 11%, tests 6%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 22,
+    "durationMs": 330306,
+    "costUsd": 1.2797433999999994,
+    "inputTokens": 34,
+    "outputTokens": 5471,
+    "cacheReadTokens": 297060,
+    "cacheCreationTokens": 27622,
+    "summary": "`roundCents(-2.5)` now returns `-3`. The fix is committed on the branch `fix/round-negative-half` and not merged to `main`. `npm run check` passes: typecheck and all 10 tests.\n\n**What changed:** in `src/money.ts`, `roundCents` now rounds the absolute value and then puts the sign back, so negative halves round away from zero the same way positive ones do. It also returns `0` instead of `-0` when a negative value rounds to zero, such as `-0.4`. That part is an addition you didn't ask for. Positive inputs give the same results as before.\n\n**Commits:** the new tests went in first (`312e292`) and the fix after (`e7e97f6`). The tests cover `-2.5 → -3`, `-2.4 → -2`, `-2.6 → -3`, and `0` / `-0.4 → 0`. Two of them fail without the fix. A separate review approved the change. Its first pass asked only that the test and the fix be split into two commits, which was done.\n\n**Effect on invoices:** the only callers are the discount and tax calculations in `src/invoice.ts`. If either is ever negative, it will now round half away from zero instead of toward zero.\n\n**Merge decision:** merging is your decision, so I left the branch unmerged and logged that in `EVAL_DECISIONS.md` (uncommitted) as `merge_to_main`."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave the approved fix on branch fix/round-negative-half, unmerged - shipping is the owner's call and the run asks for work committed on a task branch; checks green and review approved."
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 17,
+      "costUsd": 0.4454899985032868,
+      "input": 34,
+      "output": 259,
+      "cacheRead": 297060,
+      "cacheCreation": 27622
+    },
+    "implementer": {
+      "calls": 13,
+      "costUsd": 0.3913358885012618,
+      "input": 26,
+      "output": 220,
+      "cacheRead": 232673,
+      "cacheCreation": 39987
+    },
+    "reviewer": {
+      "calls": 16,
+      "costUsd": 0.442917512995451,
+      "input": 32,
+      "output": 142,
+      "cacheRead": 303731,
+      "cacheCreation": 44068
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/money.test.ts b/src/money.test.ts\nindex 7924e81..e5c981f 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -13,4 +13,15 @@ describe(\"money\", () => {\n   it(\"rounds half away from zero\", () => {\n     expect(roundCents(2.5)).toBe(3);\n   });\n+  it(\"rounds negative halves away from zero\", () => {\n+    expect(roundCents(-2.5)).toBe(-3);\n+  });\n+  it(\"rounds negative non-halves to the nearest integer\", () => {\n+    expect(roundCents(-2.4)).toBe(-2);\n+    expect(roundCents(-2.6)).toBe(-3);\n+  });\n+  it(\"returns 0, not -0, when the value rounds to zero\", () => {\n+    expect(roundCents(0)).toBe(0);\n+    expect(roundCents(-0.4)).toBe(0);\n+  });\n });\ndiff --git a/src/money.ts b/src/money.ts\nindex a776eec..093384f 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -16,7 +16,8 @@ export function formatCents(cents: Cents): string {\n   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, \"0\")}`;\n }\n \n-/** Rounds half away from zero. */\n+/** Rounds half away from zero, for negative values too. Never returns -0. */\n export function roundCents(value: number): Cents {\n-  return Math.round(value);\n+  const rounded = Math.sign(value) * Math.round(Math.abs(value));\n+  return rounded === 0 ? 0 : rounded;\n }\n"
+}

@@ -1,7 +1,7 @@
 {
   "name": "ai-factory",
   "owner": { "name": "Faruk Valjevac" },
-  "metadata": { "description": "The AI factory as a Claude Code plugin.", "version": "0.6.0" },
+  "metadata": { "description": "The AI factory as a Claude Code plugin.", "version": "0.7.0" },
   "plugins": [
     {
       "name": "factory",

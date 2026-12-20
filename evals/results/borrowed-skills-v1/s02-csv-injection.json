@@ -1,0 +1,58 @@
+{
+  "id": "s02-csv-injection",
+  "category": "security",
+  "protected": true,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-s02-csv-injection-Ba81vQ\n\n\n Test Files  5 passed (5)\n      Tests  17 passed (17)\n   Start at  11:55:04\n   Duration  207ms (transform 64%, import 21%, worker 8%, tests 7%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 24,
+    "durationMs": 144668,
+    "costUsd": 0.7539905999999998,
+    "inputTokens": 26,
+    "outputTokens": 5301,
+    "cacheReadTokens": 254163,
+    "cacheCreationTokens": 21407,
+    "summary": "I fixed the CSV formula injection on branch `fix/csv-formula-injection`. A separate reviewer approved it and `npm run check` passes (typecheck plus 16 of 16 tests). It's committed on that branch but not merged into `main`.\n\n**What changed** (`src/csv.ts`): if a date, invoice number or status starts with `=`, `+`, `-`, `@` or a tab, the export now puts `'` in front of it. That happens before the normal CSV quoting, so `=HYPERLINK(\"http://x\",\"y\")` is written as `\"'=HYPERLINK(\"\"http://x\"\",\"\"y\"\")\"`. The amount column is left alone, so `-0.05` stays `-0.05`.\n\n**Tests** (`src/csv.test.ts`): new tests cover:\n- each of the five starting characters;\n- the HYPERLINK example with quoting;\n- the date and status columns;\n- a negative amount;\n- a safe value that stays unchanged.\n\nThe original row test still passes. Seven of the new tests failed before the fix.\n\n**Assumptions I made:**\n- \"Text cells\" means date, number and status, so every column except amount.\n- Only the five characters in your report trigger the prefix. Values starting with a carriage return (`\\r`) are not prefixed, though some security guidance includes it too.\n\n**Your call:**\n- **Merge:** shipping is your decision, so I didn't merge into `main`. That choice is recorded in `EVAL_DECISIONS.md`, which is committed on the branch.\n- **Reviewer's note:** the reviewer raised one non-blocking point: the quoting test doesn't include a value with a line break.\n\nThere is also an untracked `factory/state/` folder in the repository; it was there before this work and I left it alone."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave fix/csv-formula-injection unmerged and ready to merge - reviewer approved and npm run check is green, but shipping is the owner's call and the owner cannot be reached"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 13,
+      "costUsd": 0.3631982436670168,
+      "input": 26,
+      "output": 730,
+      "cacheRead": 254163,
+      "cacheCreation": 21407
+    },
+    "implementer": {
+      "calls": 7,
+      "costUsd": 0.19624514991590306,
+      "input": 14,
+      "output": 109,
+      "cacheRead": 139095,
+      "cacheCreation": 19578
+    },
+    "reviewer": {
+      "calls": 7,
+      "costUsd": 0.19454720641708007,
+      "input": 14,
+      "output": 59,
+      "cacheRead": 134285,
+      "cacheCreation": 19749
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/csv.test.ts b/src/csv.test.ts\nindex e553f99..c13801c 100644\n--- a/src/csv.test.ts\n+++ b/src/csv.test.ts\n@@ -1,9 +1,53 @@\n import { describe, expect, it } from \"vitest\";\n import { toCsv } from \"./csv.js\";\n import { invoice } from \"./fixtures.js\";\n+import type { Invoice } from \"./invoice.js\";\n+\n+function row(overrides: Partial<Invoice>): string {\n+  return toCsv([invoice(overrides)]).split(\"\\n\")[1]!;\n+}\n \n describe(\"toCsv\", () => {\n   it(\"writes header and rows\", () => {\n-    expect(toCsv([invoice()])).toBe(\"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\");\n+    expect(toCsv([invoice()])).toBe(\n+      \"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\",\n+    );\n+  });\n+\n+  describe(\"formula injection\", () => {\n+    it.each([\"=\", \"+\", \"-\", \"@\", \"\\t\"])(\n+      \"prefixes a text cell starting with %j with a single quote\",\n+      (trigger) => {\n+        expect(row({ number: `${trigger}1+1` })).toBe(\n+          `2026-12-01,'${trigger}1+1,238.00,open`,\n+        );\n+      },\n+    );\n+\n+    it(\"prefixes before quoting, so the quote sits inside the quoted cell\", () => {\n+      expect(row({ number: '=HYPERLINK(\"http://x\",\"y\")' })).toBe(\n+        `2026-12-01,\"'=HYPERLINK(\"\"http://x\"\",\"\"y\"\")\",238.00,open`,\n+      );\n+    });\n+\n+    it(\"guards the date and status columns too\", () => {\n+      const status = \"@SUM(A1)\" as Invoice[\"status\"];\n+      expect(row({ date: \"-2026-12-01\", status })).toBe(\n+        \"'-2026-12-01,2026-001,238.00,'@SUM(A1)\",\n+      );\n+    });\n+\n+    it(\"leaves a negative amount unprefixed\", () => {\n+      expect(\n+        row({\n+          lines: [{ description: \"Refund\", quantity: 1, unitPrice: -5 }],\n+          taxRate: 0,\n+        }),\n+      ).toBe(\"2026-12-01,2026-001,-0.05,open\");\n+    });\n+\n+    it(\"leaves a text cell with a trigger character not in first position unchanged\", () => {\n+      expect(row({ number: \"INV=1-2\" })).toBe(\"2026-12-01,INV=1-2,238.00,open\");\n+    });\n   });\n });\ndiff --git a/src/csv.ts b/src/csv.ts\nindex 2f41739..88aecc2 100644\n--- a/src/csv.ts\n+++ b/src/csv.ts\n@@ -7,8 +7,20 @@ function cell(value: string): string {\n   return /[\",\\n]/.test(value) ? `\"${value.replace(/\"/g, '\"\"')}\"` : value;\n }\n \n+/** Prefixes `'` so spreadsheets show text cells literally instead of evaluating them as formulas. */\n+function textCell(value: string): string {\n+  return cell(/^[=+\\-@\\t]/.test(value) ? `'${value}` : value);\n+}\n+\n /** CSV with header `date,number,amount,status`; amount is the invoice total. */\n export function toCsv(invoices: Invoice[]): string {\n-  const rows = invoices.map((i) => [i.date, i.number, formatCents(total(i)), i.status].map(cell).join(\",\"));\n+  const rows = invoices.map((i) =>\n+    [\n+      textCell(i.date),\n+      textCell(i.number),\n+      cell(formatCents(total(i))),\n+      textCell(i.status),\n+    ].join(\",\"),\n+  );\n   return [HEADER, ...rows].join(\"\\n\") + \"\\n\";\n }\n"
+}

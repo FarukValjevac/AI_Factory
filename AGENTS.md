@@ -24,8 +24,8 @@ Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `
 - `src/`: factory code (`context/`: token budgets, `config/`: config schemas, `decisions/`: policy, cards, diagrams, `telegram/`: Bot API client, `learning/`: Coach, Gardener). Tests next to code as `*.test.ts`; hook tests in `tests/`.
 - `scripts/`: CLI entry points run with `tsx`.
 - `.claude/agents/`: roles `lead` (run as main session: `claude --agent lead`), `implementer`, `reviewer`, `clerk`; weekly `coach` and `gardener` (`npm run factory -- coach|garden`).
-- `.claude/skills/decision-card/`: the only local skill (it calls this repo's CLI). `testing-strategy`, `security-baseline`,
-  `stack-typescript` come from the owner's `faruk-agent-skills` marketplace (plugin `engineering-standards`); change them there.
+- `.claude/skills/`: `decision-card` (uses the CLI), `debugging`, `handling-review`. `testing-strategy`, `security-baseline`,
+  `stack-typescript` come from the `faruk-agent-skills` marketplace (plugin `engineering-standards`); change them there.
 - `factory/`: `activation.yml` (roles per job type, roles on `trials`, caps, escalation), `context-budgets.yml`, `templates/` (spec, plan, review, failure triage), `golden-examples/`. Validated by tests.
 - Plugin: `.claude-plugin/` (manifest + marketplace `ai-factory`), `plugin/` (commands `/factory:init`, `/factory:start`; `hooks.json`, kept equal to `.claude/settings.json` hooks by a test). `factory/bin/factory.mjs` is generated: never edit it.
 - Factory home per project (`src/projects/home.ts`): config, notes, runs, decision log; never in the project (lesson 42).
