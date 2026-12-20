@@ -80,7 +80,7 @@ The factory leaves no trace in a project it works on: no files, settings, ignore
 - Keep each pull request to one change, and add `Closes #<n>` for its issue.
 - Use prefixed titles and commit messages: `feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `ci:`, `chore:`. Pull requests are squash merged, so the title becomes the commit on `main`.
 - Every pull request should include a test for a code change and keep `npm run check` green.
-- Update the [owner guide](docs/owner-guide.md) when the change is visible to the person running the factory: a step that now works flips from 🚧 to ✅.
+- Update the [usage guide](docs/usage-guide.md) when the change is visible to the person running the factory: a step that now works flips from 🚧 to ✅.
 - Never expose a secret: no tokens, keys, passwords, `.env` contents, Telegram ids, private repository names, local paths or personal data in code, tests, docs, commits, issues, pull requests, eval results or pasted logs. Recorded agent output holds local paths and session ids: strip it to the needed fields. If you find a secret, do not repeat it anywhere; report it privately as [SECURITY.md](SECURITY.md) describes.
 
 ## AI-assisted contributions
