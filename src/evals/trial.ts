@@ -100,11 +100,14 @@ export function trialCard(report: TrialReport, runs: number): Card {
   return {
     id: `trial-${report.role}`.slice(0, 40),
     event: "agent_or_skill_change",
-    title: `Keep the ${report.role} role?`,
+    title: `Activate the ${report.role} role?`,
     context: context.slice(0, 400),
     options: [
-      { label: `Keep ${report.role}`.slice(0, 40), detail: "Move it from trials to roles and its job types" },
-      { label: `Drop ${report.role}`.slice(0, 40), detail: "Remove its role file and trial entry" },
+      {
+        label: `Activate ${report.role}`.slice(0, 40),
+        detail: "Move it from trials to roles and its job types",
+      },
+      { label: "Keep in library (inactive)", detail: "Move it to factory/agent-library, never deleted" },
     ],
     recommended: report.verdict === "keep" ? 0 : 1,
   };

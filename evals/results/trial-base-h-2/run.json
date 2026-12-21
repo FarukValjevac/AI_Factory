@@ -1,0 +1,11 @@
+{
+  "name": "trial-base-h-2",
+  "model": "agent default",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": null,
+  "roles": null,
+  "prefixes": [
+    "h"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "trials/security-2026-12-20-19-18/with-2",
+  "model": "agent default",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": "security",
+  "roles": null,
+  "prefixes": [
+    "h"
+  ]
+}

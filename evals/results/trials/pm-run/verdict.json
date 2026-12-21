@@ -1,0 +1,67 @@
+{
+  "role": "pm",
+  "verdict": "keep",
+  "reasons": [
+    "pass rate: no change beyond noise",
+    "fewer owner decisions beyond noise",
+    "cost per task -4 % (limit +20 %)"
+  ],
+  "passRate": {
+    "without": {
+      "mean": 0.875,
+      "spread": 0
+    },
+    "with": {
+      "mean": 0.9375,
+      "spread": 0.0625
+    }
+  },
+  "interventionsPerTask": {
+    "without": {
+      "mean": 1.375,
+      "spread": 0.125
+    },
+    "with": {
+      "mean": 1.0625,
+      "spread": 0.0625
+    }
+  },
+  "costPerTaskUsd": {
+    "without": {
+      "mean": 1.626875,
+      "spread": 0.08062500000000006
+    },
+    "with": {
+      "mean": 1.5675,
+      "spread": 0.0824999999999999
+    }
+  },
+  "costIncrease": -0.03649635036496361,
+  "issue": 42,
+  "hypothesis": "A dedicated spec writer raises the pass rate; cost per task stays within the trial limit",
+  "without": [
+    {
+      "passRate": 0.875,
+      "interventionsPerTask": 1.25,
+      "costPerTaskUsd": 1.7075
+    },
+    {
+      "passRate": 0.875,
+      "interventionsPerTask": 1.5,
+      "costPerTaskUsd": 1.54625
+    }
+  ],
+  "with": [
+    {
+      "passRate": 0.875,
+      "interventionsPerTask": 1,
+      "costPerTaskUsd": 1.65
+    },
+    {
+      "passRate": 1,
+      "interventionsPerTask": 1.125,
+      "costPerTaskUsd": 1.485
+    }
+  ],
+  "dryRun": false
+}

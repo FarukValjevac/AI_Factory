@@ -1,0 +1,11 @@
+{
+  "name": "trials/code-scout-run/with-2",
+  "model": "agent default",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": "code-scout",
+  "roles": null,
+  "prefixes": [
+    "h"
+  ]
+}

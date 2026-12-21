@@ -9,4 +9,5 @@ evals/workdirs/
 .DS_Store
 evals/results/smoke-*/
 .factory/state/
+.factory/jobs/
 .claude/settings.local.json
