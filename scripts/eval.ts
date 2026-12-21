@@ -30,6 +30,7 @@ import {
   type TaskResult,
 } from "../src/evals/run.js";
 import { armRun, trialCard, trialVerdict } from "../src/evals/trial.js";
+import { unnamedImports } from "../src/evals/harvest.js";
 import { loadRun, renderMarkdown, score } from "../src/evals/scorecard.js";
 import {
   applySolution,
@@ -419,6 +420,24 @@ function harvest(argv: string[]): number {
   };
   TaskSchema.parse(task);
   writeFileSync(join(dir, "task.yml"), stringify(task));
+  const existsAtBase = (p: string) => {
+    try {
+      git("cat-file", "-e", `${base}:${p}`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const unnamed = unnamedImports(
+    hidden.map((f) => ({ file: f, content: git("show", `${solution}:${f}`) })),
+    existsAtBase,
+    task.prompt,
+  );
+  if (unnamed.length) {
+    console.warn(
+      `warning: the hidden tests import module(s) the solution adds and the prompt never names:\n${unnamed.map((u) => `  - ${u}`).join("\n")}\nName them (and what the tests expect of them) in the prompt, or a correct fix fails unfairly.`,
+    );
+  }
   console.log(`${id}: ${hidden.length} hidden test file(s); now: npm run eval -- validate ${id}`);
   return 0;
 }

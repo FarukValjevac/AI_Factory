@@ -2,7 +2,7 @@
 
 The step-by-step guide for the person who runs the factory. ✅ = works today · 🚧 = planned, with the issue that delivers it. For an overview, see the [README](../README.md).
 
-> **CI:** pull requests and pushes to main run the checks, the factory gate, the title guardrail and the security scan on GitHub Actions. The jobs that use your Claude plan (hands-off `factory`-label jobs, the weekly Coach and Gardener) start only by hand from the Actions tab, or from the terminal with `run-issue`, `coach` and `garden`.
+> **CI paused (again since 2026-12-21, until the account's GitHub Actions limit resets around 2026-12-31):** GitHub Actions starts no jobs, so the automatic triggers in `.github/workflows/` are commented out and Dependabot opens no PRs. Until they are restored ([#310](https://github.com/FarukValjevac/AI_Factory/issues/310)), run the same checks locally before merging: `npm run check`, `npm audit --audit-level=high`, and `BASE_SHA=$(git merge-base origin/main HEAD) PR_BODY="$(gh pr view --json body -q .body)" npm run -s gate:pr`. Hands-off jobs from the `factory` label do not run either; use `run-issue` from the terminal. The weekly Coach and Gardener run on your machine (`schedule install`).
 
 ## Step 1: One-time setup
 
@@ -51,7 +51,7 @@ Pick one of two ways:
 
   To re-run, remove the `factory` label and add it again, or run `run-issue <n>` again. Exit code `2` means the issue number was missing or invalid. Exit `1` with nothing on stdout means the command itself failed (e.g. `gh` not logged in); read stderr.
 
-- **Logs:** each started run writes `runs/<issue>-<timestamp>/` in the home with `attempt-<n>.jsonl` (the raw Claude stream of each attempt) and `usage.jsonl` (per-call usage); spend goes to `runs/ledger.jsonl` there. 🚧 The label workflow of this repo still uploads `.factory/runs/`; it moves to the home when Actions come back ([#152](https://github.com/FarukValjevac/AI_Factory/issues/152)).
+- **Logs:** each started run writes `runs/<issue>-<timestamp>/` in the home with `attempt-<n>.jsonl` (the raw Claude stream of each attempt) and `usage.jsonl` (per-call usage); spend goes to `runs/ledger.jsonl` there. 🚧 The label workflow of this repo still uploads `.factory/runs/`; it moves to the home when Actions come back ([#310](https://github.com/FarukValjevac/AI_Factory/issues/310)).
 
 ## Step 3: Answer decisions on your phone
 
@@ -138,7 +138,7 @@ After a job, `npm run factory -- acceptance --project <path> [--ref <branch>] [-
 
 ### Evals from real project history (local only)
 
-The built-in set is small and catches breakage; realistic tasks come from your own projects' history and stay on your machine. `FACTORY_EVALS=<folder outside any repository> npm run eval -- harvest --repo <checkout> --commit <sha> --id l01-<name> --title <t> --prompt-file <issue.md> --check "<test command>"` cuts a task: the project at the commit's parent, the commit's test files as hidden tests, its other files as the reference solution. Write the request as the original issue would (the problem, not the fix), and name the functions the hidden tests import. `npm run eval -- validate` (with the same `FACTORY_EVALS`) keeps only tasks that fail before and pass with the original change; `run` and `trial` then work on the set as usual, with results in the same folder. A task cut from a project refuses to load from inside any git repository, so it cannot end up in one.
+The built-in set is small and catches breakage; realistic tasks come from your own projects' history and stay on your machine. `FACTORY_EVALS=<folder outside any repository> npm run eval -- harvest --repo <checkout> --commit <sha> --id l01-<name> --title <t> --prompt-file <issue.md> --check "<test command>"` cuts a task: the project at the commit's parent, the commit's test files as hidden tests, its other files as the reference solution. Write the request as the original issue would (the problem, not the fix), and name the functions the hidden tests import and settle every choice the issue leaves open that they check (harvest warns about new modules the request never names). `npm run eval -- validate` (with the same `FACTORY_EVALS`) keeps only tasks that fail before and pass with the original change; `run` and `trial` then work on the set as usual, with results in the same folder. A task cut from a project refuses to load from inside any git repository, so it cannot end up in one.
 
 ## Step 6: Let it improve
 
