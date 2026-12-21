@@ -3,7 +3,14 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { weeklyCommand, weeklyCron, weeklyPlist, WEEKLY_LABEL, type WeeklySchedule } from "./weekly.js";
+import {
+  weeklyCommand,
+  weeklyCron,
+  weeklyPlist,
+  WEEKLY_LABEL,
+  type WeeklySchedule,
+  protectedFolderWarning,
+} from "./weekly.js";
 
 const s: WeeklySchedule = {
   node: "/opt/node/bin/node",
@@ -43,5 +50,19 @@ describe("weekly schedule", () => {
 
   it("offers a crontab line elsewhere", () => {
     expect(weeklyCron(s)).toMatch(/^0 7 \* \* 1 cd '\/work\/AI Factory' && PATH=/);
+  });
+});
+
+describe("protectedFolderWarning", () => {
+  const node = "/opt/homebrew/bin/node";
+  it("warns for a project in Documents on macOS and names node", () => {
+    const w = protectedFolderWarning("/Users/a/Documents/Work/f", "/Users/a", node, "darwin");
+    expect(w).toContain("~/Documents");
+    expect(w).toContain(node);
+  });
+  it("stays quiet outside protected folders, for look-alike names, and on Linux", () => {
+    expect(protectedFolderWarning("/Users/a/code/f", "/Users/a", node, "darwin")).toBeUndefined();
+    expect(protectedFolderWarning("/Users/a/Documents2/f", "/Users/a", node, "darwin")).toBeUndefined();
+    expect(protectedFolderWarning("/home/a/Documents/f", "/home/a", node, "linux")).toBeUndefined();
   });
 });

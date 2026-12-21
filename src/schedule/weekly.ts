@@ -63,3 +63,26 @@ export function weeklyCron(s: WeeklySchedule): string {
   const log = join(s.logDir, "weekly.log");
   return `${s.minute ?? 0} ${s.hour ?? 7} * * ${s.weekday ?? 1} cd ${sh(s.project)} && PATH=${sh(s.path)} /bin/sh -c ${sh(weeklyCommand(s))} >> ${sh(log)} 2>&1`;
 }
+
+/** Folders macOS keeps from background (launchd) jobs until the program is allowed under Privacy & Security. */
+const PROTECTED = ["Documents", "Desktop", "Downloads", join("Library", "Mobile Documents")];
+
+/**
+ * A warning when the project sits in a folder macOS protects: the job then hangs at start, waiting for
+ * a permission nobody sees. Undefined when the folder is fine or the system is not macOS.
+ */
+export function protectedFolderWarning(
+  project: string,
+  home: string,
+  node: string,
+  platform: string,
+): string | undefined {
+  if (platform !== "darwin") return undefined;
+  const hit = PROTECTED.find((f) => project === join(home, f) || project.startsWith(join(home, f) + "/"));
+  if (!hit) return undefined;
+  return (
+    `${project} is inside ~/${hit}, which macOS keeps from background jobs: the weekly run would hang at start. ` +
+    `Allow it once: System Settings > Privacy & Security > Full Disk Access > + > ${node}. ` +
+    `Or move the checkout outside ~/${hit}.`
+  );
+}
