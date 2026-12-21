@@ -51,9 +51,17 @@ export interface WorkflowRun {
   conclusion: string | null;
 }
 
-export function ciFailures(runs: WorkflowRun[]): Failure[] {
+/**
+ * Failed or timed-out CI runs. `neverStarted` says whether none of a run's jobs ran a step (GitHub refused to
+ * start them, e.g. an Actions limit or billing problem): those are no failure of the code or the agents.
+ */
+export function ciFailures(
+  runs: WorkflowRun[],
+  neverStarted: (runId: number) => boolean = () => false,
+): Failure[] {
   return runs
     .filter((r) => r.conclusion === "failure" || r.conclusion === "timed_out")
+    .filter((r) => !neverStarted(r.id))
     .map((r) => ({
       id: `ci:${r.id}`,
       source: "ci" as const,

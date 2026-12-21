@@ -241,7 +241,11 @@ function collectFailures(days: number): WeeklyItem[] {
   ).workflow_runs;
   return [
     ...evalFailures(root, recent),
-    ...ciFailures(runs),
+    ...ciFailures(runs, (id) =>
+      (
+        JSON.parse(ghApi(`repos/{owner}/{repo}/actions/runs/${id}/jobs`)) as { jobs: { steps?: unknown[] }[] }
+      ).jobs.every((j) => !j.steps?.length),
+    ),
     ...reviewFailures(home, recentInHome),
     ...overrideFailures(home, recentInHome),
   ];

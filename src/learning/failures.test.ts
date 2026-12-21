@@ -52,6 +52,18 @@ describe("ciFailures", () => {
     expect(f.map((x) => x.id)).toEqual(["ci:2", "ci:3"]);
     expect(f[0]).toMatchObject({ source: "ci", summary: "CI failure on main", ref: "u/2" });
   });
+
+  it("skips runs whose jobs never started (an Actions limit, not a code failure)", () => {
+    const run = (id: number) => ({
+      id,
+      name: "CI",
+      head_branch: "x",
+      html_url: `u/${id}`,
+      conclusion: "failure",
+    });
+    const f = ciFailures([run(1), run(2)], (id) => id === 1);
+    expect(f.map((x) => x.id)).toEqual(["ci:2"]);
+  });
 });
 
 describe("reviewFailures", () => {
