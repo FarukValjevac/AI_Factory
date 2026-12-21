@@ -1,6 +1,6 @@
 // Runs one eval task headless with the factory and records what happened.
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { existsSync, globSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
@@ -289,8 +289,15 @@ export function applyRoleOverrides(work: string, roles: RoleOverrides): void {
 export function activateTrialRole(work: string, role: string): void {
   const path = join(work, "factory", "activation.yml");
   const cfg = withTrialRole(ActivationSchema.parse(parse(readFileSync(path, "utf8"))), role);
-  if (!existsSync(join(work, ".claude", "agents", `${role}.md`)))
-    throw new Error(`trial role "${role}" has no .claude/agents/${role}.md`);
+  const agent = join(work, ".claude", "agents", `${role}.md`);
+  const library = join(work, "factory", "agent-library", `${role}.md`);
+  // A candidate from the agent library is loaded like a core agent, in the eval copy only.
+  if (!existsSync(agent) && existsSync(library)) {
+    mkdirSync(join(work, ".claude", "agents"), { recursive: true });
+    copyFileSync(library, agent);
+  }
+  if (!existsSync(agent))
+    throw new Error(`trial role "${role}" is in neither .claude/agents/ nor factory/agent-library/`);
   writeFileSync(path, stringify(cfg));
 }
 

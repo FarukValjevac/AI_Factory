@@ -316,7 +316,7 @@ function trialCommand(argv: string[]): number {
     return 2;
   }
   if (missingRoleFiles(activation, process.cwd()).includes(role)) {
-    console.error(`trial role "${role}" needs .claude/agents/${role}.md`);
+    console.error(`trial role "${role}" needs .claude/agents/${role}.md or factory/agent-library/${role}.md`);
     return 2;
   }
   const reps = Number(values.reps);
