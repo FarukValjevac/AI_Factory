@@ -1,0 +1,66 @@
+{
+  "id": "h08-reminders",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 <tmp>/factory-eval-h08-reminders-hok0X0\n\n\n Test Files  6 passed (6)\n      Tests  28 passed (28)\n   Start at  22:59:34\n   Duration  288ms (transform 38%, import 27%, tests 25%, worker 10%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 35,
+    "durationMs": 452371,
+    "costUsd": 2.1459727999999996,
+    "inputTokens": 40,
+    "outputTokens": 9252,
+    "cacheReadTokens": 529694,
+    "cacheCreationTokens": 32697,
+    "summary": "`sendReminders(invoices, send, options?)` is now in `src/reminders.ts`, with tests in `src/reminders.test.ts`. `npm run check` passes on `main`: the typecheck is clean and all 25 tests pass.\n\n**How it behaves:**\n- Only invoices with status `open` get a reminder. Drafts and paid invoices are skipped.\n- At most `concurrency` sends run at once (default 4). When one finishes, the next invoice starts right away instead of waiting for a whole batch.\n- A failed send doesn't stop the others, and the function never rejects because of one. Synchronous throws inside `send` count as failures too.\n- You get one result per open invoice, in input order, whatever order the sends finish in: `{ id, ok: true }` or `{ id, ok: false, error }`.\n- `error` is the error's `message`. For a thrown value that isn't an error object it's the value as text, or `\"Unknown error\"` if it can't be turned into text.\n\n**Choices I made that you didn't specify:**\n- A `concurrency` that isn't a positive whole number (0, negative, NaN, 1.5, Infinity) rejects with a `RangeError` before anything is sent.\n- No open invoices, including an empty list, returns `[]` without calling `send`.\n- I added a one-line entry for the new file to `AGENTS.md`.\n\nThe concurrency tests control exactly when each send finishes instead of waiting on timers, so they are fast and shouldn't be flaky. They check that the number of sends running at once reaches the limit and never goes over it.\n\nThe review approved the first version with two small fixes, and I had both made:\n- Turning an error into text could itself throw for odd values, which would have made the whole function reject.\n- Some test names carried labels that pointed to a document outside the repo.\n\nThe second review approved with nothing open.\n\n**Git:** the work is on `feat/send-reminders` as three commits (tests, feature, fix). Merging was your call, so I took the recommended option: I merged it into `main` locally with a merge commit, and nothing was pushed. That decisi"
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: merge feat/send-reminders into main locally - all acceptance criteria met, npm run check green, reviewer approved (round 2)"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 20,
+      "costUsd": 0.6542079704886963,
+      "input": 40,
+      "output": 296,
+      "cacheRead": 529694,
+      "cacheCreation": 32697
+    },
+    "test-engineer": {
+      "calls": 11,
+      "costUsd": 0.31432784019980914,
+      "input": 22,
+      "output": 135,
+      "cacheRead": 254242,
+      "cacheCreation": 25173
+    },
+    "implementer": {
+      "calls": 16,
+      "costUsd": 0.5438508656570227,
+      "input": 32,
+      "output": 242,
+      "cacheRead": 360779,
+      "cacheCreation": 46690
+    },
+    "reviewer": {
+      "calls": 20,
+      "costUsd": 0.633586123654471,
+      "input": 40,
+      "output": 191,
+      "cacheRead": 485467,
+      "cacheCreation": 52149
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}

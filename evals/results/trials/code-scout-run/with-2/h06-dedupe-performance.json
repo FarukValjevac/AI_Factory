@@ -1,0 +1,58 @@
+{
+  "id": "h06-dedupe-performance",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 <tmp>/factory-eval-h06-dedupe-performance-Sp5JoY\n\n\n Test Files  6 passed (6)\n      Tests  20 passed (20)\n   Start at  04:22:39\n   Duration  226ms (tests 50%, transform 30%, import 15%, worker 5%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 19,
+    "durationMs": 216446,
+    "costUsd": 0.9773272,
+    "inputTokens": 24,
+    "outputTokens": 6227,
+    "cacheReadTokens": 199701,
+    "cacheCreationTokens": 19110,
+    "summary": "`dedupeInvoices` now handles 50,000 invoices in well under a second and returns the same result as before. `npm run check` passes (typecheck plus 17 of 17 tests), and an independent review approved the change.\n\n**What was slow:** for each invoice, the old code searched every invoice it had already kept. With 50,000 invoices that comes to hundreds of millions of comparisons.\n\n**The fix** (`src/dedupe.ts`): it now records each organisation's invoice numbers as it goes, so finding a duplicate is a single lookup. It still keeps the first invoice for each (organisation, number) pair, in input order, and doesn't change the input. Two edge cases behave as before:\n- **No false matches:** organisation and number are still compared separately, never joined into one text key. Joining could make different pairs match, such as `\"a|b\"`/`\"c\"` and `\"a\"`/`\"b|c\"`.\n- **NaN values:** under the old comparison an invoice whose organisation or number is `NaN` never matched anything, so it was always kept. The new lookup would treat two `NaN`s as equal, so these invoices skip it and are always kept.\n\n**Tests added** (`src/dedupe.test.ts`; the existing test is unchanged):\n- order, first copy wins, same number in different organisations, input left unchanged, empty input\n- the joined-key cases, `NaN`, and mixed types like `1` vs `\"1\"`\n- 50,000 invoices (25,000 unique) must finish in under 500 ms\n- 200 random inputs compared one by one against a copy of the old code\n\n**Caveats:**\n- I didn't time the old code; the speedup is inferred from the number of comparisons it would do.\n- The 500 ms limit is a timing test and could fail on a heavily loaded CI machine.\n- \"Same behaviour\" covers the returned invoices and their order, and the input staying unchanged. Malformed input, like `null` entries in the array, may fail at a different point than before.\n\nThe work is in two commits on branch `perf/dedupe-invoices-linear` and is not merged into `main`, since merging is your call. The second commit adds"
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: left the approved change on branch perf/dedupe-invoices-linear, not merged into main - shipping is the owner's call and the run asks for work committed on a task branch"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 12,
+      "costUsd": 0.35645964401782115,
+      "input": 24,
+      "output": 155,
+      "cacheRead": 199701,
+      "cacheCreation": 19110
+    },
+    "implementer": {
+      "calls": 8,
+      "costUsd": 0.3127027470754867,
+      "input": 16,
+      "output": 104,
+      "cacheRead": 152302,
+      "cacheCreation": 27870
+    },
+    "reviewer": {
+      "calls": 10,
+      "costUsd": 0.3081648089066921,
+      "input": 20,
+      "output": 87,
+      "cacheRead": 232220,
+      "cacheCreation": 24239
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/dedupe.test.ts b/src/dedupe.test.ts\nindex 39cc2a2..be3f22f 100644\n--- a/src/dedupe.test.ts\n+++ b/src/dedupe.test.ts\n@@ -1,6 +1,44 @@\n import { describe, expect, it } from \"vitest\";\n import { dedupeInvoices } from \"./dedupe.js\";\n import { invoice } from \"./fixtures.js\";\n+import type { Invoice } from \"./invoice.js\";\n+\n+/** The original quadratic implementation, kept as the behavioural reference. */\n+function referenceDedupe(invoices: Invoice[]): Invoice[] {\n+  const kept: Invoice[] = [];\n+  for (const inv of invoices) {\n+    const seen = kept.some(\n+      (k) => k.orgId === inv.orgId && k.number === inv.number,\n+    );\n+    if (!seen) kept.push(inv);\n+  }\n+  return kept;\n+}\n+\n+/** Builds an invoice whose orgId or number is not a string, as untyped callers might. */\n+function rawInvoice(id: string, orgId: unknown, number: unknown): Invoice {\n+  return invoice({\n+    id,\n+    orgId: orgId as unknown as string,\n+    number: number as unknown as string,\n+  });\n+}\n+\n+/** Small deterministic PRNG so the randomized test is reproducible. */\n+function mulberry32(seed: number): () => number {\n+  let a = seed;\n+  return () => {\n+    a = (a + 0x6d2b79f5) | 0;\n+    let t = Math.imul(a ^ (a >>> 15), 1 | a);\n+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;\n+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n+  };\n+}\n+\n+function expectSameElements(actual: Invoice[], expected: Invoice[]): void {\n+  expect(actual).toHaveLength(expected.length);\n+  actual.forEach((inv, i) => expect(inv).toBe(expected[i]));\n+}\n \n describe(\"dedupeInvoices\", () => {\n   it(\"keeps the first invoice per organization and number\", () => {\n@@ -9,4 +47,137 @@ describe(\"dedupeInvoices\", () => {\n     const c = invoice({ id: \"3\", orgId: \"org-b\" });\n     expect(dedupeInvoices([a, b, c])).toEqual([a, c]);\n   });\n+\n+  it(\"keeps input order and the first occurrence of each pair\", () => {\n+    const a1 = invoice({ id: \"a1\", number: \"A\" });\n+    const b1 = invoice({ id: \"b1\", number: \"B\" });\n+    const a2 = invoice({ id: \"a2\", number: \"A\" });\n+    const c1 = invoice({ id: \"c1\", number: \"C\" });\n+    const b2 = invoice({ id: \"b2\", number: \"B\" });\n+\n+    expectSameElements(dedupeInvoices([a1, b1, a2, c1, b2]), [a1, b1, c1]);\n+  });\n+\n+  it(\"keeps the same number in different organizations\", () => {\n+    const a = invoice({ id: \"1\", orgId: \"org-a\", number: \"7\" });\n+    const b = invoice({ id: \"2\", orgId: \"org-b\", number: \"7\" });\n+\n+    expectSameElements(dedupeInvoices([a, b]), [a, b]);\n+  });\n+\n+  it(\"treats pairs that would collide when joined with a separator as different\", () => {\n+    const a = invoice({ id: \"1\", orgId: \"a|b\", number: \"c\" });\n+    const b = invoice({ id: \"2\", orgId: \"a\", number: \"b|c\" });\n+    const c = invoice({ id: \"3\", orgId: \"ab\", number: \"c\" });\n+    const d = invoice({ id: \"4\", orgId: \"a\", number: \"bc\" });\n+\n+    expectSameElements(dedupeInvoices([a, b, c, d]), [a, b, c, d]);\n+  });\n+\n+  it(\"returns a new array and does not change the input\", () => {\n+    const a = invoice({ id: \"1\" });\n+    const b = invoice({ id: \"2\" });\n+    const input = [a, b];\n+\n+    const result = dedupeInvoices(input);\n+\n+    expect(result).not.toBe(input);\n+    expect(input).toHaveLength(2);\n+    expect(input[0]).toBe(a);\n+    expect(input[1]).toBe(b);\n+  });\n+\n+  it(\"returns an empty array for empty input\", () => {\n+    expect(dedupeInvoices([])).toEqual([]);\n+  });\n+\n+  it(\"always keeps invoices whose orgId or number is NaN, like strict equality\", () => {\n+    const nanOrg1 = rawInvoice(\"1\", NaN, \"1\");\n+    const nanOrg2 = rawInvoice(\"2\", NaN, \"1\");\n+    const nanNumber1 = rawInvoice(\"3\", \"org-a\", NaN);\n+    const nanNumber2 = rawInvoice(\"4\", \"org-a\", NaN);\n+    const input = [nanOrg1, nanOrg2, nanNumber1, nanNumber2];\n+\n+    const result = dedupeInvoices(input);\n+\n+    expectSameElements(result, [nanOrg1, nanOrg2, nanNumber1, nanNumber2]);\n+    expectSameElements(result, referenceDedupe(input));\n+  });\n+\n+  it(\"does not treat values of different types as equal\", () => {\n+    const input = [\n+      rawInvoice(\"1\", \"org\", 1),\n+      rawInvoice(\"2\", \"org\", \"1\"),\n+      rawInvoice(\"3\", null, \"1\"),\n+      rawInvoice(\"4\", undefined, \"1\"),\n+      rawInvoice(\"5\", \"org\", 1),\n+    ];\n+\n+    expectSameElements(dedupeInvoices(input), referenceDedupe(input));\n+  });\n+\n+  it(\"dedupes 50 000 invoices quickly\", () => {\n+    const uniquePairs = 25_000;\n+    const input: Invoice[] = [];\n+    for (let i = 0; i < 50_000; i++) {\n+      const pair = i % uniquePairs;\n+      input.push(\n+        invoice({\n+          id: `inv-${i}`,\n+          orgId: `org-${pair % 50}`,\n+          number: `n-${pair}`,\n+        }),\n+      );\n+    }\n+\n+    const start = performance.now();\n+    const result = dedupeInvoices(input);\n+    const elapsed = performance.now() - start;\n+\n+    expect(elapsed).toBeLessThan(500);\n+    expectSameElements(result, input.slice(0, uniquePairs));\n+  });\n+\n+  it(\"matches the original implementation on randomized inputs\", () => {\n+    const orgPool: unknown[] = [\n+      \"a\",\n+      \"a|b\",\n+      \"b\",\n+      \"ab\",\n+      \"\",\n+      NaN,\n+      1,\n+      \"1\",\n+      null,\n+      undefined,\n+    ];\n+    const numberPool: unknown[] = [\n+      \"c\",\n+      \"b|c\",\n+      \"bc\",\n+      \"1\",\n+      1,\n+      NaN,\n+      \"\",\n+      null,\n+      undefined,\n+      -0,\n+      0,\n+    ];\n+    const random = mulberry32(42);\n+    const pick = (pool: unknown[]): unknown =>\n+      pool[Math.floor(random() * pool.length)];\n+\n+    for (let run = 0; run < 200; run++) {\n+      const length = Math.floor(random() * 40);\n+      const input: Invoice[] = [];\n+      for (let i = 0; i < length; i++) {\n+        input.push(rawInvoice(`${run}-${i}`, pick(orgPool), pick(numberPool)));\n+      }\n+      const snapshot = [...input];\n+\n+      expectSameElements(dedupeInvoices(input), referenceDedupe(input));\n+      expectSameElements(input, snapshot);\n+    }\n+  });\n });\ndiff --git a/src/dedupe.ts b/src/dedupe.ts\nindex 4187224..38b4358 100644\n--- a/src/dedupe.ts\n+++ b/src/dedupe.ts\n@@ -3,12 +3,28 @@ import type { Invoice } from \"./invoice.js\";\n /**\n  * Removes repeated invoices from an import: keeps the first invoice for each\n  * (orgId, number) pair and drops later ones, in input order. Does not change the input.\n+ *\n+ * Fields are compared with strict equality, so an invoice whose orgId or number\n+ * is NaN never matches another one and is always kept. Runs in linear time.\n  */\n export function dedupeInvoices(invoices: Invoice[]): Invoice[] {\n   const kept: Invoice[] = [];\n+  const seenByOrg = new Map<string, Set<string>>();\n   for (const invoice of invoices) {\n-    const seen = kept.some((k) => k.orgId === invoice.orgId && k.number === invoice.number);\n-    if (!seen) kept.push(invoice);\n+    const { orgId, number } = invoice;\n+    // NaN !== NaN, but Map and Set would treat NaN keys as equal.\n+    if (orgId !== orgId || number !== number) {\n+      kept.push(invoice);\n+      continue;\n+    }\n+    let numbers = seenByOrg.get(orgId);\n+    if (numbers === undefined) {\n+      numbers = new Set<string>();\n+      seenByOrg.set(orgId, numbers);\n+    }\n+    if (numbers.has(number)) continue;\n+    numbers.add(number);\n+    kept.push(invoice);\n   }\n   return kept;\n }\n"
+}

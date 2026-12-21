@@ -127,7 +127,7 @@ describe("approvalProblems", () => {
     const p = "docs/decisions/x.md";
     expect(approvalProblems(p, APPROVED)).toEqual([]);
     expect(approvalProblems(p, decision("Chose **B) Reject**"))).toEqual([
-      `${p}: the owner did not choose an option starting with "Approve"`,
+      `${p}: the owner did not choose "Approve" (or, for a role trial, "Activate" / "Keep in library")`,
     ]);
     expect(approvalProblems(p, decision("No answer before the timeout; work paused", "nobody"))).toHaveLength(
       2,
@@ -135,5 +135,21 @@ describe("approvalProblems", () => {
     expect(approvalProblems(p, decision("Chose **A) Approve**", "owner (user 1)", "merge_to_main"))).toEqual([
       `${p}: not an \`agent_or_skill_change\` decision`,
     ]);
+  });
+});
+
+describe("role trials", () => {
+  const trial = "evals/results/trials/pm-run/verdict.json";
+  it("accepts a finished trial verdict and rejects a dry run", () => {
+    expect(evalProblems(trial, JSON.stringify({ verdict: "keep" }))).toEqual([]);
+    expect(evalProblems(trial, JSON.stringify({ verdict: "drop" }))).toEqual([]);
+    expect(evalProblems(trial, JSON.stringify({ verdict: "keep", dryRun: true }))[0]).toContain("dry run");
+  });
+  it("accepts the owner's Activate or Keep in library answer", () => {
+    const rec = (opt: string) =>
+      `- Event: \`agent_or_skill_change\`\n- Outcome: Chose **${opt}** (the recommendation)\n- Decided by: owner, via telegram\n`;
+    expect(approvalProblems("d.md", rec("A) Activate pm"))).toEqual([]);
+    expect(approvalProblems("d.md", rec("B) Keep in library (inactive)"))).toEqual([]);
+    expect(approvalProblems("d.md", rec("B) Reject"))).toHaveLength(1);
   });
 });

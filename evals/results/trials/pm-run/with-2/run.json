@@ -1,0 +1,11 @@
+{
+  "name": "trials/pm-run/with-2",
+  "model": "agent default",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": "pm",
+  "roles": null,
+  "prefixes": [
+    "h"
+  ]
+}

@@ -82,8 +82,8 @@ describe("trialCard", () => {
   it("asks the owner as agent_or_skill_change, recommending the verdict", () => {
     const keep = trialCard(trialVerdict("code-scout", three(run(0.6)), three(run(0.8)), config), 3);
     expect(CardSchema.parse(keep).event).toBe("agent_or_skill_change");
-    expect(keep.options[keep.recommended ?? -1]?.label).toBe("Keep code-scout");
+    expect(keep.options[keep.recommended ?? -1]?.label).toBe("Activate code-scout");
     const drop = trialCard(trialVerdict("code-scout", three(run(0.6)), three(run(0.6)), config), 3);
-    expect(drop.options[drop.recommended ?? -1]?.label).toBe("Drop code-scout");
+    expect(drop.options[drop.recommended ?? -1]?.label).toBe("Keep in library (inactive)");
   });
 });

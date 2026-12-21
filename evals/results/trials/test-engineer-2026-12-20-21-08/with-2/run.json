@@ -1,0 +1,11 @@
+{
+  "name": "trials/test-engineer-2026-12-20-21-08/with-2",
+  "model": "agent default",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": "test-engineer",
+  "roles": null,
+  "prefixes": [
+    "h"
+  ]
+}

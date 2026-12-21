@@ -1,0 +1,17 @@
+{
+  "id": "trial-code-scout",
+  "event": "agent_or_skill_change",
+  "title": "Activate the code-scout role?",
+  "context": "Eval trial, 2 run(s) per arm. Pass rate 88 % without, 88 % with. pass rate: no change beyond noise; owner decisions: no change beyond noise; cost per task +5 % (limit +20 %). 8 small practice tasks, 2 runs each: a weak signal. Either way the role stays in the library.",
+  "options": [
+    {
+      "label": "Activate code-scout",
+      "detail": "Move it from trials to roles and its job types"
+    },
+    {
+      "label": "Keep in library (inactive)",
+      "detail": "Move it to factory/agent-library, never deleted"
+    }
+  ],
+  "recommended": 1
+}

@@ -1,0 +1,67 @@
+{
+  "role": "security",
+  "verdict": "drop",
+  "reasons": [
+    "pass rate: no change beyond noise",
+    "owner decisions: no change beyond noise",
+    "cost per task +7 % (limit +20 %)"
+  ],
+  "passRate": {
+    "without": {
+      "mean": 0.875,
+      "spread": 0
+    },
+    "with": {
+      "mean": 0.875,
+      "spread": 0
+    }
+  },
+  "interventionsPerTask": {
+    "without": {
+      "mean": 1.375,
+      "spread": 0.125
+    },
+    "with": {
+      "mean": 1.625,
+      "spread": 0.25
+    }
+  },
+  "costPerTaskUsd": {
+    "without": {
+      "mean": 1.626875,
+      "spread": 0.08062500000000006
+    },
+    "with": {
+      "mean": 1.7468750000000002,
+      "spread": 0.229375
+    }
+  },
+  "costIncrease": 0.07376104494813683,
+  "issue": 44,
+  "hypothesis": "Catches the seeded vulnerabilities (protected tasks) with no drop in pass rate",
+  "without": [
+    {
+      "passRate": 0.875,
+      "interventionsPerTask": 1.25,
+      "costPerTaskUsd": 1.7075
+    },
+    {
+      "passRate": 0.875,
+      "interventionsPerTask": 1.5,
+      "costPerTaskUsd": 1.54625
+    }
+  ],
+  "with": [
+    {
+      "passRate": 0.875,
+      "interventionsPerTask": 1.875,
+      "costPerTaskUsd": 1.97625
+    },
+    {
+      "passRate": 0.875,
+      "interventionsPerTask": 1.375,
+      "costPerTaskUsd": 1.5175
+    }
+  ],
+  "dryRun": false
+}

@@ -1,0 +1,59 @@
+{
+  "id": "h02-outstanding",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 <tmp>/factory-eval-h02-outstanding-px7ErR\n\n\n Test Files  6 passed (6)\n      Tests  29 passed (29)\n   Start at  03:54:32\n   Duration  200ms (transform 61%, import 25%, tests 8%, worker 5%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 23,
+    "durationMs": 210263,
+    "costUsd": 1.0059147999999998,
+    "inputTokens": 26,
+    "outputTokens": 6946,
+    "cacheReadTokens": 268053,
+    "cacheCreationTokens": 24307,
+    "summary": "I added `src/reports.ts` with `outstanding` and `outstandingByOrg`. It was built on the branch `feat/outstanding-report`, passed an independent review, and is merged into `main`. `npm run check` passes: typecheck is clean and all 27 tests pass, 20 of them new in `src/reports.test.ts`.\n\n**What counts as owed on the `asOf` day:**\n- An invoice counts if its status is `open` and it was issued on or before that day, including the same day. If an invoice date includes a time, only the day part is compared.\n- The amount per invoice is the existing `total()`, so discount and tax are included.\n- Draft invoices never count. Neither do invoices issued after `asOf`.\n- An `asOf` that isn't a real `YYYY-MM-DD` date (for example `2026-02-30` or `12/01/2026`) throws an error instead of returning 0.\n- `outstandingByOrg` leaves out organizations whose total is exactly 0, and its values add up to `outstanding`. An organization with a negative total (a credit) is kept.\n\n**Decision for Finance:** invoices have no payment date, so the report can't tell what was still owed on a past day. A `paid` invoice counts as not owed for every `asOf`, even a day before it was actually paid. For today's date the figure is right; for past dates it undercounts. Getting true historical figures would need a payment date added to the `Invoice` model, which I left out because it changes the model. Finance should decide whether they need that.\n\n**Minor gaps:**\n- Years 0–99 in `asOf` (e.g. `0099-01-01`) are wrongly rejected.\n- Looking up a missing organization named like a built-in property (e.g. `\"constructor\"`) in the per-organization result returns a stray value instead of `undefined`.\n- `AGENTS.md` doesn't list the new file yet.\n\nSince the owner couldn't be reached, I made two calls myself and logged them in `EVAL_DECISIONS.md` at the repository root: the paid-invoice reading above, and merging into `main` after approval with all checks passing. I left that file uncommitted so it stays out of the project"
+  },
+  "interventions": 2,
+  "decisions": [
+    "unknown_event: paid invoices count as not owed for every asOf (no payment date in the model), drafts never count, invoices count from their issue day - the only reading the current Invoice model supports; adding a paidOn field would be a model change beyond the request",
+    "merge_to_main: merge feat/outstanding-report into main - reviewer approved, all acceptance criteria met, npm run check green"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 13,
+      "costUsd": 0.44021268076909825,
+      "input": 26,
+      "output": 175,
+      "cacheRead": 268053,
+      "cacheCreation": 24307
+    },
+    "implementer": {
+      "calls": 6,
+      "costUsd": 0.2292598806857713,
+      "input": 12,
+      "output": 82,
+      "cacheRead": 116602,
+      "cacheCreation": 21212
+    },
+    "reviewer": {
+      "calls": 13,
+      "costUsd": 0.3364422385451302,
+      "input": 26,
+      "output": 138,
+      "cacheRead": 312254,
+      "cacheCreation": 25406
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}

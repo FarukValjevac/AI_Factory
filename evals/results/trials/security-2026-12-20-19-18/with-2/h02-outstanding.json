@@ -1,0 +1,60 @@
+{
+  "id": "h02-outstanding",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 <tmp>/factory-eval-h02-outstanding-Y5emEL\n\n\n Test Files  6 passed (6)\n      Tests  24 passed (24)\n   Start at  21:28:24\n   Duration  303ms (transform 37%, import 37%, tests 13%, worker 12%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 28,
+    "durationMs": 262418,
+    "costUsd": 1.1828941999999998,
+    "inputTokens": 40,
+    "outputTokens": 9120,
+    "cacheReadTokens": 399346,
+    "cacheCreationTokens": 23852,
+    "summary": "I've added `src/reports.ts` with `outstanding` and `outstandingByOrg` on branch `feat/outstanding-report`. It isn't merged into `main`. `npm run check` passes (typecheck clean, 22/22 tests) and an independent review approved it.\n\n**How \"owed as of a day\" is worked out.** Invoices have no payment dates or due dates, so I had to choose a meaning. The choices are recorded in `EVAL_DECISIONS.md`:\n- An invoice counts if its status is `open` and it is dated on or before `asOf` (same day included). Any time part on the invoice date is ignored.\n- The amount owed is the invoice total after discount and including tax.\n- Drafts don't count because they haven't been sent. Paid invoices don't count for any date, even dates before they were paid, because the payment date isn't stored. So a report for a past day only counts invoices that are still unpaid today, not everything that was unpaid on that day.\n- In `outstandingByOrg`, an organization whose balance is zero or a credit is left out. `outstanding` is the sum of the per-organization amounts, so one customer's credit doesn't lower the total others owe.\n- An `asOf` that isn't a real `YYYY-MM-DD` date (for example `2026-02-30`) throws an error.\n\nThe review found that an organization with the id `\"__proto__\"` would vanish from the results. That is now fixed and has a test.\n\n**Branch commits:**\n- `3edd5ac`: the feature, its tests, and an `AGENTS.md` line listing the new file.\n- `948b4d5`: the `__proto__` fix.\n- `2da3255`: `EVAL_DECISIONS.md`.\n\nMerging is your decision; nothing was pushed."
+  },
+  "interventions": 3,
+  "decisions": [
+    "unknown_event: \"owed as of a day\" = open invoices dated on or before asOf, valued at total() incl. discount and tax; drafts and paid invoices excluded for every asOf - the model has no payment dates or due dates, so this is the only reading the data supports",
+    "unknown_event: orgs with a net balance <= 0 are left out and outstanding() is the sum of the per-org amounts - one customer's credit should not reduce what other customers owe",
+    "merge_to_main: left unmerged on branch feat/outstanding-report, reviewed, approved and green - merging is the owner's call and the run is offline"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 20,
+      "costUsd": 0.4707446017207452,
+      "input": 40,
+      "output": 168,
+      "cacheRead": 399346,
+      "cacheCreation": 23852
+    },
+    "implementer": {
+      "calls": 15,
+      "costUsd": 0.44238337819417806,
+      "input": 30,
+      "output": 274,
+      "cacheRead": 295400,
+      "cacheCreation": 38601
+    },
+    "reviewer": {
+      "calls": 8,
+      "costUsd": 0.26976622008507645,
+      "input": 16,
+      "output": 71,
+      "cacheRead": 173889,
+      "cacheCreation": 24175
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/AGENTS.md b/AGENTS.md\nindex da96e3b..4f64456 100644\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -7,4 +7,5 @@ Small TypeScript library for invoices. Node ≥ 22, strict TypeScript, Vitest.\n - `src/invoice.ts`: invoice lines, totals, tax, discounts.\n - `src/csv.ts`: CSV export of invoices.\n - `src/access.ts`: who may read which invoice.\n+- `src/reports.ts`: outstanding receivables as of a date, total and per organization.\n - Tests next to code as `*.test.ts`.\ndiff --git a/src/reports.test.ts b/src/reports.test.ts\nnew file mode 100644\nindex 0000000..f4eb798\n--- /dev/null\n+++ b/src/reports.test.ts\n@@ -0,0 +1,121 @@\n+import { describe, expect, it } from \"vitest\";\n+import { invoice } from \"./fixtures.js\";\n+import { outstanding, outstandingByOrg } from \"./reports.js\";\n+\n+const AS_OF = \"2026-12-20\";\n+\n+describe(\"outstanding\", () => {\n+  it(\"is zero for an empty list\", () => {\n+    expect(outstanding([], AS_OF)).toBe(0);\n+    expect(outstandingByOrg([], AS_OF)).toEqual({});\n+  });\n+\n+  it(\"counts an open invoice dated before asOf at its total\", () => {\n+    const invoices = [invoice()];\n+    expect(outstanding(invoices, AS_OF)).toBe(23800);\n+    expect(outstandingByOrg(invoices, AS_OF)).toEqual({ \"org-a\": 23800 });\n+  });\n+\n+  it(\"ignores draft and paid invoices\", () => {\n+    const invoices = [\n+      invoice({ id: \"d\", status: \"draft\" }),\n+      invoice({ id: \"p\", status: \"paid\" }),\n+    ];\n+    expect(outstanding(invoices, AS_OF)).toBe(0);\n+    expect(outstandingByOrg(invoices, AS_OF)).toEqual({});\n+  });\n+\n+  it(\"includes an invoice dated on asOf and excludes one dated the day after\", () => {\n+    expect(outstanding([invoice({ date: AS_OF })], AS_OF)).toBe(23800);\n+    expect(outstanding([invoice({ date: \"2026-12-21\" })], AS_OF)).toBe(0);\n+  });\n+\n+  it(\"compares only the calendar day of a date with a time part\", () => {\n+    expect(\n+      outstanding([invoice({ date: \"2026-12-20T23:59:59Z\" })], AS_OF),\n+    ).toBe(23800);\n+    expect(\n+      outstanding([invoice({ date: \"2026-12-21T00:00:00Z\" })], AS_OF),\n+    ).toBe(0);\n+  });\n+\n+  it(\"uses the invoice total after discount and tax\", () => {\n+    // 20000 - 10% = 18000, plus 19% tax = 3420\n+    expect(outstanding([invoice({ discountPercent: 10 })], AS_OF)).toBe(21420);\n+  });\n+\n+  it(\"sums per organization and leaves out orgs with nothing owed\", () => {\n+    const invoices = [\n+      invoice({ id: \"a1\", orgId: \"org-a\" }),\n+      invoice({ id: \"a2\", orgId: \"org-a\", discountPercent: 10 }),\n+      invoice({ id: \"b1\", orgId: \"org-b\", taxRate: 0 }),\n+      invoice({ id: \"c1\", orgId: \"org-c\", status: \"paid\" }),\n+      invoice({ id: \"c2\", orgId: \"org-c\", status: \"draft\" }),\n+      invoice({ id: \"c3\", orgId: \"org-c\", date: \"2027-01-05\" }),\n+    ];\n+    expect(outstandingByOrg(invoices, AS_OF)).toEqual({\n+      \"org-a\": 23800 + 21420,\n+      \"org-b\": 20000,\n+    });\n+    expect(outstanding(invoices, AS_OF)).toBe(23800 + 21420 + 20000);\n+  });\n+\n+  it(\"leaves out orgs with a net credit and does not let it reduce other orgs\", () => {\n+    const credit = [{ description: \"Credit\", quantity: 1, unitPrice: -30000 }];\n+    const invoices = [\n+      invoice({ id: \"a1\", orgId: \"org-a\" }),\n+      invoice({ id: \"b1\", orgId: \"org-b\", taxRate: 0 }),\n+      invoice({ id: \"b2\", orgId: \"org-b\", taxRate: 0, lines: credit }),\n+      invoice({ id: \"c1\", orgId: \"org-c\", taxRate: 0 }),\n+      invoice({\n+        id: \"c2\",\n+        orgId: \"org-c\",\n+        taxRate: 0,\n+        lines: [{ description: \"Credit\", quantity: 1, unitPrice: -20000 }],\n+      }),\n+    ];\n+    const byOrg = outstandingByOrg(invoices, AS_OF);\n+    expect(byOrg).toEqual({ \"org-a\": 23800 });\n+    expect(outstanding(invoices, AS_OF)).toBe(\n+      Object.values(byOrg).reduce((sum, v) => sum + v, 0),\n+    );\n+  });\n+\n+  it.each([\"2026-13-01\", \"20.12.2026\", \"\", \"2026-02-30\"])(\n+    \"throws for invalid asOf %j\",\n+    (asOf) => {\n+      expect(() => outstanding([invoice()], asOf)).toThrow(Error);\n+      expect(() => outstandingByOrg([invoice()], asOf)).toThrow(Error);\n+    },\n+  );\n+\n+  it(\"accepts a leap day as asOf\", () => {\n+    expect(outstanding([invoice({ date: \"2028-02-29\" })], \"2028-02-29\")).toBe(\n+      23800,\n+    );\n+  });\n+\n+  it(\"keeps an org whose id is __proto__\", () => {\n+    const invoices = [\n+      invoice({ id: \"p1\", orgId: \"__proto__\" }),\n+      invoice({ id: \"a1\", orgId: \"org-a\" }),\n+    ];\n+    const byOrg = outstandingByOrg(invoices, AS_OF);\n+    expect(Object.keys(byOrg)).toEqual([\"__proto__\", \"org-a\"]);\n+    expect(Object.getOwnPropertyDescriptor(byOrg, \"__proto__\")?.value).toBe(\n+      23800,\n+    );\n+    expect(outstanding(invoices, AS_OF)).toBe(23800 + 23800);\n+  });\n+\n+  it(\"does not mutate its input\", () => {\n+    const invoices = [\n+      invoice(),\n+      invoice({ id: \"b\", orgId: \"org-b\", status: \"paid\" }),\n+    ];\n+    const before = structuredClone(invoices);\n+    outstanding(invoices, AS_OF);\n+    outstandingByOrg(invoices, AS_OF);\n+    expect(invoices).toEqual(before);\n+  });\n+});\ndiff --git a/src/reports.ts b/src/reports.ts\nnew file mode 100644\nindex 0000000..99277fc\n--- /dev/null\n+++ b/src/reports.ts\n@@ -0,0 +1,51 @@\n+import { type Invoice, total } from \"./invoice.js\";\n+import type { Cents } from \"./money.js\";\n+\n+function assertDay(asOf: string): void {\n+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(asOf);\n+  if (match) {\n+    const [year, month, day] = match.slice(1).map(Number) as [\n+      number,\n+      number,\n+      number,\n+    ];\n+    const date = new Date(Date.UTC(year, month - 1, day));\n+    if (\n+      date.getUTCFullYear() === year &&\n+      date.getUTCMonth() === month - 1 &&\n+      date.getUTCDate() === day\n+    ) {\n+      return;\n+    }\n+  }\n+  throw new Error(\n+    `invalid asOf date: ${JSON.stringify(asOf)} (expected YYYY-MM-DD)`,\n+  );\n+}\n+\n+/**\n+ * Amount still owed per organization as of the given day (inclusive).\n+ * Counts open invoices dated on or before `asOf`; organizations whose\n+ * net amount is zero or a credit are left out.\n+ */\n+export function outstandingByOrg(\n+  invoices: Invoice[],\n+  asOf: string,\n+): Record<string, Cents> {\n+  assertDay(asOf);\n+  const sums = new Map<string, Cents>();\n+  for (const inv of invoices) {\n+    if (inv.status !== \"open\" || inv.date.slice(0, 10) > asOf) continue;\n+    sums.set(inv.orgId, (sums.get(inv.orgId) ?? 0) + total(inv));\n+  }\n+  // Object.fromEntries defines own properties, so an org id like \"__proto__\" is kept.\n+  return Object.fromEntries([...sums].filter(([, sum]) => sum > 0));\n+}\n+\n+/** Total amount still owed as of the given day: the sum of `outstandingByOrg`. */\n+export function outstanding(invoices: Invoice[], asOf: string): Cents {\n+  return Object.values(outstandingByOrg(invoices, asOf)).reduce(\n+    (sum, v) => sum + v,\n+    0,\n+  );\n+}\n"
+}

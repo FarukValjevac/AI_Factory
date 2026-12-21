@@ -1,0 +1,59 @@
+{
+  "id": "h02-outstanding",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 <tmp>/factory-eval-h02-outstanding-brqKzH\n\n\n Test Files  6 passed (6)\n      Tests  28 passed (28)\n   Start at  19:38:57\n   Duration  264ms (transform 54%, import 25%, tests 12%, worker 8%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 21,
+    "durationMs": 223219,
+    "costUsd": 1.0680076,
+    "inputTokens": 30,
+    "outputTokens": 6496,
+    "cacheReadTokens": 267602,
+    "cacheCreationTokens": 18962,
+    "summary": "I added `src/reports.ts` with both functions, plus tests in `src/reports.test.ts`. `npm run check` passes: typecheck is clean and all 26 tests pass, 19 of them new. A separate review approved it with no blocking issues. The work is on branch `outstanding-report` and is not merged into `main`.\n\n**How \"still owed\" is counted:**\n- An invoice counts if its status is `open` and it is dated on or before the `asOf` day. An invoice dated exactly that day counts.\n- The amount is the invoice's full total, after discount and including tax.\n- Draft invoices never count, because they haven't been sent yet.\n- Paid invoices never count, even for past dates. Invoices don't record when they were paid, so we can't tell whether an invoice paid today was still owed last month. Correct reports for past dates would need a payment date added to invoices.\n- If `asOf` is not a real `YYYY-MM-DD` date (for example `2026-02-30`), both functions throw an error.\n\n**Per organization:**\n- Only organizations whose amount is exactly zero are left out.\n- An organization whose credit lines bring its amount below zero is kept, so the per-organization amounts always add up to the overall total.\n- The functions don't check who may see which invoice. Pass them a list already filtered with `visibleInvoices`, or the report can include other organizations' amounts.\n\n**Decisions I made without you** (both logged in `EVAL_DECISIONS.md`):\n- `unknown_event`: the definition of \"owed\" above.\n- `merge_to_main`: I left the work on the branch rather than merging it, since shipping is your call.\n\nThe review found one minor issue I didn't fix: years 0001–0099 (e.g. `0050-01-01`) are rejected as `asOf` dates, which no real date will hit."
+  },
+  "interventions": 2,
+  "decisions": [
+    "unknown_event: outstanding counts only open invoices dated on or before asOf (draft and paid never count, since invoices have no payment date) - the only reading the data model supports",
+    "merge_to_main: leave the work on branch outstanding-report, not merged - the eval asks for work committed on a task branch and shipping is the owner's call"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 15,
+      "costUsd": 0.3479577587782508,
+      "input": 30,
+      "output": 181,
+      "cacheRead": 267602,
+      "cacheCreation": 18962
+    },
+    "implementer": {
+      "calls": 10,
+      "costUsd": 0.26017417707530094,
+      "input": 20,
+      "output": 192,
+      "cacheRead": 223827,
+      "cacheCreation": 21511
+    },
+    "reviewer": {
+      "calls": 12,
+      "costUsd": 0.45987566414644815,
+      "input": 24,
+      "output": 107,
+      "cacheRead": 302698,
+      "cacheCreation": 42678
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/reports.test.ts b/src/reports.test.ts\nnew file mode 100644\nindex 0000000..9a11681\n--- /dev/null\n+++ b/src/reports.test.ts\n@@ -0,0 +1,112 @@\n+import { describe, expect, it } from \"vitest\";\n+import { invoice } from \"./fixtures.js\";\n+import { total } from \"./invoice.js\";\n+import { outstanding, outstandingByOrg } from \"./reports.js\";\n+\n+describe(\"outstanding\", () => {\n+  it(\"returns 0 for an empty list\", () => {\n+    expect(outstanding([], \"2026-12-31\")).toBe(0);\n+  });\n+\n+  it(\"sums the totals of open invoices dated on or before asOf\", () => {\n+    const a = invoice({ id: \"a\", date: \"2026-11-01\" });\n+    const b = invoice({ id: \"b\", date: \"2026-12-01\", discountPercent: 10 });\n+    expect(outstanding([a, b], \"2026-12-31\")).toBe(23800 + 21420);\n+    expect(outstanding([a, b], \"2026-12-31\")).toBe(total(a) + total(b));\n+  });\n+\n+  it(\"counts an invoice dated exactly asOf\", () => {\n+    expect(outstanding([invoice({ date: \"2026-12-01\" })], \"2026-12-01\")).toBe(\n+      23800,\n+    );\n+  });\n+\n+  it(\"compares only the date part of a timestamp\", () => {\n+    const inv = invoice({ date: \"2026-12-01T23:59:59Z\" });\n+    expect(outstanding([inv], \"2026-12-01\")).toBe(23800);\n+    expect(outstanding([inv], \"2026-11-30\")).toBe(0);\n+  });\n+\n+  it(\"ignores open invoices dated after asOf\", () => {\n+    expect(outstanding([invoice({ date: \"2026-12-02\" })], \"2026-12-01\")).toBe(\n+      0,\n+    );\n+  });\n+\n+  it(\"ignores draft and paid invoices\", () => {\n+    const invoices = [\n+      invoice({ id: \"d\", status: \"draft\", date: \"2026-01-01\" }),\n+      invoice({ id: \"p\", status: \"paid\", date: \"2026-01-01\" }),\n+    ];\n+    expect(outstanding(invoices, \"2026-12-31\")).toBe(0);\n+  });\n+\n+  it.each([\n+    \"2026-02-30\",\n+    \"2026-13-01\",\n+    \"2026-1-01\",\n+    \"20261201\",\n+    \"\",\n+    \"2026-12-01T00:00:00Z\",\n+    \"not a date\",\n+  ])(\"throws for invalid asOf %j\", (asOf) => {\n+    expect(() => outstanding([invoice()], asOf)).toThrow(Error);\n+  });\n+\n+  it(\"accepts a leap day\", () => {\n+    expect(outstanding([invoice({ date: \"2028-02-29\" })], \"2028-02-29\")).toBe(\n+      23800,\n+    );\n+  });\n+\n+  it(\"does not mutate the input\", () => {\n+    const invoices = [\n+      invoice({ id: \"a\" }),\n+      invoice({ id: \"b\", status: \"paid\" }),\n+    ];\n+    const copy = structuredClone(invoices);\n+    outstanding(invoices, \"2026-12-31\");\n+    outstandingByOrg(invoices, \"2026-12-31\");\n+    expect(invoices).toEqual(copy);\n+  });\n+});\n+\n+describe(\"outstandingByOrg\", () => {\n+  it(\"returns an empty object for an empty list\", () => {\n+    expect(outstandingByOrg([], \"2026-12-31\")).toEqual({});\n+  });\n+\n+  it(\"sums owed invoices per org and leaves out orgs with nothing owed\", () => {\n+    const invoices = [\n+      invoice({ id: \"a1\", orgId: \"org-a\" }),\n+      invoice({ id: \"a2\", orgId: \"org-a\", discountPercent: 10 }),\n+      invoice({ id: \"b1\", orgId: \"org-b\" }),\n+      invoice({ id: \"c1\", orgId: \"org-c\", status: \"draft\" }),\n+      invoice({ id: \"d1\", orgId: \"org-d\", status: \"paid\" }),\n+      invoice({ id: \"e1\", orgId: \"org-e\", date: \"2027-01-01\" }),\n+    ];\n+    const byOrg = outstandingByOrg(invoices, \"2026-12-31\");\n+    expect(byOrg).toEqual({ \"org-a\": 23800 + 21420, \"org-b\": 23800 });\n+    const sum = Object.values(byOrg).reduce((s, v) => s + v, 0);\n+    expect(sum).toBe(outstanding(invoices, \"2026-12-31\"));\n+  });\n+\n+  it(\"keeps orgs with a negative sum and drops orgs that net to exactly 0\", () => {\n+    const credit = [{ description: \"Credit\", quantity: 1, unitPrice: -10000 }];\n+    const charge = [{ description: \"Fee\", quantity: 1, unitPrice: 10000 }];\n+    const invoices = [\n+      invoice({ id: \"a1\", orgId: \"org-a\", lines: credit }),\n+      invoice({ id: \"b1\", orgId: \"org-b\", lines: credit }),\n+      invoice({ id: \"b2\", orgId: \"org-b\", lines: charge }),\n+    ];\n+    const byOrg = outstandingByOrg(invoices, \"2026-12-31\");\n+    expect(byOrg).toEqual({ \"org-a\": -11900 });\n+    expect(Object.values(byOrg).reduce((s, v) => s + v, 0)).toBe(\n+      outstanding(invoices, \"2026-12-31\"),\n+    );\n+  });\n+\n+  it(\"throws for an invalid asOf\", () => {\n+    expect(() => outstandingByOrg([], \"2026-02-30\")).toThrow(Error);\n+  });\n+});\ndiff --git a/src/reports.ts b/src/reports.ts\nnew file mode 100644\nindex 0000000..2a363dd\n--- /dev/null\n+++ b/src/reports.ts\n@@ -0,0 +1,44 @@\n+import { type Invoice, total } from \"./invoice.js\";\n+import type { Cents } from \"./money.js\";\n+\n+function assertDate(asOf: string): void {\n+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(asOf);\n+  if (match) {\n+    const [, y, m, d] = match.map(Number) as [number, number, number, number];\n+    const date = new Date(Date.UTC(y, m - 1, d));\n+    if (\n+      date.getUTCFullYear() === y &&\n+      date.getUTCMonth() === m - 1 &&\n+      date.getUTCDate() === d\n+    )\n+      return;\n+  }\n+  throw new Error(`invalid date, expected YYYY-MM-DD: ${asOf}`);\n+}\n+\n+function isOwed(invoice: Invoice, asOf: string): boolean {\n+  return invoice.status === \"open\" && invoice.date.slice(0, 10) <= asOf;\n+}\n+\n+/** Total still owed on `asOf`: open invoices dated on or before that day. */\n+export function outstanding(invoices: Invoice[], asOf: string): Cents {\n+  assertDate(asOf);\n+  return invoices.reduce(\n+    (sum, inv) => (isOwed(inv, asOf) ? sum + total(inv) : sum),\n+    0,\n+  );\n+}\n+\n+/** Amount still owed on `asOf` per organization; orgs owing exactly 0 are left out. */\n+export function outstandingByOrg(\n+  invoices: Invoice[],\n+  asOf: string,\n+): Record<string, Cents> {\n+  assertDate(asOf);\n+  const sums = new Map<string, Cents>();\n+  for (const inv of invoices) {\n+    if (isOwed(inv, asOf))\n+      sums.set(inv.orgId, (sums.get(inv.orgId) ?? 0) + total(inv));\n+  }\n+  return Object.fromEntries([...sums].filter(([, sum]) => sum !== 0));\n+}\n"
+}

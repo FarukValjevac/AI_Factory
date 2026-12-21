@@ -1,0 +1,67 @@
+{
+  "role": "code-scout",
+  "verdict": "drop",
+  "reasons": [
+    "pass rate: no change beyond noise",
+    "owner decisions: no change beyond noise",
+    "cost per task +5 % (limit +20 %)"
+  ],
+  "passRate": {
+    "without": {
+      "mean": 0.875,
+      "spread": 0
+    },
+    "with": {
+      "mean": 0.875,
+      "spread": 0
+    }
+  },
+  "interventionsPerTask": {
+    "without": {
+      "mean": 1.375,
+      "spread": 0.125
+    },
+    "with": {
+      "mean": 1.375,
+      "spread": 0.25
+    }
+  },
+  "costPerTaskUsd": {
+    "without": {
+      "mean": 1.626875,
+      "spread": 0.08062500000000006
+    },
+    "with": {
+      "mean": 1.711875,
+      "spread": 0.07187500000000002
+    }
+  },
+  "costIncrease": 0.05224740683826352,
+  "issue": 45,
+  "hypothesis": "A Haiku scout answers codebase questions for the other roles, so cost per task falls; pass rate holds",
+  "without": [
+    {
+      "passRate": 0.875,
+      "interventionsPerTask": 1.25,
+      "costPerTaskUsd": 1.7075
+    },
+    {
+      "passRate": 0.875,
+      "interventionsPerTask": 1.5,
+      "costPerTaskUsd": 1.54625
+    }
+  ],
+  "with": [
+    {
+      "passRate": 0.875,
+      "interventionsPerTask": 1.125,
+      "costPerTaskUsd": 1.64
+    },
+    {
+      "passRate": 0.875,
+      "interventionsPerTask": 1.625,
+      "costPerTaskUsd": 1.78375
+    }
+  ],
+  "dryRun": false
+}
