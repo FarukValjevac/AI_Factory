@@ -2,7 +2,7 @@
 
 The step-by-step guide for the person who runs the factory. ✅ = works today · 🚧 = planned, with the issue that delivers it. For an overview, see the [README](../README.md).
 
-> **CI paused (again since 2026-12-21, until the account's GitHub Actions limit resets around 2026-12-31):** GitHub Actions starts no jobs, so the automatic triggers in `.github/workflows/` are commented out and Dependabot opens no PRs. Until they are restored ([#310](https://github.com/FarukValjevac/AI_Factory/issues/310)), run the same checks locally before merging: `npm run check`, `npm audit --audit-level=high`, and `BASE_SHA=$(git merge-base origin/main HEAD) PR_BODY="$(gh pr view --json body -q .body)" npm run -s gate:pr`. Hands-off jobs from the `factory` label do not run either; use `run-issue` from the terminal. The weekly Coach and Gardener run on your machine (`schedule install`).
+> **CI:** pull requests and pushes to main run the checks, the factory gate, the title guardrail and the security scan on GitHub Actions. The jobs that use your Claude plan (hands-off `factory`-label jobs, the weekly Coach and Gardener) start only by hand from the Actions tab, or from the terminal with `run-issue`, `coach` and `garden`.
 
 ## Step 1: One-time setup
 
@@ -51,7 +51,7 @@ Pick one of two ways:
 
   To re-run, remove the `factory` label and add it again, or run `run-issue <n>` again. Exit code `2` means the issue number was missing or invalid. Exit `1` with nothing on stdout means the command itself failed (e.g. `gh` not logged in); read stderr.
 
-- **Logs:** each started run writes `runs/<issue>-<timestamp>/` in the home with `attempt-<n>.jsonl` (the raw Claude stream of each attempt) and `usage.jsonl` (per-call usage); spend goes to `runs/ledger.jsonl` there. 🚧 The label workflow of this repo still uploads `.factory/runs/`; it moves to the home when Actions come back ([#310](https://github.com/FarukValjevac/AI_Factory/issues/310)).
+- **Logs:** each started run writes `runs/<issue>-<timestamp>/` in the home with `attempt-<n>.jsonl` (the raw Claude stream of each attempt) and `usage.jsonl` (per-call usage); spend goes to `runs/ledger.jsonl` there. 🚧 The label workflow of this repo still uploads `.factory/runs/`; it moves to the home when Actions come back ([#152](https://github.com/FarukValjevac/AI_Factory/issues/152)).
 
 ## Step 3: Answer decisions on your phone
 

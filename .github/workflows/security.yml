@@ -1,13 +1,13 @@
 name: Security
 
-# CI PAUSED (2026-12-18, again 2026-12-21 until the limit resets): GitHub Actions stopped starting jobs. Automatic triggers are commented
+# CI PAUSED (2026-12-18): the account reached its GitHub Actions limit. Automatic triggers are commented
 # out; run checks locally (README "CI paused"). To restore, uncomment them and drop the added lines.
 on:
-  # pull_request:
-  # push:
-  #   branches: [main]
-  # schedule:
-  #   - cron: "0 6 * * 1"
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
   workflow_dispatch:
 
 permissions:

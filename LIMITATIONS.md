@@ -24,5 +24,4 @@ What the AI Factory cannot do yet, stated plainly. Each limit links the issue or
 
 ## The repository itself
 
-- **CI is paused until about 2026-12-31.** GitHub Actions starts no jobs for this account until its limit resets, so the workflows' automatic triggers are commented out and the checks run locally (`npm run check`, the gate). Work: [#310](https://github.com/FarukValjevac/AI_Factory/issues/310).
 - **The weekly Coach and Gardener are off.** The Agent Coach (fixes from failures) and the Context Gardener (trims stale context) have their code and workflows, but their schedules are off so they do not use the maintainer's plan unasked, and no scheduled run has been observed. Run them from the terminal (`coach`, `garden`). Work: [#48](https://github.com/FarukValjevac/AI_Factory/issues/48), part of [#46](https://github.com/FarukValjevac/AI_Factory/issues/46).
