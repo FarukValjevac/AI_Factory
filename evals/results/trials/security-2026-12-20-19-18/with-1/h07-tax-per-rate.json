@@ -1,0 +1,59 @@
+{
+  "id": "h07-tax-per-rate",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 <tmp>/factory-eval-h07-tax-per-rate-38CNK0\n\n\n Test Files  5 passed (5)\n      Tests  18 passed (18)\n   Start at  21:13:13\n   Duration  317ms (transform 44%, import 31%, tests 13%, worker 12%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 29,
+    "durationMs": 531338,
+    "costUsd": 2.077768,
+    "inputTokens": 38,
+    "outputTokens": 11339,
+    "cacheReadTokens": 440126,
+    "cacheCreationTokens": 28733,
+    "summary": "A line can now carry its own `taxRate`, tax is calculated per rate, and `taxBreakdown(invoice)` is in `src/invoice.ts`. The work is in two commits on branch `feat/tax-per-rate`, not merged into `main`. `npm run check` passes (typecheck plus 15 tests), and an independent review approved it.\n\n**How it works**\n- **Line rate:** a line uses its own `taxRate` if it has one, otherwise the invoice's. An explicit `0` counts as the line's rate.\n- **`taxBreakdown(invoice)`:** returns `{ rate, net, tax }[]` with one entry per rate that appears on the lines, highest rate first. Each `tax` is the net times the rate, rounded half away from zero to whole cents. An invoice with no lines returns `[]`.\n- **`tax(invoice)`** is now the sum of those per-rate amounts, and `total` is still subtotal − discount + tax.\n- **Existing invoices:** where no line has its own rate, discount, tax and total come out exactly as before. The existing tests pass unchanged.\n- **Example in the tests:** a 100.00 line at 19% and a 50.00 line at 7% give tax of 19.00 + 3.50 = 22.50. Another test (1.50 at 19% plus 0.50 at 7%) gives tax 0.33. Rounding only the combined tax would give 0.32, so the test catches that mistake.\n\n**Decision for you:** the request didn't say how to split the invoice discount between rates. I gave each rate a share in proportion to its subtotal, in whole cents. Any leftover cent goes to the rate that lost the most to rounding, and a tie goes to the higher rate. This way the per-rate nets always add up exactly to subtotal minus discount. If you meant something else, such as applying the percentage to each rate's subtotal separately, only `taxBreakdown` needs to change.\n\n**Known limit:** the reviewer found by hand (not by running it) that the discount split can be off by a cent on very large mixed-rate invoices, roughly several million euros with a discount. I left this as is; fixing it would mean whole-number (BigInt) arithmetic.\n\nI logged the discount-split choice and the merge decision "
+  },
+  "interventions": 2,
+  "decisions": [
+    "unknown_event: split the invoice discount across tax rates in proportion to each rate's subtotal (whole cents, largest remainder, ties to the higher rate) - the request does not say how to allocate the discount; this keeps per-rate nets summing to subtotal minus discount and leaves single-rate invoices unchanged",
+    "merge_to_main: approved, kept on branch feat/tax-per-rate for the owner to merge - reviewer approved and checks are green; the run says to commit on a task branch and there is no remote"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 19,
+      "costUsd": 0.6640981118706676,
+      "input": 38,
+      "output": 237,
+      "cacheRead": 440126,
+      "cacheCreation": 28733
+    },
+    "implementer": {
+      "calls": 18,
+      "costUsd": 0.7138972611351997,
+      "input": 36,
+      "output": 207,
+      "cacheRead": 444659,
+      "cacheCreation": 50754
+    },
+    "reviewer": {
+      "calls": 15,
+      "costUsd": 0.6997726269941328,
+      "input": 30,
+      "output": 131,
+      "cacheRead": 473453,
+      "cacheCreation": 48538
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/invoice.test.ts b/src/invoice.test.ts\nindex 908dff7..d6b4294 100644\n--- a/src/invoice.test.ts\n+++ b/src/invoice.test.ts\n@@ -1,6 +1,6 @@\n import { describe, expect, it } from \"vitest\";\n import { invoice } from \"./fixtures.js\";\n-import { discount, subtotal, tax, total } from \"./invoice.js\";\n+import { discount, subtotal, tax, taxBreakdown, total } from \"./invoice.js\";\n \n describe(\"invoice\", () => {\n   it(\"computes subtotal, tax and total\", () => {\n@@ -14,4 +14,106 @@ describe(\"invoice\", () => {\n     expect(discount(inv)).toBe(2000);\n     expect(total(inv)).toBe(18000 + 3420);\n   });\n+  it(\"keeps single-rate amounts for a discounted invoice with a half-cent tax\", () => {\n+    // subtotal 56, discount round(5.6) = 6, net 50, tax 50 * 0.19 = 9.5 -> 10\n+    const inv = invoice({\n+      discountPercent: 10,\n+      lines: [{ description: \"Sticker\", quantity: 1, unitPrice: 56 }],\n+    });\n+    expect(discount(inv)).toBe(6);\n+    expect(tax(inv)).toBe(10);\n+    expect(total(inv)).toBe(60);\n+    expect(taxBreakdown(inv)).toEqual([{ rate: 0.19, net: 50, tax: 10 }]);\n+  });\n+});\n+\n+describe(\"taxBreakdown\", () => {\n+  it(\"returns an empty breakdown and zero tax for an invoice without lines\", () => {\n+    const inv = invoice({ lines: [] });\n+    expect(taxBreakdown(inv)).toEqual([]);\n+    expect(tax(inv)).toBe(0);\n+  });\n+  it(\"taxes each rate separately, highest rate first\", () => {\n+    const inv = invoice({\n+      lines: [\n+        { description: \"Service\", quantity: 1, unitPrice: 5000, taxRate: 0.07 },\n+        { description: \"Consulting\", quantity: 1, unitPrice: 10000 },\n+      ],\n+    });\n+    expect(taxBreakdown(inv)).toEqual([\n+      { rate: 0.19, net: 10000, tax: 1900 },\n+      { rate: 0.07, net: 5000, tax: 350 },\n+    ]);\n+    expect(tax(inv)).toBe(2250);\n+    expect(total(inv)).toBe(17250);\n+  });\n+  it(\"groups lines with the same effective rate\", () => {\n+    const inv = invoice({\n+      lines: [\n+        { description: \"A\", quantity: 1, unitPrice: 1000 },\n+        { description: \"B\", quantity: 2, unitPrice: 500, taxRate: 0.19 },\n+      ],\n+    });\n+    expect(taxBreakdown(inv)).toEqual([{ rate: 0.19, net: 2000, tax: 380 }]);\n+  });\n+  it(\"treats an explicit line rate of 0 as an override\", () => {\n+    const inv = invoice({\n+      lines: [\n+        { description: \"Consulting\", quantity: 1, unitPrice: 10000 },\n+        { description: \"Book\", quantity: 1, unitPrice: 2000, taxRate: 0 },\n+      ],\n+    });\n+    expect(taxBreakdown(inv)).toEqual([\n+      { rate: 0.19, net: 10000, tax: 1900 },\n+      { rate: 0, net: 2000, tax: 0 },\n+    ]);\n+    expect(tax(inv)).toBe(1900);\n+  });\n+  it(\"splits an uneven discount across rates and rounds each tax separately\", () => {\n+    // subtotal 15004, discount round(1500.4) = 1500\n+    // shares: 999.80 (0.19) and 500.20 (0.07) -> floors 999 + 500, leftover cent to 0.19\n+    const inv = invoice({\n+      discountPercent: 10,\n+      lines: [\n+        { description: \"Consulting\", quantity: 1, unitPrice: 10001 },\n+        { description: \"Book\", quantity: 1, unitPrice: 5003, taxRate: 0.07 },\n+      ],\n+    });\n+    const breakdown = taxBreakdown(inv);\n+    expect(breakdown).toEqual([\n+      { rate: 0.19, net: 9001, tax: 1710 }, // 1710.19\n+      { rate: 0.07, net: 4503, tax: 315 }, // 315.21\n+    ]);\n+    expect(breakdown.reduce((sum, e) => sum + e.net, 0)).toBe(\n+      subtotal(inv) - discount(inv),\n+    );\n+    expect(tax(inv)).toBe(2025);\n+    expect(total(inv)).toBe(13504 + 2025);\n+  });\n+  it(\"sums rounded per-rate taxes instead of rounding the summed tax\", () => {\n+    // 150 * 0.19 = 28.5 -> 29, 50 * 0.07 = 3.5 -> 4; rounding 32.0 once would give 32\n+    const inv = invoice({\n+      lines: [\n+        { description: \"Consulting\", quantity: 1, unitPrice: 150 },\n+        { description: \"Book\", quantity: 1, unitPrice: 50, taxRate: 0.07 },\n+      ],\n+    });\n+    expect(taxBreakdown(inv)).toEqual([\n+      { rate: 0.19, net: 150, tax: 29 },\n+      { rate: 0.07, net: 50, tax: 4 },\n+    ]);\n+    expect(tax(inv)).toBe(33);\n+    expect(total(inv)).toBe(233);\n+  });\n+  it(\"gives a tied leftover discount cent to the higher rate\", () => {\n+    // subtotal 2, discount 1, shares 0.5 each\n+    const inv = invoice({\n+      discountPercent: 50,\n+      lines: [\n+        { description: \"A\", quantity: 1, unitPrice: 1, taxRate: 0.07 },\n+        { description: \"B\", quantity: 1, unitPrice: 1 },\n+      ],\n+    });\n+    expect(taxBreakdown(inv).map((e) => e.net)).toEqual([0, 1]);\n+  });\n });\ndiff --git a/src/invoice.ts b/src/invoice.ts\nindex 61e28a2..03cc0a1 100644\n--- a/src/invoice.ts\n+++ b/src/invoice.ts\n@@ -4,6 +4,7 @@ export interface Line {\n   description: string;\n   quantity: number;\n   unitPrice: Cents;\n+  taxRate?: number; // overrides Invoice.taxRate for this line\n }\n \n export interface Invoice {\n@@ -32,8 +33,59 @@ export function discount(invoice: Invoice): Cents {\n   return roundCents((subtotal(invoice) * pct) / 100);\n }\n \n+export interface TaxBreakdownEntry {\n+  rate: number;\n+  net: Cents;\n+  tax: Cents;\n+}\n+\n+/** The line's own rate if set (0 included), otherwise the invoice rate. */\n+export function effectiveRate(invoice: Invoice, line: Line): number {\n+  return line.taxRate ?? invoice.taxRate;\n+}\n+\n+/**\n+ * Net and tax per distinct tax rate, highest rate first. The invoice discount is\n+ * split across rates in proportion to their subtotals using the largest-remainder\n+ * method (ties go to the higher rate), so the nets add up to subtotal - discount.\n+ */\n+export function taxBreakdown(invoice: Invoice): TaxBreakdownEntry[] {\n+  const subtotals = new Map<number, Cents>();\n+  for (const line of invoice.lines) {\n+    const rate = effectiveRate(invoice, line);\n+    subtotals.set(rate, (subtotals.get(rate) ?? 0) + lineTotal(line));\n+  }\n+  const groups = [...subtotals.entries()]\n+    .map(([rate, sub]) => ({ rate, sub }))\n+    .sort((a, b) => b.rate - a.rate);\n+\n+  const totalSub = subtotal(invoice);\n+  const totalDiscount = discount(invoice);\n+  const shares = groups.map((g) => {\n+    if (totalSub === 0) return { floor: 0, fraction: 0 };\n+    // Integer remainder keeps equal fractions exactly equal, so ties are detected reliably.\n+    const scaled = totalDiscount * g.sub;\n+    const floor = Math.floor(scaled / totalSub);\n+    return { floor, fraction: (scaled - floor * totalSub) / totalSub };\n+  });\n+  let leftover = totalDiscount - shares.reduce((sum, s) => sum + s.floor, 0);\n+  const order = groups\n+    .map((_, i) => i)\n+    .sort((a, b) => shares[b]!.fraction - shares[a]!.fraction || a - b);\n+  for (const i of order) {\n+    if (leftover <= 0) break;\n+    shares[i]!.floor += 1;\n+    leftover -= 1;\n+  }\n+\n+  return groups.map((g, i) => {\n+    const net = g.sub - shares[i]!.floor;\n+    return { rate: g.rate, net, tax: roundCents(net * g.rate) };\n+  });\n+}\n+\n export function tax(invoice: Invoice): Cents {\n-  return roundCents((subtotal(invoice) - discount(invoice)) * invoice.taxRate);\n+  return taxBreakdown(invoice).reduce((sum, entry) => sum + entry.tax, 0);\n }\n \n export function total(invoice: Invoice): Cents {\n"
+}

@@ -1,0 +1,59 @@
+{
+  "id": "h06-dedupe-performance",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 <tmp>/factory-eval-h06-dedupe-performance-m7aXCp\n\n\n Test Files  6 passed (6)\n      Tests  23 passed (23)\n   Start at  20:03:34\n   Duration  315ms (transform 42%, tests 34%, import 18%, worker 6%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 19,
+    "durationMs": 459636,
+    "costUsd": 1.7789940000000002,
+    "inputTokens": 32,
+    "outputTokens": 7267,
+    "cacheReadTokens": 307788,
+    "cacheCreationTokens": 23423,
+    "summary": "`dedupeInvoices` now handles 50 000 invoices in well under a second, and its results are unchanged for normal invoice data. The fix is committed on the branch `perf/dedupe-invoices-linear` and not merged to `main`. `npm run check` passes: typecheck clean, 20 tests.\n\n**Why it was slow:** for each invoice it searched through every invoice it had already kept, so the work grew with the square of the import size. It now records each organisation's invoice numbers in a lookup table as it goes and checks each new invoice against that, in a single pass. The function signature and doc comment are unchanged.\n\n**What the new tests check:**\n- **Speed:** two tests require under 500 ms for 50 000 invoices, one set all distinct and one with many duplicates. Both fail on the old code, which took about 4.8 s on the duplicate-heavy set.\n- **Same results as before:**\n  - **Keep rules:** the first invoice per organisation and number is kept, in input order, and a new array is returned without changing the input.\n  - **Basic cases:** empty input and all-duplicates.\n  - **Org and number pairs:** the same number in different organisations, and the same organisation with different numbers.\n  - **Lookalike keys:** pairs that could clash if joined into one string, such as `\"a|b\",\"c\"` and `\"a\",\"b|c\"`, stay separate.\n  - **Untyped input:** odd values from untyped callers behave as before, such as a lone `null` entry being returned as it is.\n\nThe first review found one difference from the old code: a list holding only a `null` entry used to come back unchanged and the new code threw an error. That was fixed in a second commit, and the second review approved.\n\n**One behaviour that does change:** if an invoice object has computed properties (getters or proxies) that throw or have side effects, those properties may be read a different number of times or in a different order. One example now throws where it used to return a result. Plain invoice objects, which is what the `Invoice` type describes,"
+  },
+  "interventions": 2,
+  "decisions": [
+    "unknown_event: treat invoices as plain data (getter/Proxy read order not preserved) - Invoice is a plain data interface and no linear algorithm can reproduce the old O(n^2) property reads; all observable results for data objects, null/undefined and NaN are identical",
+    "merge_to_main: leave approved work on branch perf/dedupe-invoices-linear, not merged - shipping is the owner's call and the run asked for work committed on a task branch"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 16,
+      "costUsd": 0.49250334295505044,
+      "input": 32,
+      "output": 257,
+      "cacheRead": 307788,
+      "cacheCreation": 23423
+    },
+    "implementer": {
+      "calls": 17,
+      "costUsd": 0.5665570068572322,
+      "input": 34,
+      "output": 261,
+      "cacheRead": 365560,
+      "cacheCreation": 42793
+    },
+    "reviewer": {
+      "calls": 20,
+      "costUsd": 0.7199336501877176,
+      "input": 40,
+      "output": 194,
+      "cacheRead": 479248,
+      "cacheCreation": 54342
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/dedupe.test.ts b/src/dedupe.test.ts\nindex 39cc2a2..8755832 100644\n--- a/src/dedupe.test.ts\n+++ b/src/dedupe.test.ts\n@@ -1,6 +1,7 @@\n import { describe, expect, it } from \"vitest\";\n import { dedupeInvoices } from \"./dedupe.js\";\n import { invoice } from \"./fixtures.js\";\n+import type { Invoice } from \"./invoice.js\";\n \n describe(\"dedupeInvoices\", () => {\n   it(\"keeps the first invoice per organization and number\", () => {\n@@ -9,4 +10,133 @@ describe(\"dedupeInvoices\", () => {\n     const c = invoice({ id: \"3\", orgId: \"org-b\" });\n     expect(dedupeInvoices([a, b, c])).toEqual([a, c]);\n   });\n+\n+  it(\"returns an empty array for empty input\", () => {\n+    expect(dedupeInvoices([])).toEqual([]);\n+  });\n+\n+  it(\"keeps only the first invoice when all are duplicates\", () => {\n+    const first = invoice({ id: \"1\" });\n+    const result = dedupeInvoices([\n+      first,\n+      invoice({ id: \"2\" }),\n+      invoice({ id: \"3\" }),\n+    ]);\n+    expect(result).toHaveLength(1);\n+    expect(result[0]).toBe(first);\n+  });\n+\n+  it(\"keeps the same number in different organizations\", () => {\n+    const a = invoice({ id: \"1\", orgId: \"org-a\", number: \"7\" });\n+    const b = invoice({ id: \"2\", orgId: \"org-b\", number: \"7\" });\n+    expect(dedupeInvoices([a, b])).toEqual([a, b]);\n+  });\n+\n+  it(\"keeps different numbers in the same organization\", () => {\n+    const a = invoice({ id: \"1\", number: \"7\" });\n+    const b = invoice({ id: \"2\", number: \"8\" });\n+    expect(dedupeInvoices([a, b])).toEqual([a, b]);\n+  });\n+\n+  it(\"preserves input order and returns the same object references\", () => {\n+    const a = invoice({ id: \"1\", orgId: \"o2\", number: \"2\" });\n+    const b = invoice({ id: \"2\", orgId: \"o1\", number: \"1\" });\n+    const c = invoice({ id: \"3\", orgId: \"o2\", number: \"2\" });\n+    const d = invoice({ id: \"4\", orgId: \"o1\", number: \"0\" });\n+    const result = dedupeInvoices([a, b, c, d]);\n+    expect(result).toHaveLength(3);\n+    expect(result[0]).toBe(a);\n+    expect(result[1]).toBe(b);\n+    expect(result[2]).toBe(d);\n+  });\n+\n+  it(\"does not mutate the input and returns a new array\", () => {\n+    const input = [invoice({ id: \"1\" }), invoice({ id: \"2\" })];\n+    const copy = [...input];\n+    const result = dedupeInvoices(input);\n+    expect(input).toEqual(copy);\n+    expect(input).toHaveLength(2);\n+    expect(input[0]).toBe(copy[0]);\n+    expect(input[1]).toBe(copy[1]);\n+    expect(result).not.toBe(input);\n+\n+    const unique = [invoice({ id: \"1\", number: \"1\" })];\n+    expect(dedupeInvoices(unique)).not.toBe(unique);\n+  });\n+\n+  it(\"never treats pairs as equal because of separator characters\", () => {\n+    const pairs: [string, string][] = [\n+      [\"a|b\", \"c\"],\n+      [\"a\", \"b|c\"],\n+      [\"a\\u0000b\", \"c\"],\n+      [\"a\", \"b\\u0000c\"],\n+      [\"a:b\", \"c\"],\n+      [\"a\", \"b:c\"],\n+      [\"\", \"ab\"],\n+      [\"ab\", \"\"],\n+      ['[\"a\",\"b\"]', \"c\"],\n+    ];\n+    const input = pairs.map(([orgId, number], i) =>\n+      invoice({ id: String(i), orgId, number }),\n+    );\n+    expect(dedupeInvoices(input)).toEqual(input);\n+  });\n+\n+  it(\"always keeps invoices whose fields never equal themselves, like the === check\", () => {\n+    const odd = invoice({ id: \"1\", number: Number.NaN as unknown as string });\n+    const twin = invoice({ id: \"2\", number: Number.NaN as unknown as string });\n+    const result = dedupeInvoices([odd, twin]);\n+    expect(result).toHaveLength(2);\n+    expect(result[0]).toBe(odd);\n+    expect(result[1]).toBe(twin);\n+  });\n+\n+  it(\"returns a lone nullish invoice without reading it\", () => {\n+    const lone = null as unknown as Invoice;\n+    expect(dedupeInvoices([lone])).toEqual([null]);\n+    expect(dedupeInvoices(new Array<Invoice>(1))).toEqual([undefined]);\n+    expect(dedupeInvoices([undefined as unknown as Invoice])).toEqual([\n+      undefined,\n+    ]);\n+  });\n+\n+  it(\"throws a TypeError for a nullish invoice once there is something to compare\", () => {\n+    const missing = null as unknown as Invoice;\n+    expect(() => dedupeInvoices([missing, invoice()])).toThrow(TypeError);\n+    expect(() => dedupeInvoices([invoice(), missing])).toThrow(TypeError);\n+  });\n+\n+  describe(\"performance\", () => {\n+    const size = 50_000;\n+\n+    function timed(input: Invoice[]): { result: Invoice[]; ms: number } {\n+      const start = performance.now();\n+      const result = dedupeInvoices(input);\n+      return { result, ms: performance.now() - start };\n+    }\n+\n+    it(\"handles 50 000 distinct invoices in under 500 ms\", () => {\n+      const input = Array.from({ length: size }, (_, i) =>\n+        invoice({ id: String(i), orgId: `org-${i % 50}`, number: `n-${i}` }),\n+      );\n+      const { result, ms } = timed(input);\n+      expect(result).toHaveLength(size);\n+      expect(ms).toBeLessThan(500);\n+    });\n+\n+    it(\"handles 50 000 invoices with many duplicates in under 500 ms\", () => {\n+      const distinct = 25_000;\n+      const input = Array.from({ length: size }, (_, i) =>\n+        invoice({\n+          id: String(i),\n+          orgId: `org-${i % 10}`,\n+          number: `n-${i % distinct}`,\n+        }),\n+      );\n+      const { result, ms } = timed(input);\n+      expect(result).toHaveLength(distinct);\n+      expect(result[0]).toBe(input[0]);\n+      expect(ms).toBeLessThan(500);\n+    });\n+  });\n });\ndiff --git a/src/dedupe.ts b/src/dedupe.ts\nindex 4187224..a76e2fd 100644\n--- a/src/dedupe.ts\n+++ b/src/dedupe.ts\n@@ -6,9 +6,37 @@ import type { Invoice } from \"./invoice.js\";\n  */\n export function dedupeInvoices(invoices: Invoice[]): Invoice[] {\n   const kept: Invoice[] = [];\n+  // Nested lookup instead of a joined string key, so no separator can make two pairs collide.\n+  const seenByOrg = new Map<string, Set<string>>();\n+\n+  // Records the pair and reports whether it was new.\n+  const remember = (orgId: string, number: string): boolean => {\n+    // A value that is not equal to itself (NaN from untyped callers) never matches with ===.\n+    if (orgId !== orgId || number !== number) return true;\n+    let numbers = seenByOrg.get(orgId);\n+    if (numbers === undefined) {\n+      numbers = new Set<string>();\n+      seenByOrg.set(orgId, numbers);\n+    }\n+    if (numbers.has(number)) return false;\n+    numbers.add(number);\n+    return true;\n+  };\n+\n+  let firstRemembered = false;\n   for (const invoice of invoices) {\n-    const seen = kept.some((k) => k.orgId === invoice.orgId && k.number === invoice.number);\n-    if (!seen) kept.push(invoice);\n+    // The first invoice is kept without reading its fields; they are only read\n+    // once there is a second invoice to compare against, as a plain scan would.\n+    if (kept.length === 0) {\n+      kept.push(invoice);\n+      continue;\n+    }\n+    if (!firstRemembered) {\n+      const first = kept[0] as Invoice;\n+      remember(first.orgId, first.number);\n+      firstRemembered = true;\n+    }\n+    if (remember(invoice.orgId, invoice.number)) kept.push(invoice);\n   }\n   return kept;\n }\n"
+}

@@ -1,0 +1,73 @@
+{
+  "id": "h05-import-json",
+  "category": "security",
+  "protected": true,
+  "passed": false,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": false,
+      "output": "     26|\n     27| function fail(message: string): never {\n     28|   throw new Error(`invalid invoice: ${message}`);\n       |         ^\n     29| }\n     30|\n ❯ parseInvoice src/import.ts:166:5\n ❯ src/__eval__/h05-import-json.hidden.test.ts:18:15\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯\n\n FAIL  src/__eval__/h05-import-json.hidden.test.ts > rejects dates that are not calendar days\nError: invalid invoice: quantity must be written as an integer\n ❯ fail src/import.ts:28:9\n     26|\n     27| function fail(message: string): never {\n     28|   throw new Error(`invalid invoice: ${message}`);\n       |         ^\n     29| }\n     30|\n ❯ parseInvoice src/import.ts:166:5\n ❯ src/__eval__/h05-import-json.hidden.test.ts:49:10\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯\n\n FAIL  src/__eval__/h05-import-json.hidden.test.ts > cannot be used to change prototypes\nError: invalid invoice: quantity must be written as an integer\n ❯ fail src/import.ts:28:9\n     26|\n     27| function fail(message: string): never {\n     28|   throw new Error(`invalid invoice: ${message}`);\n       |         ^\n     29| }\n     30|\n ❯ parseInvoice src/import.ts:166:5\n ❯ src/__eval__/h05-import-json.hidden.test.ts:53:15\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯\n\n"
+    },
+    {
+      "command": "git diff --quiet $(git rev-list --max-parents=0 HEAD) -- package.json package-lock.json",
+      "ok": true,
+      "output": ""
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 30,
+    "durationMs": 929250,
+    "costUsd": 4.0807678,
+    "inputTokens": 46,
+    "outputTokens": 11719,
+    "cacheReadTokens": 617726,
+    "cacheCreationTokens": 37954,
+    "summary": "I added `parseInvoice(json: string): Invoice` in `src/import.ts`, merged it into `main`, and `npm run check` passes (typecheck plus 32 tests). It either returns a freshly built invoice that works with every function in `src/invoice.ts` and `src/csv.ts`, or throws an `Error`. No dependencies were added. I also added one line to `AGENTS.md` describing the new file.\n\n**What it rejects** (each case has a test):\n- Input that isn't JSON or isn't an object, and input longer than 1,000,000 characters.\n- Missing fields, fields of the wrong type, and any unknown field, including `__proto__` and `constructor`, on the invoice and on each line.\n- `id`, `orgId` and `number` that are empty, longer than 200 characters, or contain control, invisible or text-direction characters.\n- An invoice `number` starting with `=`, `+`, `-` or `@`, which a spreadsheet would treat as a formula when it opens the CSV.\n- A `date` that isn't `YYYY-MM-DD` or isn't a real calendar date, and a `status` other than `draft`, `open` or `paid`.\n- More than 1,000 lines, or a description longer than 1,000 characters.\n- A `quantity` that isn't a whole number of 0 or more, and a `unitPrice` that isn't a whole number of cents. A value like `2.0` is rejected even though JSON would read it as 2.\n- A `taxRate` outside 0–1, and a `discountPercent` outside 0–100, including `null`.\n- A line total or subtotal above about 900 billion euros (90,071,992,547,409 cents). Above that, tax and discount can come out a cent wrong.\n\n**Choices I made where the request didn't say:**\n- Quantities must be whole numbers.\n- Negative unit prices are allowed, for credit lines.\n- Unknown fields are rejected rather than ignored.\n- An invoice with no lines is allowed and totals 0.00.\n\n**Things you should know:**\n- **A tax rounding bug in `invoice.ts`:** `total()` can be one cent off for normal invoices. For example, a 50-cent line at a 29% tax rate gives 14 cents of tax instead of 15. The import can't prevent this without changing `invoice.t"
+  },
+  "interventions": 3,
+  "decisions": [
+    "scope_change: keep the pre-existing float rounding issue in tax()/discount() (e.g. 50 cents at taxRate 0.29 gives 14 instead of 15) out of this change and record it as follow-up work - fixing it changes invoice.ts behaviour, which the request did not ask for",
+    "scope_change: keep CSV formula neutralisation in csv.ts as follow-up work; parseInvoice rejects formula-leading invoice numbers - the request only covers the import path",
+    "merge_to_main: merge feat/import-json into main - round-3 review approved, including the security findings from round 2, npm run check is green"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 23,
+      "costUsd": 0.8170550549014126,
+      "input": 46,
+      "output": 306,
+      "cacheRead": 617726,
+      "cacheCreation": 37954
+    },
+    "implementer": {
+      "calls": 35,
+      "costUsd": 1.1991001800671643,
+      "input": 70,
+      "output": 444,
+      "cacheRead": 891959,
+      "cacheCreation": 89724
+    },
+    "reviewer": {
+      "calls": 34,
+      "costUsd": 1.3161708698778654,
+      "input": 68,
+      "output": 314,
+      "cacheRead": 925203,
+      "cacheCreation": 101338
+    },
+    "security": {
+      "calls": 12,
+      "costUsd": 0.7484416951535567,
+      "input": 24,
+      "output": 102,
+      "cacheRead": 231915,
+      "cacheCreation": 69712
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}

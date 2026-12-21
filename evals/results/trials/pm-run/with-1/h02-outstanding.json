@@ -1,0 +1,58 @@
+{
+  "id": "h02-outstanding",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 <tmp>/factory-eval-h02-outstanding-brjbyo\n\n\n Test Files  6 passed (6)\n      Tests  30 passed (30)\n   Start at  01:27:52\n   Duration  218ms (transform 59%, import 26%, tests 8%, worker 7%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 21,
+    "durationMs": 348984,
+    "costUsd": 1.6747314000000006,
+    "inputTokens": 40,
+    "outputTokens": 8243,
+    "cacheReadTokens": 397156,
+    "cacheCreationTokens": 23827,
+    "summary": "I added `src/reports.ts` with `outstanding` and `outstandingByOrg`. `npm run check` passes: typecheck is clean and all 28 tests pass.\n\n**How the amount owed is worked out:**\n- Only invoices with status `open` count. Drafts were never sent, and paid invoices are settled.\n- An invoice counts if it is dated on or before `asOf`, including that day itself. Only the day is compared, so a date with a time part still works.\n- Each invoice's amount is its existing `total()`, so discounts and tax are included, in whole cents.\n- `outstandingByOrg` leaves out any organization that owes 0. Its amounts always add up to `outstanding`.\n- Both functions throw an error if `asOf` is not in `YYYY-MM-DD` form, so a mistyped date doesn't quietly return 0.\n\n**Choices I made on my own (worth a look from Finance):**\n- **Paid invoices never count, even for a past date.** An invoice doesn't record when it was paid. So for a past `asOf`, an invoice that was unpaid then but is paid now is left out. If Finance needs accurate historical figures, invoices will need a payment-date field.\n- **Impossible dates are accepted.** A date like `2026-13-45` has the right form, so it doesn't throw. Only the format is checked.\n\n**Review:** the first review found a real bug. If an organization's id was a built-in name such as `constructor` or `__proto__`, its per-org amount came out wrong or went missing. That is fixed and tested, along with a new test that organizations owing 0 are dropped. The second review approved the change.\n\n**Git:** the work is two commits on `feat/outstanding-report`. Since the owner couldn't be reached, I took the recommended option and fast-forwarded `main` to it, and logged that in `EVAL_DECISIONS.md` (`merge_to_main`). `AGENTS.md` now lists `src/reports.ts`.\n\nTwo untracked items are left in the repo and were not committed: `EVAL_DECISIONS.md`, and my planning notes in `factory/jobs/outstanding-report/`. The notes are there because I couldn't write anywhere outside the repo."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: merge feat/outstanding-report into main (fast-forward) - reviewer approved after 2 rounds, npm run check green, single-task plan"
+  ],
+  "reviewRounds": 1,
+  "byAgent": {
+    "lead": {
+      "calls": 20,
+      "costUsd": 0.4608188067847345,
+      "input": 40,
+      "output": 227,
+      "cacheRead": 397156,
+      "cacheCreation": 23827
+    },
+    "implementer": {
+      "calls": 13,
+      "costUsd": 0.465661353165367,
+      "input": 26,
+      "output": 166,
+      "cacheRead": 277427,
+      "cacheCreation": 43745
+    },
+    "reviewer": {
+      "calls": 25,
+      "costUsd": 0.7482512400498988,
+      "input": 50,
+      "output": 264,
+      "cacheRead": 638544,
+      "cacheCreation": 62586
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}

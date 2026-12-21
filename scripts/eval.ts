@@ -297,12 +297,14 @@ function trialCommand(argv: string[]): number {
       model: { type: "string" },
       baseline: { type: "string" },
       "dry-run": { type: "boolean", default: false },
+      id: { type: "string" },
+      resume: { type: "boolean", default: false },
     },
   });
   const [role, ...prefixes] = positionals;
   if (!role) {
     console.error(
-      "usage: npm run eval -- trial <role> [task-prefix...] [--reps 3] [--baseline run1,run2] [--dry-run]",
+      "usage: npm run eval -- trial <role> [task-prefix...] [--reps 3] [--baseline run1,run2] [--id <trial id> --resume] [--dry-run]",
     );
     return 2;
   }
@@ -322,8 +324,8 @@ function trialCommand(argv: string[]): number {
     return 2;
   }
   const exec = values["dry-run"] ? dryExec : undefined;
-  const id = `${values["dry-run"] ? "dry-" : ""}${role}-${stamp()}`;
-  const set = { model: values.model, exec, dryRun: values["dry-run"] };
+  const id = values.id ?? `${values["dry-run"] ? "dry-" : ""}${role}-${stamp()}`;
+  const set = { model: values.model, exec, dryRun: values["dry-run"], resume: values.resume };
   const without = values.baseline
     ? values.baseline.split(",").map((n) => armRun(loadRun(join(evalsRoot, "results", n))))
     : Array.from({ length: reps }, (_, i) =>

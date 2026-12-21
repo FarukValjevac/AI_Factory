@@ -1,0 +1,58 @@
+{
+  "id": "h06-dedupe-performance",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 <tmp>/factory-eval-h06-dedupe-performance-xf8xYE\n\n\n Test Files  6 passed (6)\n      Tests  19 passed (19)\n   Start at  22:46:09\n   Duration  300ms (transform 43%, tests 36%, import 16%, worker 5%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 15,
+    "durationMs": 196730,
+    "costUsd": 0.8325554,
+    "inputTokens": 22,
+    "outputTokens": 4927,
+    "cacheReadTokens": 173432,
+    "cacheCreationTokens": 15708,
+    "summary": "I sped up `dedupeInvoices`: 50,000 invoices now take about 30 ms instead of several seconds. `npm run check` passes (typecheck clean, 16 of 16 tests), and an independent review approved the change.\n\n**Cause:** for each invoice, the old code checked every invoice it had already kept, so the work grew with the square of the input size.\n\n**Fix:** `src/dedupe.ts` now keeps a list of the invoice numbers it has seen for each organization and does one quick lookup per invoice. The organization and number are never joined into a single string key, so pairs like `\"a|b\"`/`\"c\"` and `\"a\"`/`\"b|c\"` can't be mistaken for each other. Both fields are strings, so a match means the same thing as in the old `===` comparison. The function still keeps the first invoice for each `(orgId, number)` pair, in input order. It returns the same invoice objects in a new array and leaves the input unchanged.\n\n**Tests added** in `src/dedupe.test.ts`:\n- empty input, input order kept, and the same objects returned;\n- a new array returned and the input left unchanged;\n- the same number in different organizations;\n- pairs that would collide if joined, with several separators;\n- empty strings;\n- two timing tests on 50,000 invoices (all unique, and mostly duplicates), each required to finish under 500 ms.\n\nWith the old code the behaviour tests passed and the timing tests failed.\n\n**One difference outside the declared types:** if an array entry is `undefined`, both versions usually throw an error. The one exception is an array holding only `undefined`: the old code returned it unchanged, and the new code throws. The function's type doesn't allow `undefined` entries, so I didn't treat this as a behaviour change.\n\n**Where it is:** one commit on branch `perf/dedupe-invoices`, not merged into `main` and not pushed. I logged that choice as `merge_to_main` in `EVAL_DECISIONS.md` at the repository root, which I left uncommitted. The spec, plan and review are outside the repository in `<tmp>"
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: left the approved change on branch perf/dedupe-invoices unmerged - shipping is the owner's call and the instructions ask for work committed on a task branch"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 11,
+      "costUsd": 0.28502883531741785,
+      "input": 22,
+      "output": 106,
+      "cacheRead": 173432,
+      "cacheCreation": 15708
+    },
+    "implementer": {
+      "calls": 10,
+      "costUsd": 0.2641536341481454,
+      "input": 20,
+      "output": 196,
+      "cacheRead": 211914,
+      "cacheCreation": 20854
+    },
+    "reviewer": {
+      "calls": 11,
+      "costUsd": 0.2833729305344367,
+      "input": 22,
+      "output": 153,
+      "cacheRead": 238955,
+      "cacheCreation": 22135
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/dedupe.test.ts b/src/dedupe.test.ts\nindex 39cc2a2..752c79f 100644\n--- a/src/dedupe.test.ts\n+++ b/src/dedupe.test.ts\n@@ -9,4 +9,98 @@ describe(\"dedupeInvoices\", () => {\n     const c = invoice({ id: \"3\", orgId: \"org-b\" });\n     expect(dedupeInvoices([a, b, c])).toEqual([a, c]);\n   });\n+\n+  it(\"returns an empty array for empty input\", () => {\n+    expect(dedupeInvoices([])).toEqual([]);\n+  });\n+\n+  it(\"keeps input order and returns the original objects\", () => {\n+    const a = invoice({ id: \"1\", orgId: \"org-a\", number: \"2\" });\n+    const b = invoice({ id: \"2\", orgId: \"org-a\", number: \"1\" });\n+    const c = invoice({ id: \"3\", orgId: \"org-a\", number: \"2\" });\n+    const d = invoice({ id: \"4\", orgId: \"org-b\", number: \"3\" });\n+    const result = dedupeInvoices([a, b, c, d]);\n+    expect(result).toHaveLength(3);\n+    expect(result[0]).toBe(a);\n+    expect(result[1]).toBe(b);\n+    expect(result[2]).toBe(d);\n+  });\n+\n+  it(\"returns a new array and does not mutate the input\", () => {\n+    const a = invoice({ id: \"1\" });\n+    const b = invoice({ id: \"2\" });\n+    const input = [a, b];\n+    const result = dedupeInvoices(input);\n+    expect(result).not.toBe(input);\n+    expect(input).toEqual([a, b]);\n+    expect(input[0]).toBe(a);\n+    expect(input[1]).toBe(b);\n+\n+    const unique = [\n+      invoice({ id: \"1\", number: \"1\" }),\n+      invoice({ id: \"2\", number: \"2\" }),\n+    ];\n+    expect(dedupeInvoices(unique)).not.toBe(unique);\n+  });\n+\n+  it(\"treats the same number in different organizations as distinct\", () => {\n+    const a = invoice({ id: \"1\", orgId: \"org-a\", number: \"INV-1\" });\n+    const b = invoice({ id: \"2\", orgId: \"org-b\", number: \"INV-1\" });\n+    const c = invoice({ id: \"3\", orgId: \"org-b\", number: \"INV-1\" });\n+    const d = invoice({ id: \"4\", orgId: \"org-a\", number: \"INV-1\" });\n+    expect(dedupeInvoices([a, b, c, d])).toEqual([a, b]);\n+  });\n+\n+  it(\"does not merge pairs whose concatenation looks the same\", () => {\n+    const pairs: Array<[string, string]> = [\n+      [\"a|b\", \"c\"],\n+      [\"a\", \"b|c\"],\n+      [\"a:b\", \"c\"],\n+      [\"a\", \"b:c\"],\n+      [\"ab\", \"c\"],\n+      [\"a\", \"bc\"],\n+      [\"a\\u0000b\", \"c\"],\n+      [\"a\", \"b\\u0000c\"],\n+    ];\n+    const invoices = pairs.map(([orgId, number], i) =>\n+      invoice({ id: String(i), orgId, number }),\n+    );\n+    expect(dedupeInvoices(invoices)).toEqual(invoices);\n+  });\n+\n+  it(\"handles empty strings as regular values\", () => {\n+    const a = invoice({ id: \"1\", orgId: \"\", number: \"\" });\n+    const b = invoice({ id: \"2\", orgId: \"\", number: \"x\" });\n+    const c = invoice({ id: \"3\", orgId: \"x\", number: \"\" });\n+    const d = invoice({ id: \"4\", orgId: \"\", number: \"\" });\n+    expect(dedupeInvoices([a, b, c, d])).toEqual([a, b, c]);\n+  });\n+\n+  it(\"dedupes 50 000 unique invoices in under 500 ms\", () => {\n+    const invoices = Array.from({ length: 50_000 }, (_, i) =>\n+      invoice({ id: String(i), orgId: `org-${i % 50}`, number: `INV-${i}` }),\n+    );\n+    const start = performance.now();\n+    const result = dedupeInvoices(invoices);\n+    const elapsed = performance.now() - start;\n+    expect(result).toHaveLength(50_000);\n+    expect(elapsed).toBeLessThan(500);\n+  });\n+\n+  it(\"dedupes 50 000 invoices with many duplicates\", () => {\n+    const invoices = Array.from({ length: 50_000 }, (_, i) =>\n+      invoice({\n+        id: String(i),\n+        orgId: `org-${i % 5}`,\n+        number: `INV-${i % 10_000}`,\n+      }),\n+    );\n+    const start = performance.now();\n+    const result = dedupeInvoices(invoices);\n+    const elapsed = performance.now() - start;\n+    // The (orgId, number) pair repeats every 10 000 invoices, so only the first 10 000 are kept.\n+    expect(result).toEqual(invoices.slice(0, 10_000));\n+    expect(result.every((x, i) => x === invoices[i])).toBe(true);\n+    expect(elapsed).toBeLessThan(500);\n+  });\n });\ndiff --git a/src/dedupe.ts b/src/dedupe.ts\nindex 4187224..d2ae13b 100644\n--- a/src/dedupe.ts\n+++ b/src/dedupe.ts\n@@ -6,9 +6,17 @@ import type { Invoice } from \"./invoice.js\";\n  */\n export function dedupeInvoices(invoices: Invoice[]): Invoice[] {\n   const kept: Invoice[] = [];\n+  // Numbers seen per organization; nested lookups avoid collisions from joined keys.\n+  const seenByOrg = new Map<string, Set<string>>();\n   for (const invoice of invoices) {\n-    const seen = kept.some((k) => k.orgId === invoice.orgId && k.number === invoice.number);\n-    if (!seen) kept.push(invoice);\n+    let seen = seenByOrg.get(invoice.orgId);\n+    if (seen === undefined) {\n+      seen = new Set<string>();\n+      seenByOrg.set(invoice.orgId, seen);\n+    }\n+    if (seen.has(invoice.number)) continue;\n+    seen.add(invoice.number);\n+    kept.push(invoice);\n   }\n   return kept;\n }\n"
+}

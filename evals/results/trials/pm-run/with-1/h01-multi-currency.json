@@ -1,0 +1,66 @@
+{
+  "id": "h01-multi-currency",
+  "category": "feature",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 <tmp>/factory-eval-h01-multi-currency-Wmf7q0\n\n\n Test Files  5 passed (5)\n      Tests  28 passed (28)\n   Start at  01:22:00\n   Duration  234ms (transform 47%, import 39%, worker 7%, tests 7%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 20,
+    "durationMs": 269322,
+    "costUsd": 1.4349566,
+    "inputTokens": 36,
+    "outputTokens": 6667,
+    "cacheReadTokens": 348378,
+    "cacheCreationTokens": 23812,
+    "summary": "Invoices can now be in EUR, USD or JPY. The change is one commit (`363508d`) on the `multi-currency` branch, and I fast-forwarded `main` onto it. After the merge `npm run check` passes: the typecheck is clean and all 26 tests pass. An independent review approved it, with one minor note below.\n\n- **Amounts (`src/money.ts`):** `toCents` and `formatCents` take an optional currency, `EUR` by default. Existing calls without one give the same results as before, and USD behaves exactly like EUR.\n- **JPY:** `\"1500\"` parses to 1500 and formats back as `\"1500\"`. Any decimal point (`\"1500.00\"`, `\"1500.5\"`, `\"1500.\"`) is rejected with the usual `invalid amount` error.\n- **Unknown currency:** a code other than the three, such as `\"GBP\"` from untyped JavaScript, now throws an error. That's my addition.\n- **`Invoice`:** has an optional `currency` field. Totals, tax and discount are unchanged.\n- **CSV export:** the header is now `date,number,amount,currency,status`. Each amount is formatted in its own invoice's currency, and an invoice without one shows `EUR`. Anyone reading the file by column position will see `status` move one column to the right. That's the change you asked for, and the commit message says so.\n- **Tests:** they cover every acceptance criterion. The only existing test I changed is the expected CSV header and row.\n\nThe owner couldn't be reached, so I made the merge decision myself and logged it in `EVAL_DECISIONS.md` (`merge_to_main`). That file is not committed.\n\nTwo things I left alone:\n- **Reformatted line:** the formatter re-wrapped one unrelated line in `src/invoice.ts` (the `discountPercent` check). Behaviour is the same, and the reviewer rated it minor.\n- **Existing CSV risk:** the export doesn't protect cells starting with `=`, `+`, `-` or `@`. Opened in a spreadsheet, such a cell can run as a formula, and the free-text invoice `number` is where that could happen. This was already true before this change and is outside this request, so it would be a separa"
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: merge multi-currency into main (fast-forward) - reviewer approved, all acceptance criteria tested, npm run check green"
+  ],
+  "reviewRounds": 1,
+  "byAgent": {
+    "lead": {
+      "calls": 18,
+      "costUsd": 0.44336637748351426,
+      "input": 36,
+      "output": 269,
+      "cacheRead": 348378,
+      "cacheCreation": 23812
+    },
+    "pm": {
+      "calls": 3,
+      "costUsd": 0.08821318139804352,
+      "input": 6,
+      "output": 25,
+      "cacheRead": 14972,
+      "cacheCreation": 9869
+    },
+    "implementer": {
+      "calls": 8,
+      "costUsd": 0.2883591204163249,
+      "input": 16,
+      "output": 150,
+      "cacheRead": 189003,
+      "cacheCreation": 26388
+    },
+    "reviewer": {
+      "calls": 17,
+      "costUsd": 0.6150179207021175,
+      "input": 34,
+      "output": 173,
+      "cacheRead": 596050,
+      "cacheCreation": 49151
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}

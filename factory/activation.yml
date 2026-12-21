@@ -28,12 +28,14 @@ roles:
   reviewer: L3
   implementer: L2
   clerk: L1
+  pm: L3
   # Weekly self-improvement runs (npm run factory -- coach | garden); not part of any job type.
   coach: L3
   gardener: L2
 
 # Roles on trial (docs/role-trials.md). The Lead never uses them: `npm run eval -- trial <role>` adds one to
-# its job types in the eval copy only. The owner keeps (move it to roles and job_types) or drops it.
+# its job types in the eval copy only. The owner activates it (move it to roles and job_types) or keeps it
+# inactive in factory/agent-library/ (never deleted). Trials so far: docs/role-trials.md.
 # Shape: <role>: { level: L1, job_types: [feature], issue: 45, hypothesis: "what it improves, on which metric" }
 trials: {}
 
@@ -44,7 +46,7 @@ job_types:
     max_implementers: 1
   feature:
     description: New behaviour in an existing codebase
-    roles: [lead, implementer, reviewer, clerk]
+    roles: [lead, pm, implementer, reviewer, clerk]
     max_implementers: 2
   refactor:
     description: Behaviour-preserving change; tests must not change meaning
@@ -52,7 +54,7 @@ job_types:
     max_implementers: 2
   new_app:
     description: A new small application from a request
-    roles: [lead, implementer, reviewer, clerk]
+    roles: [lead, pm, implementer, reviewer, clerk]
     max_implementers: 3
   incident:
     description: Production problem; smallest safe fix first

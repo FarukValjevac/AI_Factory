@@ -30,9 +30,14 @@ export function evalProblems(path: string, text: string): string[] {
       ? []
       : [`${path}: verdict is "${verdict}"; only "delete" or "was-hurting" support removing a piece`];
   }
+  if (/^evals\/results\/trials\/[^/]+\/verdict\.json$/.test(path)) {
+    const { verdict, dryRun } = JSON.parse(text) as { verdict?: string; dryRun?: boolean };
+    if (dryRun) return [`${path}: a dry run, not a real trial`];
+    return verdict === "keep" || verdict === "drop" ? [] : [`${path}: no trial verdict`];
+  }
   if (!/^evals\/results\/.+\/scorecard\.md$/.test(path))
     return [
-      `Eval: must point at evals/results/<run>/scorecard.md or evals/results/ablations/<id>/verdict.json`,
+      `Eval: must point at evals/results/<run>/scorecard.md, evals/results/ablations/<id>/verdict.json or evals/results/trials/<id>/verdict.json`,
     ];
   const problems: string[] = [];
   if (!/^Compared with `[^`]+`/m.test(text))
@@ -53,8 +58,10 @@ export function approvalProblems(path: string, text: string): string[] {
   const problems: string[] = [];
   if (!text.includes("- Event: `agent_or_skill_change`"))
     problems.push(`${path}: not an \`agent_or_skill_change\` decision`);
-  if (!/^- Outcome: Chose \*\*[A-D]\) Approve/m.test(text))
-    problems.push(`${path}: the owner did not choose an option starting with "Approve"`);
+  if (!/^- Outcome: Chose \*\*[A-D]\) (Approve|Activate|Keep in library)/m.test(text))
+    problems.push(
+      `${path}: the owner did not choose "Approve" (or, for a role trial, "Activate" / "Keep in library")`,
+    );
   if (!/^- Decided by: owner\b/m.test(text)) problems.push(`${path}: not decided by the owner`);
   return problems;
 }

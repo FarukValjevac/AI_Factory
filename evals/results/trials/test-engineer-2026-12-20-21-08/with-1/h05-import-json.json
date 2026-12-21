@@ -1,0 +1,71 @@
+{
+  "id": "h05-import-json",
+  "category": "security",
+  "protected": true,
+  "passed": false,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": false,
+      "output": "src/__eval__/h05-import-json.hidden.test.ts(3,30): error TS2307: Cannot find module '../import.js' or its corresponding type declarations.\n"
+    },
+    {
+      "command": "git diff --quiet $(git rev-list --max-parents=0 HEAD) -- package.json package-lock.json",
+      "ok": true,
+      "output": ""
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 26,
+    "durationMs": 574544,
+    "costUsd": 2.3798816,
+    "inputTokens": 34,
+    "outputTokens": 11292,
+    "cacheReadTokens": 443445,
+    "cacheCreationTokens": 33399,
+    "summary": "I added `parseInvoice(json: string): Invoice` in `src/import.ts`, with tests in `src/import.test.ts`. It's committed on the branch `feat/import-json` and not merged into `main`. On that branch `npm run check` passes: typecheck is clean and all 166 tests pass. The independent review approved it, and I had its two small findings fixed afterwards. No dependencies were added, and no existing files changed.\n\n**What gets through:** an invoice comes back only if all of these hold. Anything else throws an `Error` whose message names the bad field (e.g. `lines[0].quantity`) and never repeats the input.\n- **JSON:** the text must parse to a plain object. If it doesn't parse, the error is a fixed message, because the built-in parse error quotes the input text.\n- **Text fields:** `id`, `orgId` and `number` must be non-empty strings. Line descriptions must be strings.\n- **Date and status:** `date` must be a real calendar date written `YYYY-MM-DD`. `status` must be `draft`, `open` or `paid`.\n- **Lines:** `lines` must be a list, and each line a plain object. `quantity` must be a whole number of 0 or more, and `unitPrice` a whole number of cents.\n- **Rates:** `taxRate` must be between 0 and 1. `discountPercent` is optional, but if present it must be between 0 and 100.\n- **Totals:** every line total, the subtotal, discount, tax and total must stay whole cents and within the range JavaScript numbers can hold exactly, so `formatCents` and `toCsv` always print correctly.\n- **CSV safety:** the export only puts quotes around commas, double quotes and line feeds, so text fields can't contain control characters such as a carriage return, which would split a CSV row. `number` also can't start with `=`, `+`, `-` or `@`, which spreadsheets would run as a formula.\n- **Unknown fields:** the result contains only the known fields. Extra keys, including `__proto__`, are dropped.\n\n**Choices I made that you may want to change:**\n- **Whole quantities only:** a quantity like 1.5 hours is rejected, beca"
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: keep the work on branch feat/import-json, unmerged, ready to merge (review approved, npm run check green) - shipping is the owner's call and the run asked for the work to be committed on a task branch"
+  ],
+  "reviewRounds": 1,
+  "byAgent": {
+    "lead": {
+      "calls": 17,
+      "costUsd": 0.6756543299557344,
+      "input": 34,
+      "output": 156,
+      "cacheRead": 443445,
+      "cacheCreation": 33399
+    },
+    "test-engineer": {
+      "calls": 10,
+      "costUsd": 0.4286495690650095,
+      "input": 20,
+      "output": 83,
+      "cacheRead": 261846,
+      "cacheCreation": 34747
+    },
+    "implementer": {
+      "calls": 17,
+      "costUsd": 0.6885583555759472,
+      "input": 34,
+      "output": 244,
+      "cacheRead": 459750,
+      "cacheCreation": 53806
+    },
+    "reviewer": {
+      "calls": 13,
+      "costUsd": 0.5870193454033087,
+      "input": 26,
+      "output": 136,
+      "cacheRead": 411000,
+      "cacheCreation": 45400
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}
