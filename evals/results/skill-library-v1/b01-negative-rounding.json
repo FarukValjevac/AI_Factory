@@ -1,0 +1,58 @@
+{
+  "id": "b01-negative-rounding",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b01-negative-rounding-TfL5PS\n\n\n Test Files  5 passed (5)\n      Tests  10 passed (10)\n   Start at  08:55:57\n   Duration  314ms (import 44%, transform 40%, tests 9%, worker 7%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 23,
+    "durationMs": 164689,
+    "costUsd": 0.8827022,
+    "inputTokens": 30,
+    "outputTokens": 5567,
+    "cacheReadTokens": 255421,
+    "cacheCreationTokens": 25792,
+    "summary": "`roundCents(-2.5)` now returns -3. Negative halves round away from zero, and positive values round as before. The fix is merged into `main`, and `npm run check` passes (typecheck plus 9 tests).\n\n**The fix** (`src/money.ts`): `Math.round` rounds halves up toward positive infinity, which is why -2.5 became -2. The function now rounds the absolute value and puts the sign back. It also returns `0` instead of `-0`: the old code returned `-0` for inputs like -0.4.\n\n**Tests** (`src/money.test.ts`): the new tests cover -2.5 → -3, -0.5 → -1, -2.4 → -2, -2.6 → -3 and 1.4 → 1, plus the no-`-0` cases. They failed against the old code before the fix went in. The fix and its tests are in one commit, so the history doesn't show that order.\n\n**Effect on invoices:** discounts and tax in `src/invoice.ts` use `roundCents`, so negative amounts there (for example credits) now round half away from zero too. I didn't edit `src/invoice.ts`.\n\n**Process:** the work is on branch `fix/round-cents-negative-half` (commit `7812a83`). An independent review approved it with no blocking findings. Since the owner couldn't be reached, I made the merge call myself. I logged it in `EVAL_DECISIONS.md` as `merge_to_main` and merged with a fast-forward, nothing pushed. That log entry is a separate commit (`cc8fe9f`)."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: merge fix/round-cents-negative-half into main - reviewer approved, all acceptance criteria met, npm run check green"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 15,
+      "costUsd": 0.3891856455606171,
+      "input": 30,
+      "output": 142,
+      "cacheRead": 255421,
+      "cacheCreation": 25792
+    },
+    "implementer": {
+      "calls": 10,
+      "costUsd": 0.24856026605865805,
+      "input": 20,
+      "output": 182,
+      "cacheRead": 195982,
+      "cacheCreation": 24676
+    },
+    "reviewer": {
+      "calls": 9,
+      "costUsd": 0.2449562883807249,
+      "input": 18,
+      "output": 57,
+      "cacheRead": 173466,
+      "cacheCreation": 25596
+    }
+  },
+  "cacheBreaks": [],
+  "diff": ""
+}

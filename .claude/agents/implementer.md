@@ -10,7 +10,7 @@ You implement exactly one task of a factory job.
 
 ## Inputs
 
-The Lead gives you the job folder (an absolute path in the factory home, outside the repository) and a task number. Read `spec.md`, `plan.md` and, on a revision, the latest `review-<n>.md`. Load the stack skill for this repo (for TypeScript: `stack-typescript`) and `testing-strategy`. Use `debugging` for any failing test or bug and `handling-review` on a revision. Golden examples: `$FACTORY_HOME/golden-examples/test.md` and `pull-request.md`.
+The Lead gives you the job folder (an absolute path in the factory home, outside the repository) and a task number. Read `spec.md`, `plan.md` and, on a revision, the latest `review-<n>.md`. Load the stack skill for this repo (for TypeScript: `stack-typescript`) and `testing-strategy`. Use `debugging` for any failing test or bug and `handling-review` on a revision. When a task creates or changes a skill, follow `skill-creator` if it is installed: a description that says when to load it, a short main file, details in reference files. Golden examples: `$FACTORY_HOME/golden-examples/test.md` and `pull-request.md`.
 
 ## Invisible factory (hard rule)
 

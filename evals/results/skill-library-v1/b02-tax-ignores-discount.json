@@ -1,0 +1,58 @@
+{
+  "id": "b02-tax-ignores-discount",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b02-tax-ignores-discount-TPt8df\n\n\n Test Files  5 passed (5)\n      Tests  9 passed (9)\n   Start at  08:58:34\n   Duration  227ms (transform 63%, import 25%, worker 7%, tests 6%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 15,
+    "durationMs": 152688,
+    "costUsd": 0.6978344000000001,
+    "inputTokens": 28,
+    "outputTokens": 4769,
+    "cacheReadTokens": 218183,
+    "cacheCreationTokens": 14888,
+    "summary": "I fixed the overcharge: tax is now calculated on the amount after the discount. The fix is committed on the branch `fix/tax-after-discount` and is not merged into `main` yet. `npm run check` passes (typecheck and 8 tests), and an independent review approved it.\n\n**What changed:** in `src/invoice.ts`, `tax()` now taxes the subtotal minus the discount instead of the full subtotal. The discount is rounded to cents first, so subtotal − discount + tax still equals the total exactly.\n\n**Example** (subtotal 200.00, 19% tax, 10% discount):\n\n| | Before | After |\n|---|---|---|\n| Tax | 38.00 | 34.20 |\n| Total | 218.00 | 214.20 |\n\n- **No discount:** amounts are the same as before (tax 38.00, total 238.00).\n- **100% discount:** tax and total are both 0.\n- **CSV export:** it uses the same total calculation, so it's corrected too. Its tests pass unchanged, but none of them uses a discounted invoice.\n- **Behaviour change:** `tax()` now also rejects a discount percentage outside 0–100, as `discount()` already did.\n- **Tests:** I added tests for the discount and full-discount cases to `src/invoice.test.ts`. On the old code they would fail, since it charged 38.00 tax in both cases, but nobody ran them against the old code to confirm.\n\n**Not included:**\n- The project's formatter split one existing line in `discount()` across two lines. This doesn't change behaviour; the reviewer noted it as minor noise.\n- A CSV test with a discounted invoice is still missing; the reviewer suggested adding one.\n\n**Merging:** I couldn't reach you to approve the merge, so I left `main` untouched and logged that choice in `EVAL_DECISIONS.md`. It's ready for you to merge.\n\nThe spec, plan and review notes are in `factory/jobs/tax-after-discount/`. That folder is inside the repository because I couldn't write outside it. It and `EVAL_DECISIONS.md` are not committed."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave fix/tax-after-discount committed and ready to merge, main untouched - review approved and npm run check green; owner unreachable and the run asks for work on a branch"
+  ],
+  "reviewRounds": 1,
+  "byAgent": {
+    "lead": {
+      "calls": 14,
+      "costUsd": 0.2870171526768196,
+      "input": 28,
+      "output": 886,
+      "cacheRead": 218183,
+      "cacheCreation": 14888
+    },
+    "implementer": {
+      "calls": 9,
+      "costUsd": 0.20942143348793102,
+      "input": 18,
+      "output": 130,
+      "cacheRead": 184012,
+      "cacheCreation": 18456
+    },
+    "reviewer": {
+      "calls": 8,
+      "costUsd": 0.20139581383524943,
+      "input": 16,
+      "output": 81,
+      "cacheRead": 152706,
+      "cacheCreation": 18896
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/invoice.test.ts b/src/invoice.test.ts\nindex 2a589f2..5d0117f 100644\n--- a/src/invoice.test.ts\n+++ b/src/invoice.test.ts\n@@ -12,5 +12,12 @@ describe(\"invoice\", () => {\n   it(\"applies discounts before tax\", () => {\n     const inv = invoice({ discountPercent: 10 });\n     expect(discount(inv)).toBe(2000);\n+    expect(tax(inv)).toBe(3420);\n+    expect(total(inv)).toBe(21420);\n+  });\n+  it(\"charges no tax on a fully discounted invoice\", () => {\n+    const inv = invoice({ discountPercent: 100 });\n+    expect(tax(inv)).toBe(0);\n+    expect(total(inv)).toBe(0);\n   });\n });\ndiff --git a/src/invoice.ts b/src/invoice.ts\nindex c0cc0d9..c01fc36 100644\n--- a/src/invoice.ts\n+++ b/src/invoice.ts\n@@ -28,12 +28,13 @@ export function subtotal(invoice: Invoice): Cents {\n \n export function discount(invoice: Invoice): Cents {\n   const pct = invoice.discountPercent ?? 0;\n-  if (pct < 0 || pct > 100) throw new Error(\"discountPercent must be between 0 and 100\");\n+  if (pct < 0 || pct > 100)\n+    throw new Error(\"discountPercent must be between 0 and 100\");\n   return roundCents((subtotal(invoice) * pct) / 100);\n }\n \n export function tax(invoice: Invoice): Cents {\n-  return roundCents(subtotal(invoice) * invoice.taxRate);\n+  return roundCents((subtotal(invoice) - discount(invoice)) * invoice.taxRate);\n }\n \n export function total(invoice: Invoice): Cents {\n"
+}
