@@ -1,8 +1,11 @@
 // Bundles the factory CLI into one file that runs without node_modules (plugin installs, target repos).
-// Usage: npm run build:bin [-- --analyze]
+// Usage: npm run build:bin [-- --analyze]. `--check` writes nothing and fails when the committed bundle is stale.
+import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 
+const check = process.argv.includes("--check");
 const result = await build({
+  write: !check,
   entryPoints: ["scripts/factory.ts"],
   bundle: true,
   platform: "node",
@@ -21,6 +24,13 @@ const result = await build({
   },
   logLevel: "warning",
 });
+if (check) {
+  if (result.outputFiles[0].text !== readFileSync("factory/bin/factory.mjs", "utf8")) {
+    console.error("factory/bin/factory.mjs is stale: rebuild it with `npm run build:bin` and commit it.");
+    process.exit(1);
+  }
+  process.exit(0);
+}
 if (result.metafile) {
   const inputs = Object.entries(result.metafile.outputs["factory/bin/factory.mjs"].inputs)
     .map(([file, v]) => [
