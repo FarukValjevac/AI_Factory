@@ -1,11 +1,12 @@
 # Fails a pull request whose title has no commit prefix or whose body does not link the issue it closes.
 name: PR guardrail
 
-# CI PAUSED (2026-12-18): the account reached its GitHub Actions limit. Automatic triggers are commented
+# CI PAUSED (2026-12-18, again 2026-12-21 until the limit resets): GitHub Actions stopped starting jobs. Automatic triggers are commented
 # out; run checks locally (README "CI paused"). To restore, uncomment them and drop the added lines.
 on:
-  pull_request:
-    types: [opened, edited, reopened, synchronize]
+  # pull_request:
+  #   types: [opened, edited, reopened, synchronize]
+  workflow_dispatch: # added while CI is paused
 
 permissions: {}
 

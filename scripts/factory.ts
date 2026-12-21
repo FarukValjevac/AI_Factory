@@ -85,7 +85,7 @@ import { loadSelfcheck, selfcheck } from "../src/selfcheck/selfcheck.js";
 import { changedFiles, holdoutDir, loadAcceptance, runAcceptance } from "../src/acceptance/acceptance.js";
 import { evidenceLines, finalAcceptance, mergeCard } from "../src/acceptance/final.js";
 import { criteriaOutcome, parseCriteria, readCriteriaReport } from "../src/jobs/criteria.js";
-import { WEEKLY_LABEL, weeklyCron, weeklyPlist } from "../src/schedule/weekly.js";
+import { protectedFolderWarning, WEEKLY_LABEL, weeklyCron, weeklyPlist } from "../src/schedule/weekly.js";
 import {
   closeQuestion,
   findingHtml,
@@ -1110,6 +1110,8 @@ switch (command) {
     };
     const plist = join(homedir(), "Library", "LaunchAgents", `${WEEKLY_LABEL}.plist`);
     const domain = `gui/${process.getuid?.() ?? 0}`;
+    const warning = protectedFolderWarning(schedule.project, homedir(), schedule.node, process.platform);
+    if (warning && action !== "remove") console.error(`warning: ${warning}`);
     const launchctl = (...a: string[]) => spawnSync("launchctl", a, { encoding: "utf8" });
     if (process.platform !== "darwin") {
       console.log(`Add this line with \`crontab -e\`:\n${weeklyCron(schedule)}`);
@@ -1125,14 +1127,25 @@ switch (command) {
         console.error(`launchctl bootstrap failed: ${r.stderr.trim()}`);
         process.exit(1);
       }
-      out({ status: "installed", plist, log: join(logDir, "weekly.log"), when: "Mondays 07:00 local time" });
+      out({
+        status: "installed",
+        plist,
+        log: join(logDir, "weekly.log"),
+        when: "Mondays 07:00 local time",
+        warning,
+      });
     } else if (action === "remove") {
       launchctl("bootout", `${domain}/${WEEKLY_LABEL}`);
       rmSync(plist, { force: true });
       out({ status: "removed" });
     } else {
       const loaded = launchctl("print", `${domain}/${WEEKLY_LABEL}`).status === 0;
-      out({ status: loaded ? "installed" : "not_installed", plist, log: join(logDir, "weekly.log") });
+      out({
+        status: loaded ? "installed" : "not_installed",
+        plist,
+        log: join(logDir, "weekly.log"),
+        warning,
+      });
     }
     break;
   }
