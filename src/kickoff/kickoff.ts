@@ -95,25 +95,51 @@ export interface KickoffRun {
   open: string[];
 }
 
-/** Asks every open question in order; stops at the first one that pauses (timeout or Later). */
+/** Questions per Telegram message: four cards fit Telegram's 4096 characters with room to spare. */
+export const KICKOFF_BATCH = 4;
+
+/** Open questions in groups to ask together; a question with pictures or a diagram goes alone. */
+export function kickoffBatches(open: KickoffQuestion[], size = KICKOFF_BATCH): KickoffQuestion[][] {
+  const batches: KickoffQuestion[][] = [];
+  for (const q of open) {
+    const last = batches.at(-1);
+    const alone = (c: KickoffQuestion) => Boolean(c.examples?.length || c.diagram);
+    if (last && last.length < size && !alone(q) && !alone(last[0]!)) last.push(q);
+    else batches.push([q]);
+  }
+  return batches;
+}
+
+/**
+ * Asks every open question, several per message when `askBatch` is given; records every answer, and stops after the
+ * first batch in which a question pauses (timeout or Later).
+ */
 export async function runKickoff(
   root: string,
   questions: KickoffQuestion[],
   deps: {
     ask: (q: KickoffQuestion) => Promise<DecisionResult>;
+    askBatch?: (qs: KickoffQuestion[]) => Promise<DecisionResult[]>;
     log: (q: KickoffQuestion, r: DecisionResult) => void;
     day: () => string;
   },
 ): Promise<KickoffRun> {
   const answered: string[] = [];
-  for (const q of openQuestions(root, questions)) {
-    const r = await deps.ask(q);
-    deps.log(q, r);
-    const text = answerText(q, r);
-    if (text === undefined)
-      return { status: "paused", answered, open: openQuestions(root, questions).map((x) => x.id) };
-    recordAnswer(root, q, text, "telegram", deps.day());
-    answered.push(q.id);
+  const open = openQuestions(root, questions);
+  for (const batch of deps.askBatch ? kickoffBatches(open) : open.map((q) => [q])) {
+    const results = batch.length > 1 ? await deps.askBatch!(batch) : [await deps.ask(batch[0]!)];
+    let paused = false;
+    batch.forEach((q, i) => {
+      const r = results[i]!;
+      deps.log(q, r);
+      const text = answerText(q, r);
+      if (text === undefined) paused = true;
+      else {
+        recordAnswer(root, q, text, "telegram", deps.day());
+        answered.push(q.id);
+      }
+    });
+    if (paused) return { status: "paused", answered, open: openQuestions(root, questions).map((x) => x.id) };
   }
   return { status: "complete", answered, open: [] };
 }
