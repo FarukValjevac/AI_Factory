@@ -6,7 +6,7 @@ owner. This plan says what to measure and how to decide. The kit that runs it is
 [#244](https://github.com/FarukValjevac/AI_Factory/issues/244); a filled-in report uses
 [self-hosting-report-template.md](self-hosting-report-template.md).
 
-Status: waiting for the owner's review ([#243](https://github.com/FarukValjevac/AI_Factory/issues/243)).
+Status: approved by the owner on 2026-12-22 ([#243](https://github.com/FarukValjevac/AI_Factory/issues/243)).
 
 ## The question
 
