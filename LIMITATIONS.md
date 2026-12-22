@@ -4,9 +4,8 @@ What the AI Factory cannot do yet, stated plainly. Each limit links the issue or
 
 ## Scale
 
-- **One project and one job at a time.** The factory has built one project at a time, with one job running at a time. Several jobs in parallel on different projects are not tested. Work: queue and scheduler [#238](https://github.com/FarukValjevac/AI_Factory/issues/238), part of [#236](https://github.com/FarukValjevac/AI_Factory/issues/236).
-- **One machine.** Everything runs on one machine, usually the developer's own computer. Parallel implementers, their test databases and browser tests compete for its memory, and nothing runs while the laptop is off. Work: job runner image and worker backends [#237](https://github.com/FarukValjevac/AI_Factory/issues/237), [#239](https://github.com/FarukValjevac/AI_Factory/issues/239), [#240](https://github.com/FarukValjevac/AI_Factory/issues/240).
-- **No queue or scheduler.** Jobs are started by hand (`run-issue <n>`); there are no priorities and no fair share across products. Work: [#238](https://github.com/FarukValjevac/AI_Factory/issues/238).
+- **Parallel jobs are untested.** The factory has built one project at a time, with one job running at a time. A queue, a scheduler and container workers exist but have not yet run real jobs in parallel. Work: [#236](https://github.com/FarukValjevac/AI_Factory/issues/236).
+- **One machine.** Everything runs on one machine, usually the developer's own computer, and nothing runs while the laptop is off. The runner image builds in CI but has not yet worked a real job. Work: a real run in the image [#237](https://github.com/FarukValjevac/AI_Factory/issues/237), SSH server backend [#240](https://github.com/FarukValjevac/AI_Factory/issues/240).
 - **Final acceptance and the merge to main are manual.** After a job, an operator session checks the result on a fresh copy and merges the final pull request. Work: [#254](https://github.com/FarukValjevac/AI_Factory/issues/254), and jobs ticking their acceptance criteria [#208](https://github.com/FarukValjevac/AI_Factory/issues/208).
 - **The owner is the decision bottleneck.** Each decision the policy gives to the owner is a separate Telegram card, and the job waits for the answer. With many products this does not scale without decision policies and batching. Work: [#253](https://github.com/FarukValjevac/AI_Factory/issues/253).
 
@@ -17,9 +16,9 @@ What the AI Factory cannot do yet, stated plainly. Each limit links the issue or
 
 ## Environment
 
-- **Guards are not isolated yet.** A headless job runs as the same user as its guards, so a script the job writes could change or bypass them. Jobs should run in a container or as a separate user with the guards read-only. Work: [#259](https://github.com/FarukValjevac/AI_Factory/issues/259).
+- **Guards are isolated only in containers.** Jobs started with `worker` run in a container with their guards read-only. A job started directly with `run-issue`, and the weekly Coach and Gardener, still run as the same user as their guards, so a script they write could change them.
 - **Local only, no deployment.** Built apps run and are tested locally; nothing is deployed. Work: [#255](https://github.com/FarukValjevac/AI_Factory/issues/255).
-- **State in local files.** Each project's jobs, decisions and costs live in files in its factory home on one machine. There is no shared database and no dashboard across projects; `factory projects` is the closest. Work: state in a database [#241](https://github.com/FarukValjevac/AI_Factory/issues/241).
+- **No dashboard yet.** Jobs, decisions and costs of every project are in one database (`db summary`), but there is no dashboard on top of it, and the files in each home remain what the jobs read.
 - **Tied to Claude Code and a Claude subscription.** The orchestrator and every role run in Claude Code, on the owner's subscription, so the plan's session and weekly usage limits cap how much work gets done. Other models are not wired in yet. Work: gateway [#209](https://github.com/FarukValjevac/AI_Factory/issues/209), routing [#214](https://github.com/FarukValjevac/AI_Factory/issues/214), swappable orchestrator [#232](https://github.com/FarukValjevac/AI_Factory/issues/232).
 
 ## The repository itself

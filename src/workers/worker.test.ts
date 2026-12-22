@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -33,12 +33,22 @@ afterEach(() => {
   delete process.env.STUB_RUN_FAIL;
 });
 
+const opts = (home: string) => ({
+  worker: "w1",
+  homeOf: () => home,
+  factoryRoot: join(dir, "factory"),
+  guardsBase: join(dir, "guards"),
+});
+
 const calls = () => readFileSync(join(dir, "calls"), "utf8").trim().split("\n");
 
 function setup() {
   const db = openState(":memory:");
   const home = join(dir, "home");
   mkdirSync(join(home, "runs"), { recursive: true });
+  writeFileSync(join(home, "decisions.yml"), "policy: strict\n");
+  mkdirSync(join(dir, "factory", ".claude", "hooks"), { recursive: true });
+  writeFileSync(join(dir, "factory", ".claude", "hooks", "guard-main.mjs"), "process.exit(2);\n");
   enqueue(db, { project: "app", repo: "me/app", issue: 7 }, new Date());
   return { db, home };
 }
@@ -50,7 +60,7 @@ describe("local Docker worker", () => {
       join(home, "runs", "ledger.jsonl"),
       JSON.stringify({ day: "2026-01-01", issue: 7, costUsd: 2.5, status: "done" }) + "\n",
     );
-    const r = workOne(db, localBackend(), "w1", () => home);
+    const r = workOne(db, localBackend(), opts(home));
     expect(r?.status).toBe("done");
     expect(readFileSync(join(home, "runs", "container-1.log"), "utf8")).toBe("job log\n");
     const c = calls();
@@ -65,13 +75,27 @@ describe("local Docker worker", () => {
       "volume rm --force factory-job-1-work",
     ]);
     expect(db.prepare("SELECT status, cost_usd FROM jobs").get()).toEqual({ status: "done", cost_usd: 2.5 });
-    expect(workOne(db, localBackend(), "w1", () => home)).toBeUndefined();
+    expect(workOne(db, localBackend(), opts(home))).toBeUndefined();
+  });
+
+  it("mounts the job's guards read-only: pinned hooks and policy, outside the writable home", () => {
+    const { db, home } = setup();
+    workOne(db, localBackend(), opts(home));
+    const run = calls()[0]!;
+    const pinned = join(dir, "guards", "factory-job-1", "pinned-guards");
+    expect(run).toContain(`--mount type=bind,source=${pinned},target=/guards,readonly`);
+    expect(run).toContain(
+      `--mount type=bind,source=${home}/decisions.yml,target=/home/node/factory-home/decisions.yml,readonly`,
+    );
+    expect(run).not.toContain("activation.yml"); // only files that exist are mounted
+    expect(run).toContain("--env FACTORY_GUARDS=/guards");
+    expect(existsSync(join(dir, "guards", "factory-job-1"))).toBe(false); // removed after the job
   });
 
   it("cleans up and marks the job failed when the container cannot start or exits non-zero", () => {
     const { db, home } = setup();
     process.env.STUB_RUN_FAIL = "1";
-    expect(workOne(db, localBackend(), "w1", () => home)?.status).toBe("failed");
+    expect(workOne(db, localBackend(), opts(home))?.status).toBe("failed");
     expect(calls().slice(-2)).toEqual([
       "rm --force --volumes factory-job-1",
       "volume rm --force factory-job-1-work",
@@ -79,12 +103,19 @@ describe("local Docker worker", () => {
     delete process.env.STUB_RUN_FAIL;
     process.env.STUB_EXIT = "4";
     enqueue(db, { project: "app", repo: "me/app", issue: 8 }, new Date());
-    expect(workOne(db, localBackend(), "w1", () => home)).toMatchObject({ status: "failed", exitCode: 4 });
+    expect(workOne(db, localBackend(), opts(home))).toMatchObject({ status: "failed", exitCode: 4 });
     expect(listQueue(db)).toEqual([]);
   });
 
   it("passes secrets by name only and refuses mount paths docker would misread", () => {
-    const spec = jobSpec({ id: 1, project: "a", repo: "me/a", issue: 1, priority: 0, enqueued_at: "" }, "/h");
+    const spec = jobSpec(
+      { id: 1, project: "a", repo: "me/a", issue: 1, priority: 0, enqueued_at: "" },
+      {
+        home: "/h",
+        guards: "/g",
+        policy: [],
+      },
+    );
     expect(runArgs(spec).filter((a) => a.startsWith("GH_TOKEN"))).toEqual(["GH_TOKEN"]);
     expect(() => runArgs({ ...spec, mounts: [{ source: "/a,b", target: "/x" }] })).toThrow(/mount path/);
   });

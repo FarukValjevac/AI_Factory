@@ -8,6 +8,8 @@ on:
       - "factory/bin/**"
       - ".claude/**"
       - "plugin/**"
+      - "src/workers/**"
+      - "src/jobs/pin.ts"
       - ".github/workflows/runner-image.yml"
   workflow_dispatch:
 
@@ -35,3 +37,10 @@ jobs:
       - name: The entry point refuses a call without repository and issue
         run: |
           if docker run --rm ai-factory-runner factory-job; then exit 1; fi
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: A job cannot edit or bypass its guards (read-only mounts)
+        run: RUNNER_IMAGE_TEST=1 npx vitest run src/workers/guards.docker.test.ts

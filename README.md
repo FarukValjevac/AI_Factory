@@ -16,16 +16,17 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 
 ### How a job runs
 
-| Feature                    | What it does                                                                                                                                                                                       |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Kickoff checklist**      | Before a project's first job it asks the formalities (purpose, stack, hosting, data protection, budget, quality bar, approvals, licence). No job starts until each has an answer.                  |
-| **Audit of existing code** | Taking over a repository starts with cheap checks (tests, lint, dependencies, secrets, CI), then a small model review of what they cannot judge. The owner picks which findings become issues.     |
-| **Four roles**             | The Lead writes a spec and a plan and delegates. Implementers write code and tests. A Reviewer with a clean context checks the diff against the spec. A Clerk turns questions into decision cards. |
-| **Headless jobs**          | `run-issue <n>` works a GitHub issue without a terminal session and ends with a pull request, or says why it paused or stopped.                                                                    |
-| **Parallel work**          | Tasks that touch different files run at the same time, each in its own git worktree.                                                                                                               |
-| **Check depth**            | Light tasks (docs, renames, tests) skip the independent review; risky ones (auth, money, secrets, data) get every check.                                                                           |
-| **Review loop**            | Blockers go back to the Implementer until the review passes; the Implementer verifies each finding instead of agreeing by default.                                                                 |
-| **Done means done**        | A job is `done` only when its pull request exists; a job that ends without one is resumed. Worktrees, branches and containers are cleaned up afterwards.                                           |
+| Feature                    | What it does                                                                                                                                                                                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Kickoff checklist**      | Before a project's first job it asks the formalities (purpose, stack, hosting, data protection, budget, quality bar, approvals, licence). No job starts until each has an answer.                                                                                                  |
+| **Audit of existing code** | Taking over a repository starts with cheap checks (tests, lint, dependencies, secrets, CI), then a small model review of what they cannot judge. The owner picks which findings become issues.                                                                                     |
+| **Four roles**             | The Lead writes a spec and a plan and delegates. Implementers write code and tests. A Reviewer with a clean context checks the diff against the spec. A Clerk turns questions into decision cards.                                                                                 |
+| **Headless jobs**          | `run-issue <n>` works a GitHub issue without a terminal session and ends with a pull request, or says why it paused or stopped.                                                                                                                                                    |
+| **Parallel work**          | Tasks that touch different files run at the same time, each in its own git worktree.                                                                                                                                                                                               |
+| **Check depth**            | Light tasks (docs, renames, tests) skip the independent review; risky ones (auth, money, secrets, data) get every check.                                                                                                                                                           |
+| **Review loop**            | Blockers go back to the Implementer until the review passes; the Implementer verifies each finding instead of agreeing by default.                                                                                                                                                 |
+| **Done means done**        | A job is `done` only when its pull request exists; a job that ends without one is resumed. Worktrees, branches and containers are cleaned up afterwards.                                                                                                                           |
+| **Queue and containers**   | `queue add <issue>` queues an issue; `worker` runs queued jobs, each in a fresh container of the runner image, removed afterwards. Priorities, fair share across products, never two jobs on one repository ([simulation](docs/queue-simulation.md)). Not yet run with a real job. |
 
 ### From the phone
 
@@ -49,12 +50,14 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 
 ### Quality and safety
 
-| Feature               | What it does                                                                                                                  |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| **Eval gate**         | A change to an agent or a skill needs an eval run no worse than the baseline, and the owner's approval, before it merges.     |
-| **Invisible factory** | Nothing of the factory goes into the projects it builds (files, commits, branches, issues, pull requests); a hook refuses it. |
-| **Guards as code**    | Hooks block commits and pushes on the default branch, force pushes, and reading secrets.                                      |
-| **Project register**  | Every project with its status, milestone, jobs, spend and open pull requests.                                                 |
+| Feature                       | What it does                                                                                                                                                   |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Eval gate**                 | A change to an agent or a skill needs an eval run no worse than the baseline, and the owner's approval, before it merges.                                      |
+| **Invisible factory**         | Nothing of the factory goes into the projects it builds (files, commits, branches, issues, pull requests); a hook refuses it.                                  |
+| **Guards as code**            | Hooks block commits and pushes on the default branch, force pushes, and reading secrets.                                                                       |
+| **Guards a job cannot touch** | In a container the job's hooks and policy are mounted read-only and the factory belongs to another user; a CI test shows a job that tries to edit them fails.  |
+| **Project register**          | Every project with its status, milestone, jobs, spend and open pull requests.                                                                                  |
+| **State database**            | Jobs, costs and decisions of every project in one SQLite file, imported from each home's files: `db summary` for a cross-project view, `db backup` for a copy. |
 
 ## Proof
 

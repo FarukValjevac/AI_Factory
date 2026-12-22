@@ -1576,7 +1576,13 @@ switch (command) {
     const name = `${hostname()}-${process.pid}`;
     for (;;) {
       const db = openState(stateDb());
-      const r = workOne(db, backend, name, (p) => join(homesBase(), p), flag("--image"));
+      const r = workOne(db, backend, {
+        worker: name,
+        homeOf: (p) => join(homesBase(), p),
+        factoryRoot: factoryRoot(),
+        guardsBase: join(dirname(stateDb()), "guards"),
+        image: flag("--image"),
+      });
       db.close();
       if (r) {
         out({ id: r.job.id, project: r.job.project, issue: r.job.issue, status: r.status, exit: r.exitCode });
