@@ -12,8 +12,8 @@ import { closeQuestion, openQuestion } from "../watchdog/watchdog.js";
 import { criteriaOutcome, parseCriteria, readCriteriaReport } from "./criteria.js";
 import { evidenceLines, finalAcceptance, mergeCard } from "../acceptance/final.js";
 import { loadAcceptance } from "../acceptance/acceptance.js";
-import type { Activation } from "../config/activation.js";
-import { haikuOnSubscription, shortenReport } from "./digest.js";
+import { loadActivation, type Activation } from "../config/activation.js";
+import { askHost, shortenReport } from "./digest.js";
 import { parseComposeLs } from "./hygiene.js";
 import { home as homePaths } from "../projects/home.js";
 
@@ -63,9 +63,9 @@ export function systemJobDeps(ctx: RunIssueContext): JobDeps {
       console.error(text);
       if (tg && classify(loadHomePolicy(home), event).class !== "never")
         pending.push(
-          // The end-of-job report is shortened by Haiku on the subscription; anything else goes as it is.
+          // The end-of-job report is shortened by the project's agent; anything else goes as it is.
           (event === "run_finished" || event === "budget_warning"
-            ? shortenReport(text, haikuOnSubscription)
+            ? shortenReport(text, askHost(loadActivation(home, "activation.yml").orchestrator.name))
             : Promise.resolve(text)
           ).then((t) => notifyOwner(tg, event, t, ctx.repo)),
         );
