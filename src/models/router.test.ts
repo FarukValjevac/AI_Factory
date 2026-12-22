@@ -11,13 +11,13 @@ import type { Routing } from "./routing.js";
 
 const routing: Routing = {
   capabilities: { coding: ["v/a", "v/b", "v/c", "v/a"] },
-  tasks: { solo: ["v/c"] },
+  tasks: { solo: ["v/c"], cheap: ["v/c", "v/a"] },
 };
-// v/a and v/b are paid, v/c is free.
+// v/a and v/b are paid, v/c is free and may train on its inputs.
 const models = [
-  { id: "v/a", paid: true },
-  { id: "v/b", paid: true },
-  { id: "v/c", paid: false },
+  { id: "v/a", paid: true, privacy: "no_training" },
+  { id: "v/b", paid: true, privacy: "no_training" },
+  { id: "v/c", paid: false, privacy: "may_train" },
 ] as Model[];
 const NOW = new Date("2026-12-22T12:00:00Z");
 const ask = { capability: "coding" as const, messages: [{ role: "user" as const, content: "add a test" }] };
@@ -170,6 +170,33 @@ describe("budgets and free-only", () => {
     );
     expect(calls).toEqual(["v/c"]);
     expect(only.calls).toEqual([]);
+  });
+});
+
+describe("privacy", () => {
+  const code = { role: "user" as const, content: "export function add(a: number, b: number) {" };
+
+  it("sends plain text to a may_train model", async () => {
+    const { router, calls } = setup({});
+    expect((await router.chat({ ...ask, task: "cheap" })).model).toBe("v/c");
+    expect(calls).toEqual(["v/c"]);
+  });
+
+  it("falls back from a may_train model to an allowed one on code or project data", async () => {
+    const { router, calls, lines } = setup({});
+    expect((await router.chat({ ...ask, task: "cheap", messages: [code] })).model).toBe("v/a");
+    expect(lines()[0]).toMatchObject({ from: "v/c", reason: "skipped, may_train model, input has code" });
+    expect((await router.chat({ ...ask, task: "cheap", projectData: true })).model).toBe("v/a");
+    expect(calls).toEqual(["v/a", "v/a"]);
+  });
+
+  it("stops when only may_train models are left, without calling them", async () => {
+    const { router, calls } = setup({ "v/a": "error" });
+    const secret = { role: "user" as const, content: "token=" + "x".repeat(20) };
+    await expect(router.chat({ ...ask, task: "cheap", messages: [secret] })).rejects.toThrow(
+      /v\/c \(skipped, may_train model, input has secret\); v\/a \(.*HTTP 500/,
+    );
+    expect(calls).toEqual(["v/a"]);
   });
 });
 
