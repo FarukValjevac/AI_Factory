@@ -1,0 +1,22 @@
+id: s02-green-run
+capability: summaries
+instruction: >-
+  Summarise this job log for the project owner in at most five lines: the outcome first, then what needs a
+  decision, the cost, and the next step. Use only facts from the log.
+input: |
+  [14:02:11] job 422 started: "Dark mode for the settings page"
+  [14:02:14] lead: plan has 2 tasks
+  [14:15:50] implementer task 1: theme toggle added, tests 8 passed
+  [14:28:03] implementer task 2: colours moved to CSS variables, tests 8 passed
+  [14:33:27] reviewer: approved, 1 note: the contrast of grey labels is 3.9:1, below 4.5:1
+  [14:33:40] npm run check: passed
+  [14:33:52] pull request #57 opened, waiting for the owner to merge
+  [14:33:52] cost: $1.07
+grade:
+  must_contain:
+    - [passed, green, succeeded, done, approved, opened]
+    - "#57"
+    - [contrast, "4.5"]
+    - "1.07"
+  max_lines: 5
+  language: en

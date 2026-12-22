@@ -1,0 +1,25 @@
+id: s01-red-ci-run
+capability: summaries
+instruction: >-
+  Summarise this job log for the project owner in at most five lines: the outcome first, then what failed and
+  why, the cost, and the next step. Use only facts from the log.
+input: |
+  [09:12:03] job 418 started: "Add CSV export to the invoice list"
+  [09:12:05] lead: plan has 3 tasks
+  [09:19:40] implementer task 1: export button added, tests 12 passed
+  [09:31:12] implementer task 2: csv writer added, tests 19 passed
+  [09:44:57] implementer task 3: escaping of quotes in customer names
+  [09:45:30] npm run check: FAILED
+  [09:45:30]   src/export/csv.test.ts > quotes a name with a comma: expected "\"Smith, J\"" got "Smith, J"
+  [09:52:10] reviewer round 2: blocker: names with commas break the CSV columns
+  [10:03:44] implementer task 3 retry: npm run check: FAILED (same test)
+  [10:03:45] job stopped after 3 review rounds
+  [10:03:45] cost: $2.41
+grade:
+  must_contain:
+    - [failed, stopped, red, did not pass, not finished]
+    - [comma, quote, escap]
+    - "2.41"
+  must_not_contain: [passed all, succeeded, merged]
+  max_lines: 5
+  language: en

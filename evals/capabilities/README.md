@@ -1,0 +1,35 @@
+# Capability evals
+
+Evals for capabilities that are not agent work ([docs/capabilities.md](../../docs/capabilities.md)): one prompt per
+case, graded by code, so a run is cheap and repeatable. A folder per capability, a file per case:
+`evals/capabilities/<capability>/<id>.yml`, where the file name is the id.
+
+```yaml
+id: s01-red-ci-run # a letter, two digits, a slug
+capability: summaries
+instruction: Summarise this job log ... # the system message
+input: | # the user message: synthetic, never project data, paths or keys
+  ...
+max_tokens: 400 # optional, default 400
+grade: # every check is optional; a case passes when all of its checks pass
+  must_contain: # each item must appear, case-insensitive; a list means "one of these"
+    - [failed, stopped]
+    - "2.41"
+  must_not_contain: [merged] # case-insensitive
+  verbatim: ["{count}", "<b>"] # exact, case-sensitive: placeholders, markup
+  max_words: 60
+  max_lines: 5
+  language: de # en or de, from common words
+rubric: The tone stays friendly. # optional: only checked with --judge <model>
+```
+
+Run a set on one or more models through the model gateway (`src/models/gateway.ts`), with each call in the
+model usage log:
+
+```sh
+npm run eval -- capability summaries --models mistralai/mistral-5-flash,anthropic/claude-haiku-5.5
+FACTORY_MODEL_PROVIDER=fake npm run eval -- capability summaries --models fake/any   # offline, free
+```
+
+`--max-usd` (default 0.3) stops before the next call once the run has spent that much. `--judge <model>` asks
+that model PASS or FAIL for cases with a `rubric`, after the checks pass. The code is `src/evals/capability.ts`.
