@@ -163,6 +163,33 @@ describe("guard-main", () => {
     },
   );
 
+  const status = (branch: string, command: string) =>
+    runHook("guard-main.mjs", { cwd: repoOn(branch), tool_input: { command } }).status;
+
+  it.each([
+    ["7-feature", 'git push -u origin 7-feature && gh pr create --title "fix: a" --body "Checked on main"'],
+    ["7-feature", "git push origin 7-main-menu"],
+    ["main", "git push origin --delete 7-feature"],
+    ["main", 'gh pr comment 3 --body "then run git push origin main"'],
+    ["main", "cat > /tmp/b.md <<'EOF'\nfirst git commit, then git push\nEOF"],
+  ])("on %s lets through: %s", (branch, command) => expect(status(branch, command)).toBe(0));
+
+  it.each([
+    ["main", "git push"],
+    ["main", "git push origin"],
+    ["main", "git push origin HEAD"],
+    ["main", "git push --all origin 7-x"],
+    ["main", 'git commit -m "docs: a longer message"'],
+    ["main", 'bash -c "git commit -m x"'],
+    ["main", 'echo "$(git commit -m x)"'],
+    ["main", "bash <<'EOF'\ngit commit -m x\nEOF"],
+    ["main", "git push origin --delete 7-x && git push"],
+    ["7-feature", 'git push origin "main"'],
+    ["7-feature", "git push origin 7-feature:refs/heads/main"],
+    ["7-feature", "git push origin main:main"],
+    ["7-feature", "git push origin 7-feature; git push origin HEAD:main"],
+  ])("on %s still blocks: %s", (branch, command) => expect(status(branch, command)).toBe(2));
+
   it("ignores unrelated commands", () => {
     const r = runHook("guard-main.mjs", { cwd: repoOn("main"), tool_input: { command: "npm test" } });
     expect(r.status).toBe(0);
@@ -502,6 +529,16 @@ describe("guard-hygiene: the factory stays invisible in a project", () => {
       ).status;
     expect(to(join(user, ".claude", "projects", "app", "memory", "rule.md"))).toBe(0);
     expect(to(join(project, ".claude", "rule.md"))).toBe(2);
+  });
+
+  it("reads a body file named before a separator, or written in the same command", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "body-")), "b.md");
+    const cmd = (text: string) => `cat > ${file} <<'EOF'\n${text}\nEOF\ngh pr create --body-file ${file}; ls`;
+    expect(bash(cmd("Adds a login")).status).toBe(0);
+    expect(bash(cmd("Made by the AI Factory")).status).toBe(2);
+    writeFileSync(file, "Adds a login");
+    expect(bash(`gh pr create --body-file ${file}; ls`).status).toBe(0);
+    expect(bash("cp notes.md new.md && gh pr create --body-file new.md").status).toBe(2);
   });
 
   it("blocks writing factory names into project files, not code that merely says factory", () => {

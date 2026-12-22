@@ -22,7 +22,7 @@ export const CONTENT_TERMS =
 /** git and gh commands that write text others see in the project. */
 const WRITES_TEXT =
   /\bgit\s+(?:-C\s+\S+\s+)?(?:commit|tag|checkout\s+-[bB]|switch\s+(?:-[cC]|--create)|branch(?!\s+(?:-d|-D|--delete|--list|-l|-a|-r|--show-current|-v)\b))\b|\bgh\s+(?:pr\s+(?:create|edit|comment|review)|issue\s+(?:create|edit|comment)|repo\s+edit|release\s+(?:create|edit))\b/;
-const FILE_ARG = /(^|\s)(?:-F|--file|--body-file|--notes-file)(?:\s+|=)("[^"]*"|'[^']*'|\S+)/g;
+const FILE_ARG = /(^|\s)(?:-F|--file|--body-file|--notes-file)(?:\s+|=)("[^"]*"|'[^']*'|[^\s;&|)]+)/g;
 
 function block(reason) {
   process.stderr.write(
@@ -89,6 +89,11 @@ if (tool === "Bash") {
     try {
       contents += `\n${readFileSync(path, "utf8")}`;
     } catch {
+      // Written by a here-document in this same command: its text is part of the command and checked below.
+      const name = f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const target = `>\\s*["']?${name}["']?`;
+      const written = new RegExp(`\\bcat\\s*(?:${target}\\s*<<|<<-?\\s*["']?\\w+["']?\\s*${target}\\s*\\n)`);
+      if (written.test(cmd)) continue;
       block(`cannot read the message file ${f} to check it (write it in a command of its own first)`);
     }
   }
