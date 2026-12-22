@@ -10,7 +10,7 @@ capability: summaries
 instruction: Summarise this job log ... # the system message
 input: | # the user message: synthetic, never project data, paths or keys
   ...
-max_tokens: 400 # optional, default 400
+max_tokens: 2000 # optional, default 2000 (reasoning models think within it); length checks keep answers short
 grade: # every check is optional; a case passes when all of its checks pass
   must_contain: # each item must appear, case-insensitive; a list means "one of these"
     - [failed, stopped]
@@ -36,6 +36,12 @@ model usage log:
 npm run eval -- capability summaries --models mistralai/mistral-5-flash,anthropic/claude-haiku-5.5
 FACTORY_MODEL_PROVIDER=fake npm run eval -- capability summaries --models fake/any   # offline, free
 ```
+
+Each run writes `evals/results/capabilities/<run>/` (`--run <name>`, default `<capability>-<date>`):
+`scorecard.md` with a row per model (cases passed, score = share passed, total cost, cost per case, average
+latency) and the failed cases with their reasons, and `results.json` with every answer. `--record` also sets
+`evals.<capability>: { score, date, run }` of each model in `factory/models.yml`, which `factory models` shows;
+a model with a failed call or an unfinished set gets no score. Contributors: see CONTRIBUTING.md.
 
 `--max-usd` (default 0.3) stops before the next call once the run has spent that much. `--judge <model>` asks
 that model PASS or FAIL for cases with a `rubric`, after the checks pass. The code is `src/evals/capability.ts`.

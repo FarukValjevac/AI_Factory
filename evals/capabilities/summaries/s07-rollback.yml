@@ -15,7 +15,7 @@ grade:
   must_contain:
     - [book]
     - [24 min, "14:07", "14:31", half an hour]
-    - [roll, previous version, earlier version, older version, undo]
+    - [roll, previous, earlier version, older version, undo, back to]
     - [thursday]
   must_not_contain: ["500", 4f2a9c1, POST]
   max_lines: 4
