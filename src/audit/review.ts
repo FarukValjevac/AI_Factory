@@ -75,6 +75,7 @@ export function reviewPrompt(checks: CheckResult[], samples: Sample[]): string {
     "results are below. Judge only what they cannot: architecture and coupling, security design (auth, input",
     "handling, data protection), test gaps on critical logic, accessibility and UX, performance hot spots, docs and",
     "naming. You see a sample of files, not the whole repository; do not guess about files you have not seen.",
+    "Failed checks are already findings: do not repeat them.",
     "",
     `Answer with a JSON array only, no prose. Each item: {"area": one of ${AREAS.join("|")}, "title": short, `,
     '"evidence": what you saw and where, "files": ["path:line", ...], "impact": "high"|"medium"|"low", ',
@@ -107,6 +108,11 @@ export function reviewArgs(prompt: string, model = REVIEW_MODEL, maxUsd = REVIEW
     model,
     "--max-budget-usd",
     maxUsd.toFixed(2),
+    // Only this prompt: no default instructions, MCP tools or skills (56k tokens down to under 2k per call).
+    "--system-prompt",
+    "You audit code bases. Answer exactly in the format the user asks for.",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
   ];
 }
 

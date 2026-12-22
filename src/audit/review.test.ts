@@ -87,7 +87,11 @@ describe("review", () => {
       "--tools",
       "",
     ]);
+    expect(calls[0]).toEqual(
+      expect.arrayContaining(["--system-prompt", "--strict-mcp-config", "--disable-slash-commands"]),
+    );
     expect(calls[0]![1]).toContain("lint (build): fail");
+    expect(calls[0]![1]).toContain("do not repeat them");
     expect(r.ok).toBe(true);
     expect(r.findings).toEqual([{ ...finding, files: [] }]);
     expect(r.budget).toMatchObject({ tokens: 40_000, inputTokens: 1000, outputTokens: 200, costUsd: 0.12 });
