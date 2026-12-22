@@ -43,6 +43,18 @@ describe("DecisionPolicySchema", () => {
     expect(DecisionPolicySchema.safeParse(p).success).toBe(false);
   });
 
+  it("lets a project delegate a decision, but never deploys, data deletion or security exceptions", () => {
+    const move = (event: string) => {
+      const p = raw();
+      p.ask = p.ask.filter((e: { event: string }) => e.event !== event);
+      p.fyi.push({ event });
+      return DecisionPolicySchema.safeParse(p).success;
+    };
+    expect(move("merge_to_main")).toBe(true);
+    for (const event of ["deploy", "delete_data", "security_exception"])
+      expect(move(event), event).toBe(false);
+  });
+
   it("requires a reason for every ask", () => {
     const p = raw();
     p.ask.push({ event: "something" });

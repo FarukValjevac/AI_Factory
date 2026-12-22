@@ -94,3 +94,60 @@ export async function askOwner(tg: Telegram, card: Card, opts: AskOptions): Prom
 export async function notifyOwner(tg: Telegram, event: string, text: string, repo?: string): Promise<void> {
   await tg.sendMessage(fyiText(event, text, repo));
 }
+
+/** Telegram's limit for one message. */
+const MESSAGE_MAX = 4096;
+
+/**
+ * Sends several open cards as one message (a row of buttons per card) and waits until each is answered. A tap on
+ * "Later" postpones every card still open; silence pauses them. Cards with pictures or diagrams need their own message.
+ */
+export async function askOwnerBatch(
+  tg: Telegram,
+  cards: Card[],
+  opts: Pick<AskOptions, "timeoutMinutes" | "now" | "repo">,
+): Promise<DecisionResult[]> {
+  if (cards.some((c) => c.examples?.length || c.diagram))
+    throw new Error("cards with examples or a diagram are sent alone");
+  const now = opts.now ?? (() => new Date());
+  const batchId = randomBytes(4).toString("hex");
+  const text = cards
+    .map((c, n) => `<b>${n + 1}/${cards.length}</b> ${renderCard(c, opts.timeoutMinutes, opts.repo)}`)
+    .join("\n\n");
+  if (text.length > MESSAGE_MAX) throw new Error(`${cards.length} cards do not fit one message: send fewer`);
+  const rows = cards.map((c, n) =>
+    keyboard(c, `${batchId}.${n}`)[0]!.map((b) => ({ ...b, text: `${n + 1}${b.text}` })),
+  );
+  let { nextOffset: offset } = await tg.getUpdates(-1, 0);
+  const messageId = await tg.sendMessage(text, {
+    inline_keyboard: [...rows, [{ text: "⏸ Later", callback_data: `${batchId}.later` }]],
+  });
+
+  const results: (DecisionResult | undefined)[] = cards.map(() => undefined);
+  const open = () => results.some((r) => !r);
+  const deadline = now().getTime() + opts.timeoutMinutes * 60_000;
+  while (open() && now().getTime() < deadline) {
+    const wait = Math.max(1, Math.min(25, Math.ceil((deadline - now().getTime()) / 1000)));
+    const { updates, nextOffset } = await tg.getUpdates(offset, wait);
+    offset = nextOffset;
+    for (const u of updates) {
+      const cb = u.callback_query;
+      if (!cb?.data?.startsWith(`${batchId}.`)) continue;
+      const at = now().toISOString();
+      const [n, choice] = cb.data.slice(batchId.length + 1).split(":");
+      if (n === "later") {
+        results.forEach((r, i) => (results[i] = r ?? { status: "later", by: cb.from.id, at }));
+        await tg.answerCallback(cb.id, "Paused");
+        continue;
+      }
+      const i = Number(n);
+      const option = cards[i]?.options[Number(choice)];
+      if (!option || results[i]) continue;
+      results[i] = { status: "answered", option: option.label, index: Number(choice), by: cb.from.id, at };
+      await tg.answerCallback(cb.id, `${i + 1}: ${option.label}`);
+    }
+  }
+  await tg.clearButtons(messageId).catch(() => undefined);
+  if (open()) await tg.sendMessage(`⏸ Paused: no answer for ${results.filter((r) => !r).length} card(s).`);
+  return results.map((r) => r ?? { status: "paused", reason: "timeout", at: now().toISOString() });
+}

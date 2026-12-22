@@ -5,6 +5,9 @@ import { z } from "zod";
 
 const EventName = z.string().regex(/^[a-z][a-z0-9_]*$/, "events are snake_case");
 
+/** Events a project can never hand to the factory: always the owner's (docs/decision-policies.md). */
+export const NEVER_DELEGATED = ["deploy", "delete_data", "security_exception"];
+
 export const DecisionPolicySchema = z
   .object({
     defaults: z.object({
@@ -31,6 +34,12 @@ export const DecisionPolicySchema = z
         if (prev)
           ctx.addIssue({ code: "custom", path: [cls], message: `"${event}" is in both ${prev} and ${cls}` });
         seen.set(event, cls);
+        if (cls !== "ask" && NEVER_DELEGATED.includes(event))
+          ctx.addIssue({
+            code: "custom",
+            path: [cls],
+            message: `"${event}" is always the owner's: keep it in ask`,
+          });
       }
     }
   });
