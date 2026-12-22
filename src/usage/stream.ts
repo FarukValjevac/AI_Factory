@@ -22,12 +22,8 @@ export interface StreamSummary {
   result?: Record<string, unknown>;
 }
 
-/** List price per million input tokens; output, cache reads and cache writes are fixed multiples of it. */
-const INPUT_PRICE: Record<string, number> = {
-  "claude-opus-5-5": 4,
-  "claude-sonnet-5-5": 2,
-  "claude-haiku-5-5": 0.1,
-};
+/** List price per million input tokens by family (current versions); output and cache are fixed multiples of it. */
+const INPUT_PRICE: Record<string, number> = { opus: 4, sonnet: 2, haiku: 0.1 };
 const OUTPUT_X = 5;
 const CACHE_READ_X = 0.05;
 const CACHE_WRITE_5M_X = 1.25;
@@ -43,7 +39,8 @@ interface RawUsage {
 
 /** Estimated list-price cost of one call; 0 for a model without a known price. */
 export function estimateCost(model: string, u: RawUsage): number {
-  const p = INPUT_PRICE[model];
+  // shortcut: one price per family, so a new version is priced like the current one; update when prices change.
+  const p = INPUT_PRICE[/^claude-(opus|sonnet|haiku)-/.exec(model)?.[1] ?? ""];
   if (p === undefined) return 0;
   const write1h = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
   const write5m =

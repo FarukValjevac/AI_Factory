@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { estimateTokens, type TokenCounter } from "./budgets.js";
 
-const MODEL = "claude-opus-5-5";
+const MODEL = "claude-opus-5-6";
 
 /**
  * Exact counts via the token-counting API when ANTHROPIC_API_KEY is set; otherwise the

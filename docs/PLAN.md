@@ -9,7 +9,7 @@ Tracking: one user story per section below, on the [project board](https://githu
 - Repo with `AGENTS.md` as an index (real commands, layout, pitfalls), details in skills
 - CI gates: format, lint, typecheck, tests, secret and dependency scans, PR guardrail
 - Context budgets enforced in CI (token budget per context file, ≤ 7 must-dos per role)
-- Four roles: Lead (Opus 5.5, high), Implementer (Opus 5.5, medium), Reviewer (Opus 5.5, high, clean context), Clerk (Haiku 5.5)
+- Four roles: Lead (Opus, high), Implementer (Opus, medium), Reviewer (Opus, high, clean context), Clerk (Haiku); the `opus` and `haiku` aliases always mean the newest version
 - Handoffs through files: `spec.md`, `plan.md`, `review.md`
 - Starter skills: `testing-strategy`, `security-baseline`, `stack-typescript`; golden examples
 - Hooks: format and typecheck after every edit; block commits and pushes on `main`

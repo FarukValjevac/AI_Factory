@@ -1,6 +1,6 @@
 # Context and caching rules
 
-Prompt caching makes repeated context cheap: a cache read costs a twentieth of fresh input (Opus 5.5: $0.20 instead of $4 per million tokens). It only works while the start of the prompt (the prefix) is byte-for-byte the same as last time. Every rule below keeps the prefix stable.
+Prompt caching makes repeated context cheap: a cache read costs a twentieth of fresh input (Opus 5.6: $0.20 instead of $4 per million tokens). It only works while the start of the prompt (the prefix) is byte-for-byte the same as last time. Every rule below keeps the prefix stable.
 
 ## How a call is put together
 
