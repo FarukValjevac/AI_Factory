@@ -9,7 +9,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
-const command = String(input?.tool_input?.command ?? "");
+const typed = String(input?.tool_input?.command ?? "");
+// Texts are no commands: drop here-documents and quoted text with spaces (messages, pull request bodies), unless a
+// shell gets them to run.
+const command = /\b(?:(?:ba|z|da)?sh|eval)\b/.test(typed)
+  ? typed
+  : typed
+      .replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3")
+      .replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g, (q) => (/\s/.test(q) && !/\$\(|`/.test(q) ? '"text"' : q));
 const cwd = input?.cwd || process.cwd();
 
 const isCommit = /\bgit\s+(-C\s+\S+\s+)?commit\b/.test(command);
@@ -91,7 +98,9 @@ if (merge && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
 if (!isCommit && !isPush) process.exit(0);
 
 // Never rewrite published history: conflicts are resolved by merging main into the branch.
-const pushArgs = command.replace(/^.*?\bpush\b/, "");
+// The arguments of every push in the command, each up to its end.
+const pushes = [...command.matchAll(/\bgit\s+(?:-C\s+\S+\s+)?push\b([^;&|\n]*)/g)].map((m) => m[1]);
+const pushArgs = pushes.join("\n");
 if (isPush && /(^|\s)(--force(-with-lease|-if-includes)?\b|-[a-zA-Z]*f[a-zA-Z]*\b|\+\S)/.test(pushArgs)) {
   process.stderr.write(
     "Blocked: force push. Resolve conflicts by merging main into your branch (git merge origin/main), then push normally.\n",
@@ -109,8 +118,16 @@ try {
   process.exit(0); // not a git repo: nothing to protect
 }
 
-const pushesToMain = isPush && /\b(main|master)\b/.test(command.replace(/^.*\bpush\b/, ""));
-if (branch === "main" || branch === "master" || pushesToMain) {
+const pushesToMain = /(^|[\s:/"'+])(main|master)(?=["'\s:)]|$)/m.test(pushArgs);
+// On main, a push that names other branches (deleting a merged one) does not touch main.
+const namesOthers = pushes.every((p) => {
+  const refs = p.split(/\s+/).filter((w) => w && !w.startsWith("-") && !/^\d?[<>]/.test(w));
+  return (
+    refs.length > 1 && !/--(all|mirror)\b/.test(p) && !refs.some((r) => /^["']?(HEAD|@)["']?$|\$/.test(r))
+  );
+});
+const onMain = branch === "main" || branch === "master";
+if (pushesToMain || (onMain && (isCommit || !namesOthers))) {
   process.stderr.write(
     `Blocked: no commits or pushes on ${branch === "main" || branch === "master" ? branch : "main"}. ` +
       "Create a branch for the issue first: git switch -c <issue>-<slug>\n",
