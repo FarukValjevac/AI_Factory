@@ -856,6 +856,12 @@ switch (command) {
     const result = await runKickoff(home, questions, {
       ask: (q) =>
         askOwner(tg, q, { timeoutMinutes: classify(policy, q.event).timeoutMinutes, repo: projectRepo() }),
+      // Several questions per message (#388); one with pictures or a diagram still comes alone.
+      askBatch: (qs) =>
+        askOwnerBatch(tg, qs, {
+          timeoutMinutes: Math.min(...qs.map((q) => classify(policy, q.event).timeoutMinutes)),
+          repo: projectRepo(),
+        }),
       log: (q, r) => logDecision(home, q, r, "telegram"),
       day: today,
     });

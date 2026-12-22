@@ -244,6 +244,31 @@ describe("askOwnerBatch", () => {
     ]);
   });
 
+  it("takes a reply '<number>: <text>' to the batch message as that card's answer", async () => {
+    const f = fakeTelegram([]);
+    const answers = askOwnerBatch(f.tg, [card, second], { timeoutMinutes: 10, now: f.now });
+    await Promise.resolve();
+    const reply = (text: string, to: number): Update =>
+      ({
+        update_id: 2,
+        message: {
+          message_id: 7,
+          from: { id: OWNER },
+          chat: { id: OWNER },
+          text,
+          reply_to_message: { message_id: to },
+        },
+      }) as Update;
+    f.push(
+      [reply("2: Kafka, we run it already", 100), reply("1: ignored, not a reply to the batch", 55)],
+      [tap(`${idOf(f)}.0:0`)],
+    );
+    expect(await answers).toMatchObject([
+      { status: "answered", option: "Redis" },
+      { status: "discuss", text: "Kafka, we run it already" },
+    ]);
+  });
+
   it("postpones the open cards on Later and pauses the rest on silence, never picking", async () => {
     const f = fakeTelegram([]);
     const later = askOwnerBatch(f.tg, [card, second], { timeoutMinutes: 10, now: f.now });

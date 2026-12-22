@@ -41,6 +41,5 @@ is the number to watch: if it grows, delegate the kinds the owner always answers
 
 ## Next steps
 
-- Send the kickoff questions as one batch instead of one card each.
 - Suggest delegations: when the owner has picked the recommended option for a kind N times in a row, propose moving it
   to `fyi` (an owner decision itself).
