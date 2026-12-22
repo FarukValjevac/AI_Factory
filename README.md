@@ -49,6 +49,7 @@ Telegram is optional but recommended: [docs/telegram.md](docs/telegram.md) (abou
 ## Documents
 
 - [docs/usage-guide.md](docs/usage-guide.md): the full guide, step by step, with what works today
+- [docs/capabilities.md](docs/capabilities.md): what models are asked to do, with an example and a quality note each
 - [ROADMAP.md](ROADMAP.md): vision, principles, stages and where help is wanted
 - [LIMITATIONS.md](LIMITATIONS.md): what it cannot do yet, each limit with its issue
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to pick an issue and open a pull request

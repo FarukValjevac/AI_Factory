@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import { CAPABILITIES, loadRegistry, modelLine, parseRegistry, withCapability } from "./registry.js";
@@ -23,6 +24,14 @@ describe("factory/models.yml", () => {
   it("has at least two candidates for every capability", () => {
     const models = loadRegistry(process.cwd());
     for (const cap of CAPABILITIES) expect(withCapability(models, cap).length, cap).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("docs/capabilities.md", () => {
+  it("documents every capability with an example and a quality note", () => {
+    const sections = readFileSync("docs/capabilities.md", "utf8").split(/^## /m).slice(1);
+    expect(sections.map((s) => s.split("\n")[0])).toEqual([...CAPABILITIES]);
+    for (const s of sections) expect(s).toMatch(/\*\*Example:\*\*[\s\S]*\*\*Good output:\*\*/);
   });
 });
 
