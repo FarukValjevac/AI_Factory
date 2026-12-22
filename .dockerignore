@@ -1,0 +1,4 @@
+node_modules
+.git
+evals/workdirs
+evals/results
