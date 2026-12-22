@@ -39,15 +39,16 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 
 ### Models and cost
 
-| Feature                   | What it does                                                                                                                                                                                                                                              |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Caching and usage log** | Shared instructions stay identical between runs, so the model reads them from the cache. Every call is logged with its tokens and cost.                                                                                                                   |
-| **Budgets**               | A cap per job and per day and a number of retries; a job stops at its cap.                                                                                                                                                                                |
-| **One model gateway**     | A registry of models and a routing file per capability, through [OpenRouter](https://openrouter.ai): fallbacks, daily caps, a free-only switch, and a filter that keeps code and secrets away from models that may train on them.                         |
-| **Delegate**              | `delegate <capability>` hands a task to the routed model. On job log summaries a cheap model matched Claude for a fraction of the cost.                                                                                                                   |
-| **Images and voice**      | Describe a screenshot, generate an image file, transcribe a voice note.                                                                                                                                                                                   |
-| **Model scorecards**      | Eval sets per capability (summaries, translations) write scores into the registry; contributors can run them on their own key.                                                                                                                            |
-| **Other orchestrators**   | Experimental adapters run eval tasks and a project's jobs (`orchestrator` in its activation) with the [Codex CLI](https://github.com/openai/codex) or [OpenCode](https://opencode.ai) on any OpenRouter model ([what they lack](docs/agent-runtimes.md)). |
+| Feature                     | What it does                                                                                                                                                                                                                                              |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Caching and usage log**   | Shared instructions stay identical between runs, so the model reads them from the cache. Every call is logged with its tokens and cost.                                                                                                                   |
+| **Budgets**                 | A cap per job and per day and a number of retries; a job stops at its cap.                                                                                                                                                                                |
+| **One model gateway**       | A registry of models and a routing file per capability, through [OpenRouter](https://openrouter.ai): fallbacks, daily caps, a free-only switch, and a filter that keeps code and secrets away from models that may train on them.                         |
+| **Delegate**                | `delegate <capability>` hands a task to the routed model. On job log summaries a cheap model matched Claude for a fraction of the cost.                                                                                                                   |
+| **Images and voice**        | Describe a screenshot, generate an image file, transcribe a voice note.                                                                                                                                                                                   |
+| **Model scorecards**        | Eval sets per capability (summaries, translations) write scores into the registry; contributors can run them on their own key.                                                                                                                            |
+| **Open models on your GPU** | Optional: a local server (Ollama, vLLM, LM Studio) becomes a free, private provider, and a kit measures it against the APIs with a [break-even report](docs/self-hosting-benchmark.md).                                                                   |
+| **Other orchestrators**     | Experimental adapters run eval tasks and a project's jobs (`orchestrator` in its activation) with the [Codex CLI](https://github.com/openai/codex) or [OpenCode](https://opencode.ai) on any OpenRouter model ([what they lack](docs/agent-runtimes.md)). |
 
 ### Quality and safety
 
@@ -72,7 +73,7 @@ Its repository shows the history of how the agents worked.
 
 ## Where it is going
 
-Many products built in parallel by many agents, steered through one entry orchestrator. Each task goes to the model that does it best, paid or free: a cheap model where it is enough, a strong one where it is needed, measured on eval sets instead of guessed. The gateway and routing are in place; most work still runs on Claude. People with their own GPU will be able to plug in open-weight models. Details: [ROADMAP.md](ROADMAP.md).
+Many products built in parallel by many agents, steered through one entry orchestrator. Each task goes to the model that does it best, paid or free: a cheap model where it is enough, a strong one where it is needed, measured on eval sets instead of guessed. The gateway and routing are in place; most work still runs on Claude. People with their own GPU can plug in open-weight models. Details: [ROADMAP.md](ROADMAP.md).
 
 ## Quickstart
 

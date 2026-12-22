@@ -13,6 +13,9 @@
 //   npm run eval -- capability <capability> --models a,b [--run <name>] [--record] [--judge <model>] [--max-usd 0.3]
 //       run evals/capabilities/<capability>/ through the model gateway on each model, graded without a model;
 //       scorecard to evals/results/capabilities/<run>/, --record writes each model's score into factory/models.yml
+//   npm run eval -- selfhost --model local/<name> --gpu-usd-hour <usd> [--reference <id>] [--capabilities a,b] [--run <name>]
+//       the self-hosting kit: capability sets on a model of the local server (FACTORY_LOCAL_BASE_URL), timed;
+//       scorecards and the filled-in break-even report to evals/results/self-hosting/<run>/
 import {
   capabilityScorecard,
   judgeWith,
@@ -21,8 +24,9 @@ import {
   runCases,
   scoreModels,
 } from "../src/evals/capability.js";
-import { providerFromEnv } from "../src/models/gateway.js";
-import { CAPABILITIES, type Capability } from "../src/models/registry.js";
+import { localProvider, modelUsageLog, providerFromEnv, withUsageLog } from "../src/models/gateway.js";
+import { CAPABILITIES, type Capability, loadRegistry } from "../src/models/registry.js";
+import { benchCapabilities, fillReport } from "../src/evals/selfhost.js";
 import { keepAwake } from "../src/power/keep-awake.js";
 import { RUNTIMES } from "../src/runtimes/index.js";
 import { runtimeName, type RuntimeName } from "../src/runtimes/runtime.js";
@@ -525,6 +529,68 @@ async function capabilityCommand(argv: string[]): Promise<number> {
   return 0;
 }
 
+async function selfhostCommand(argv: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      model: { type: "string" },
+      "gpu-usd-hour": { type: "string" },
+      reference: { type: "string" },
+      capabilities: { type: "string", default: "summaries,translation" },
+      run: { type: "string" },
+    },
+  });
+  const base = process.env.FACTORY_LOCAL_BASE_URL;
+  const gpu = Number(values["gpu-usd-hour"]);
+  const caps = values.capabilities.split(",") as Capability[];
+  if (
+    !base ||
+    !values.model?.startsWith("local/") ||
+    !(gpu >= 0) ||
+    caps.some((c) => !CAPABILITIES.includes(c))
+  ) {
+    console.error(
+      "usage: FACTORY_LOCAL_BASE_URL=http://localhost:11434/v1 npm run eval -- selfhost --model local/<name> --gpu-usd-hour <usd> [--reference <model id>] [--capabilities summaries,translation] [--run <name>]",
+    );
+    return 2;
+  }
+  const reference = values.reference
+    ? loadRegistry(process.cwd()).find((m) => m.id === values.reference)
+    : undefined;
+  if (values.reference && !reference) {
+    console.error(`--reference ${values.reference} is not in factory/models.yml`);
+    return 2;
+  }
+  // Only the local server: no OpenRouter key needed, no paid call.
+  const provider = withUsageLog(localProvider(base), modelUsageLog());
+  const runs = await benchCapabilities(evalsRoot, caps, values.model, provider);
+  const date = new Date().toISOString().slice(0, 10);
+  const run = values.run ?? `selfhost-${date}`;
+  const dir = join(evalsRoot, "results", "self-hosting", run);
+  mkdirSync(dir, { recursive: true });
+  for (const r of runs) {
+    writeFileSync(join(dir, `${r.cap}-scorecard.md`), capabilityScorecard(r.cap, run, date, r.results));
+    writeFileSync(join(dir, `${r.cap}-results.json`), `${JSON.stringify(r.results, null, 2)}\n`);
+  }
+  const template = readFileSync(join(process.cwd(), "docs", "self-hosting-report-template.md"), "utf8");
+  const report = fillReport(
+    template,
+    {
+      model: values.model,
+      date,
+      server: base,
+      scorecards: runs.map((r) => `[${r.cap}](${r.cap}-scorecard.md)`).join(", "),
+    },
+    runs,
+    gpu,
+    reference,
+  );
+  const file = join(dir, "report.md");
+  writeFileSync(file, await format(report, { ...(await resolveConfig(file)), filepath: file }));
+  console.log(`${report}\nReport: ${join("evals", "results", "self-hosting", run, "report.md")}`);
+  return 0;
+}
+
 const commands: Record<string, (argv: string[]) => number | Promise<number>> = {
   validate,
   harvest,
@@ -533,6 +599,7 @@ const commands: Record<string, (argv: string[]) => number | Promise<number>> = {
   ablate: ablateCommand,
   trial: trialCommand,
   capability: capabilityCommand,
+  selfhost: selfhostCommand,
 };
 const handler = command ? commands[command] : undefined;
 if (!handler) {
