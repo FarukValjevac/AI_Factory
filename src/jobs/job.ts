@@ -7,13 +7,21 @@ import {
   tickBody,
   unmetComment,
 } from "./criteria.js";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { home as homePaths } from "../projects/home.js";
 import { findCacheBreaks, parseStream, type CallUsage } from "../usage/stream.js";
 import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
 import { guardFingerprint, pinGuards } from "./pin.js";
-import { RUN_MARKER, type RunMarker } from "../watchdog/watchdog.js";
+import { isAlive, RUN_MARKER, type RunMarker } from "../watchdog/watchdog.js";
 import { checkoutWarning, cleanupCompose, type CheckoutState, type DockerDeps } from "./hygiene.js";
 import { RUNTIMES } from "../runtimes/index.js";
 import { withLead, type RuntimeName } from "../runtimes/runtime.js";
@@ -275,6 +283,24 @@ export function readLedger(home: string): LedgerEntry[] {
     .flat();
 }
 
+/** The caps of other jobs running in this home now (their run markers, live process). */
+export function reservedByRunning(home: string, alive = isAlive): number {
+  const runs = homePaths.runs(home);
+  if (!existsSync(runs)) return 0;
+  let sum = 0;
+  for (const d of readdirSync(runs)) {
+    const f = join(runs, d, RUN_MARKER);
+    if (!existsSync(f)) continue;
+    try {
+      const m = JSON.parse(readFileSync(f, "utf8")) as RunMarker;
+      if (m.pid !== process.pid && alive(m.pid)) sum += m.capUsd;
+    } catch {
+      // A marker being written right now: the next job start sees it.
+    }
+  }
+  return sum;
+}
+
 export function spentOn(ledger: LedgerEntry[], day: string): number {
   return ledger.filter((e) => e.day === day).reduce((s, e) => s + e.costUsd, 0);
 }
@@ -302,7 +328,9 @@ export function runJob(
   const { root, home } = place;
   const day = deps.now().toISOString().slice(0, 10);
   const spent = spentOn(readLedger(home), day);
-  const remainingToday = budgets.daily_max_usd - spent;
+  // Jobs still running in this home reach the ledger only when they end: hold back their caps meanwhile.
+  const reserved = reservedByRunning(home);
+  const remainingToday = budgets.daily_max_usd - spent - reserved;
   const base = { issue: issue.number, cacheBreaks: [] as string[] };
 
   if (remainingToday <= 0) {
@@ -311,7 +339,7 @@ export function runJob(
       status: "refused_daily_cap",
       attempts: 0,
       costUsd: 0,
-      summary: `Daily cap reached: $${spent.toFixed(2)} of $${budgets.daily_max_usd} spent today.`,
+      summary: `Daily cap reached: $${spent.toFixed(2)} of $${budgets.daily_max_usd} spent today${reserved ? `, $${reserved.toFixed(2)} held by running jobs` : ""}.`,
     };
     deps.notify(
       "budget_warning",

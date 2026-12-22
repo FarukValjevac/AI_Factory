@@ -1,13 +1,10 @@
-# CI PAUSED (2026-12-18): Actions limit reached. open-pull-requests-limit: 0 stops version update PRs;
-# to restore, drop those lines and uncomment the originals.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
-    # open-pull-requests-limit: 5
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 5
     commit-message:
       prefix: chore
     ignore:
@@ -19,6 +16,5 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 0
     commit-message:
       prefix: ci

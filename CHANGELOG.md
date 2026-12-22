@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2](https://github.com/FarukValjevac/AI_Factory/compare/v0.11.1...v0.11.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* publish releases without a draft step ([#405](https://github.com/FarukValjevac/AI_Factory/issues/405)) ([a2eacfe](https://github.com/FarukValjevac/AI_Factory/commit/a2eacfe889ac1f00415f0b5e6bcd43642d792380))
+
 ## [0.11.1](https://github.com/FarukValjevac/AI_Factory/compare/v0.11.0...v0.11.1) (2026-12-22)
 
 
