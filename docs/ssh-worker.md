@@ -2,7 +2,7 @@
 
 Jobs run in containers on a small server; the queue, the state database and the project homes stay on your machine. The worker on your machine starts each job over SSH (`ssh <server> docker run ...`), copies the project's home there before the job and back after it, and removes the container, its volume and the job's guards when it ends.
 
-Status: 🚧 the backend is tested with a stubbed `ssh`; this guide has not yet been followed end to end on a real server ([#240](https://github.com/FarukValjevac/AI_Factory/issues/240)).
+Status: 🚧 the backend is tested with a stubbed `ssh`; this guide has not yet been followed end to end on a real server.
 
 ## What you need
 
