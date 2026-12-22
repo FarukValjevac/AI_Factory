@@ -1077,6 +1077,15 @@ switch (command) {
       ["pr", "view", String(number), "-R", repo, "--json"],
       "number,state,isDraft,mergeable,headRefName,headRefOid,baseRefName,isCrossRepository,statusCheckRollup",
     );
+    // A run started by hand (release pull requests) is listed only on the commit.
+    if (!view.statusCheckRollup.length)
+      view.statusCheckRollup = ghJson<{ check_runs: { status: string; conclusion: string | null }[] }>(
+        ["api"],
+        `repos/${repo}/commits/${view.headRefOid}/check-runs`,
+      ).check_runs.map((c) => ({
+        status: c.status.toUpperCase(),
+        conclusion: c.conclusion?.toUpperCase(),
+      }));
     gitIn(root, "fetch", "--quiet", "origin");
     gitIn(root, "fetch", "--quiet", "origin", `pull/${number}/head`);
     const notes = values.job ? join(homePaths.jobs(home), values.job) : undefined;

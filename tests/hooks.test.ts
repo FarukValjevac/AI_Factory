@@ -101,6 +101,31 @@ describe("guard-main: merges need green checks", () => {
     expect(r.stderr).toMatch(/no merge before every GitHub check is green/);
   });
 
+  it.each([
+    ["success", 0],
+    ["success\\nskipped", 0],
+    ["success\\nnull", 2],
+    ["success\\nfailure", 2],
+    ["skipped", 2],
+    ["", 2],
+  ])("without listed checks, the commit's check runs decide: %s", (runs, status) => {
+    const dir = mkdtempSync(join(tmpdir(), "gh-runs-"));
+    const gh = [
+      "#!/bin/sh",
+      '[ "$2" = checks ] && { echo "no checks reported on the branch" >&2; exit 1; }',
+      '[ "$2" = view ] && echo "https://github.com/o/r/pull/9 abc123"',
+      `[ "$1 $2" = "api repos/o/r/commits/abc123/check-runs" ] && printf '${runs}\\n'`,
+      "exit 0",
+    ].join("\n");
+    writeFileSync(join(dir, "gh"), gh, { mode: 0o755 });
+    const r = runHook(
+      "guard-main.mjs",
+      { cwd: repoOn("7-feature"), tool_input: { command: "gh pr merge 9 --squash" } },
+      { PATH: `${dir}:${process.env.PATH}`, FACTORY_HEADLESS: "" },
+    );
+    expect(r.status).toBe(status);
+  });
+
   it("blocks what it cannot read, and ignores texts that only mention a merge", () => {
     expect(run("gh pr merge $N --squash", 0).status).toBe(2);
     expect(run('echo "use gh pr merge 9"', 1).status).toBe(0);
