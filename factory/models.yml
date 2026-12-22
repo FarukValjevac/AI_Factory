@@ -12,4 +12,144 @@
 #   source: <url>                 where price, context and capabilities come from
 #   data_terms: <url>             the data-use terms behind the privacy class
 #   evals: { <capability>: 0..1 } scores from a scorecard; empty until measured
-models: []
+# Candidates from the OpenRouter catalogue (openrouter.ai/api/v1/models), not yet measured: capabilities are
+# what each is a candidate for, not proven strengths. Speech = audio input; OpenRouter serves no text-to-speech.
+models:
+  - id: anthropic/claude-opus-5.6
+    provider: openrouter
+    capabilities: [planning, coding, review, tests, image_understanding]
+    paid: true
+    price: { input: 4, output: 20 }
+    context: 1000000
+    privacy: no_training
+    source: https://openrouter.ai/anthropic/claude-opus-5.6
+    data_terms: https://www.anthropic.com/legal/commercial-terms
+    notes: "Served by Anthropic, Google Vertex, AWS and Azure; none trains on API inputs."
+  - id: anthropic/claude-sonnet-5.6
+    provider: openrouter
+    capabilities: [planning, coding, review, tests, docs, image_understanding]
+    paid: true
+    price: { input: 2, output: 10 }
+    context: 1000000
+    privacy: no_training
+    source: https://openrouter.ai/anthropic/claude-sonnet-5.6
+    data_terms: https://www.anthropic.com/legal/commercial-terms
+    notes: "Served by Anthropic, Google Vertex, AWS, Bedrock and Azure; none trains on API inputs."
+  - id: anthropic/claude-haiku-5.5
+    provider: openrouter
+    capabilities: [docs, summaries, translation, tests]
+    paid: true
+    price: { input: 0.1, output: 0.5 }
+    context: 1000000
+    privacy: no_training
+    source: https://openrouter.ai/anthropic/claude-haiku-5.5
+    data_terms: https://www.anthropic.com/legal/commercial-terms
+  - id: openai/gpt-6.2-sol
+    provider: openrouter
+    capabilities: [planning, coding, review, tests, docs]
+    paid: true
+    price: { input: 2, output: 10 }
+    context: 1050000
+    privacy: no_training
+    source: https://openrouter.ai/openai/gpt-6.2-sol
+    data_terms: https://openai.com/policies/row-terms-of-use/
+    notes: "Served by OpenAI, Google Vertex, Bedrock and Azure."
+  - id: google/gemini-4-hydrogen
+    provider: openrouter
+    capabilities: [summaries, translation, docs, image_understanding, speech]
+    paid: true
+    price: { input: 1.5, output: 7.5 }
+    context: 1048576
+    privacy: no_training
+    source: https://openrouter.ai/google/gemini-4-hydrogen
+    data_terms: https://cloud.google.com/terms/
+    notes: "Paid Google endpoints (Vertex, AI Studio paid tier). Audio input: speech understanding."
+  - id: mistralai/mistral-5-flash
+    provider: openrouter
+    capabilities: [summaries, translation, docs]
+    paid: true
+    price: { input: 0.084, output: 0.24 }
+    context: 1048576
+    privacy: no_training
+    source: https://openrouter.ai/mistralai/mistral-5-flash
+    data_terms: https://mistral.ai/terms/#terms-of-use
+  - id: qwen/qwen3.8-omni-flash
+    provider: openrouter
+    capabilities: [speech, image_understanding, summaries, translation]
+    paid: true
+    price: { input: 0.15, output: 0.47 }
+    context: 1000000
+    privacy: may_train
+    source: https://openrouter.ai/qwen/qwen3.8-omni-flash
+    data_terms: https://www.alibabacloud.com/help/en/legal/latest/alibaba-cloud-international-website-product-terms-of-service-v-3-8-0
+    notes: "Served only by Alibaba Cloud; its terms do not clearly rule out use of inputs, so treated as may_train."
+  - id: google/gemini-nano-banana-3
+    provider: openrouter
+    capabilities: [image_generation, image_understanding]
+    paid: true
+    price: { input: 1.5, output: 7.5, image_output: 30 }
+    context: 131072
+    privacy: no_training
+    source: https://openrouter.ai/google/gemini-nano-banana-3
+    data_terms: https://cloud.google.com/terms/
+    notes: "Image output priced per million image tokens."
+  - id: openai/gpt-5.4-image-2
+    provider: openrouter
+    capabilities: [image_generation, image_understanding]
+    paid: true
+    price: { input: 8, output: 15, image_output: 30 }
+    context: 272000
+    privacy: no_training
+    source: https://openrouter.ai/openai/gpt-5.4-image-2
+    data_terms: https://openai.com/policies/row-terms-of-use/
+    notes: "Image output priced per million image tokens."
+  - id: z-ai/glm-5.3:free
+    provider: openrouter
+    capabilities: [planning, coding, tests, docs]
+    paid: false
+    price: { input: 0, output: 0 }
+    context: 1048576
+    privacy: may_train
+    source: https://openrouter.ai/z-ai/glm-5.3:free
+    data_terms: https://cogito.decart.ai/legal/terms
+    notes: "Free endpoint (Decart); free endpoints may log or train on inputs."
+  - id: nvidia/nemotron-3-ultra-550b-a55b:free
+    provider: openrouter
+    capabilities: [planning, review, summaries, coding]
+    paid: false
+    price: { input: 0, output: 0 }
+    context: 1000000
+    privacy: may_train
+    source: https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free
+    data_terms: https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf
+    notes: "Free NVIDIA trial endpoint; inputs may be logged."
+  - id: nvidia/nemotron-3.5-super-vl:free
+    provider: openrouter
+    capabilities: [image_understanding, summaries, review]
+    paid: false
+    price: { input: 0, output: 0 }
+    context: 1000000
+    privacy: may_train
+    source: https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free
+    data_terms: https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf
+    notes: "Free NVIDIA trial endpoint; inputs may be logged."
+  - id: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
+    provider: openrouter
+    capabilities: [speech, image_understanding, summaries]
+    paid: false
+    price: { input: 0, output: 0 }
+    context: 256000
+    privacy: may_train
+    source: https://openrouter.ai/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
+    data_terms: https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf
+    notes: "Free NVIDIA trial endpoint; audio input: speech understanding."
+  - id: google/gemma-4-31b-it:free
+    provider: openrouter
+    capabilities: [translation, summaries, docs]
+    paid: false
+    price: { input: 0, output: 0 }
+    context: 262144
+    privacy: may_train
+    source: https://openrouter.ai/google/gemma-4-31b-it:free
+    data_terms: https://ai.google.dev/gemini-api/terms
+    notes: "Free Gemini API tier: Google may use inputs to improve its products."
