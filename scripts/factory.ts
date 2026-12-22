@@ -146,6 +146,7 @@ import {
 import { freeOnly, loadRouting } from "../src/models/routing.js";
 import { attachFile, mediaDir, saveImages } from "../src/models/media.js";
 import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js";
+import { shortenReport } from "../src/jobs/digest.js";
 import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
 import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
 import { currentPreview, startPreview, stopPreview } from "../src/preview/preview.js";
@@ -624,7 +625,13 @@ switch (command) {
         notify: (event, text) => {
           console.error(text);
           if (tg && classify(loadHomePolicy(home), event).class !== "never")
-            pending.push(notifyOwner(tg, event, text, projectRepo()));
+            pending.push(
+              // The end-of-job report goes through the cheap summaries model; anything else as it is.
+              (event === "run_finished" || event === "budget_warning"
+                ? shortenReport(text, (call) => routerFromEnv(factoryRoot(), home).chat(call))
+                : Promise.resolve(text)
+              ).then((t) => notifyOwner(tg, event, t, projectRepo())),
+            );
         },
         now: () => new Date(),
         // Compose projects of job helpers in worktrees (lesson 45); docker absent or unreadable: no cleanup.
