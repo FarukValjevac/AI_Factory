@@ -37,6 +37,8 @@ export function stalePaths(root: string, files: string[]): Finding[] {
         for (const m of line.matchAll(PATH)) {
           const raw = m[1] as string;
           if (/[<>*{}…]/.test(raw)) continue;
+          // Inside a "quoted example" the path is made up, e.g. "Fixed: rounding in `src/money.ts:42`".
+          if (line.slice(0, m.index).split('"').length % 2 === 0) continue;
           const path = raw.replace(/#.*$/, "").replace(/[.,:;)]+$/, "");
           if (!existsSync(join(root, path)) && !GENERATED.some((g) => path.startsWith(g)))
             out.push({
@@ -71,7 +73,12 @@ export function knownCommands(root: string): KnownCommands {
     scripts: Object.keys(pkg.scripts ?? {}),
     subcommands: {
       factory: sub("scripts/factory.ts", /case "([\w-]+)"/g),
-      eval: sub("scripts/eval.ts", /command === "([\w-]+)"/g),
+      // The eval CLI dispatches through a `const commands = { run, score: scoreCommand, ... }` table.
+      eval: [
+        ...(sub("scripts/eval.ts", /const commands\b[^{]*\{([^}]*)\}/g)[0] ?? "").matchAll(
+          /^\s*([\w-]+)\s*[,:]/gm,
+        ),
+      ].map((m) => m[1] as string),
     },
   };
 }
