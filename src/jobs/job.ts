@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { home as homePaths } from "../projects/home.js";
+import type { UsageLevel } from "../usage/plan.js";
 import { findCacheBreaks, parseStream, type CallUsage } from "../usage/stream.js";
 import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
 import { guardFingerprint, pinGuards } from "./pin.js";
@@ -30,6 +31,7 @@ export interface Budgets {
   job_max_usd: number;
   daily_max_usd: number;
   max_retries: number;
+  plan_max_percent: number;
 }
 
 export interface Issue {
@@ -39,7 +41,14 @@ export interface Issue {
   url: string;
 }
 
-export type JobStatus = "done" | "incomplete" | "paused" | "budget_exceeded" | "refused_daily_cap" | "failed";
+export type JobStatus =
+  | "done"
+  | "incomplete"
+  | "paused"
+  | "budget_exceeded"
+  | "refused_daily_cap"
+  | "refused_plan_usage"
+  | "failed";
 
 export interface JobResult {
   issue: number;
@@ -74,6 +83,8 @@ export interface JobDeps {
   /** Tells the owner (Telegram). Nothing about the factory is ever posted to the project (lesson 42). */
   notify: (event: string, text: string) => void;
   now: () => Date;
+  /** Limits of the agent's subscription at or above `max` percent that this job would hit; none when unreadable. */
+  planLimits?: (max: number) => UsageLevel[];
   /** Docker, to remove the compose projects job helpers leave in worktrees; absent: no cleanup. */
   docker?: DockerDeps;
   /** The checkout's git state after the run, for a warning; undefined when it cannot be read. */
@@ -348,6 +359,25 @@ export function runJob(
     return r;
   }
 
+  const full = deps.planLimits?.(budgets.plan_max_percent) ?? [];
+  if (full.length) {
+    const used = full
+      .map((l) => `${l.label} ${l.percent}% used${l.resets ? `, resets ${l.resets}` : ""}`)
+      .join("; ");
+    const r: JobResult = {
+      ...base,
+      status: "refused_plan_usage",
+      attempts: 0,
+      costUsd: 0,
+      summary: `Plan usage is at the ${budgets.plan_max_percent}% limit for new jobs: ${used}.`,
+    };
+    deps.notify(
+      "budget_warning",
+      `Job #${issue.number} not started. ${r.summary} Start it after the reset, or raise plan_max_percent in ${homePaths.activation(home)}.`,
+    );
+    return r;
+  }
+
   const dir = join(homePaths.runs(home), `${issue.number}-${deps.now().getTime()}`);
   mkdirSync(dir, { recursive: true });
   let cost = 0;
@@ -508,6 +538,7 @@ export function runJob(
     paused: "Paused: waiting for your answer on Telegram.",
     budget_exceeded: `Stopped at the job budget ($${budgets.job_max_usd}).`,
     refused_daily_cap: "Not started (daily cap).",
+    refused_plan_usage: "Not started (plan usage).",
     failed: `Failed after ${attempts} attempt(s).`,
   };
   const costLine =

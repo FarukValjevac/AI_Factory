@@ -557,7 +557,13 @@ switch (command) {
         result,
         prNumber,
       );
-    if (tg && result.status !== "done" && result.status !== "paused") {
+    // A refused job has told the owner already.
+    if (
+      tg &&
+      result.status !== "done" &&
+      result.status !== "paused" &&
+      !result.status.startsWith("refused_")
+    ) {
       const hint = result.costUsd === 0 ? " Cost $0: likely the Claude usage limit; send /usage." : "";
       pending.push(
         notifyOwner(

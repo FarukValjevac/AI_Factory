@@ -83,6 +83,17 @@ decision cards (`factory decide`), which are plain shell commands.
 - Long waits on the owner (decision cards, up to 4 h) need the runtime's shell timeout raised: Claude Code reads
   `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS`.
 
+## 7. The agent as the source of models
+
+The agent's own models do all the factory's work, on the login the owner already has. To add an agent, write one
+adapter in `src/runtimes/` with these optional parts; without one, the factory does what the last column says.
+
+| Part        | What it gives                                               | Claude Code                        | Without it                                                  |
+| ----------- | ----------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------- |
+| `tiers`     | the agent's model for `strong`, `mid` and `cheap`           | opus, sonnet, haiku (aliases)      | a level needs a model name, else the job stops              |
+| `ask`       | one question, one answer, without tools or project settings | `claude -p` with a one-line prompt | reports arrive unshortened, `delegate` fails with a message |
+| `planUsage` | how much of the subscription's limits is used               | `/usage`, free, about 3 seconds    | only the dollar caps hold a job back                        |
+
 ## Claude Code against the contract
 
 Claude Code meets every section: headless `-p`, roles as subagents, stream-json usage with cost, budget cap, hooks

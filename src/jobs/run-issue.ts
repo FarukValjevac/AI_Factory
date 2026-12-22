@@ -15,6 +15,8 @@ import { loadAcceptance } from "../acceptance/acceptance.js";
 import { loadActivation, type Activation } from "../config/activation.js";
 import { askHost, shortenReport } from "./digest.js";
 import { parseComposeLs } from "./hygiene.js";
+import { hostModel, RUNTIMES } from "../runtimes/index.js";
+import { limitsReached, parseUsage } from "../usage/plan.js";
 import { home as homePaths } from "../projects/home.js";
 
 export interface RunIssueContext {
@@ -71,6 +73,13 @@ export function systemJobDeps(ctx: RunIssueContext): JobDeps {
         );
     },
     now: () => new Date(),
+    planLimits: (max) => {
+      const { orchestrator, levels } = loadActivation(home, "activation.yml");
+      const text = RUNTIMES[orchestrator.name].planUsage?.();
+      if (!text) return [];
+      const models = Object.values(levels).map((l) => hostModel(orchestrator.name, l.model));
+      return limitsReached(parseUsage(text), max, models);
+    },
     // Compose projects of job helpers in worktrees (lesson 45); docker absent or unreadable: no cleanup.
     docker: {
       list: () => {

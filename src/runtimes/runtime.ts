@@ -38,6 +38,8 @@ export interface Runtime {
   tiers?: Record<Tier, string>;
   /** One question, one answer, on the agent's own login: no tools and no project. Gets the agent's model name. */
   ask?: ModelProvider["chat"];
+  /** The subscription's limits and how much of each is used, as the agent prints them; undefined when it cannot say. */
+  planUsage?(): string | undefined;
   args(task: Task, opts: RunOptions, work: string): string[];
   /** Extra environment for the run (guards, keys); may write files under the workdir's .factory/. */
   env?(work: string): Record<string, string>;

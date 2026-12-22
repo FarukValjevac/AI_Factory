@@ -136,7 +136,7 @@ describe("runJob with pinned guards", () => {
     now: () => new Date("2026-12-18T10:00:00Z"),
   });
   const issue = { number: 7, title: "t", body: "b", url: "u" };
-  const budgets = { job_max_usd: 5, daily_max_usd: 8, max_retries: 1 };
+  const budgets = { job_max_usd: 5, daily_max_usd: 8, max_retries: 1, plan_max_percent: 90 };
 
   it("runs every attempt with the same pinned copies", () => {
     const root = repoWithGuard();

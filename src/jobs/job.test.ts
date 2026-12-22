@@ -22,7 +22,7 @@ import { parseClaudeOutput } from "../evals/run.js";
 import { RUN_MARKER, type RunMarker } from "../watchdog/watchdog.js";
 
 const issue = { number: 42, title: "Export invoices as CSV", body: "Finance needs a CSV export.", url: "u" };
-const budgets = { job_max_usd: 5, daily_max_usd: 8, max_retries: 1 };
+const budgets = { job_max_usd: 5, daily_max_usd: 8, max_retries: 1, plan_max_percent: 90 };
 const result = (o: object) => JSON.stringify({ type: "result", ...o });
 /** A job in `root` whose factory home is `root/home`. */
 const at = (root: string) => ({ root, home: join(root, "home") });
@@ -162,6 +162,7 @@ describe("completion check", () => {
     expect(jobExitCode("failed")).toBe(1);
     expect(jobExitCode("budget_exceeded")).toBe(1);
     expect(jobExitCode("refused_daily_cap")).toBe(1);
+    expect(jobExitCode("refused_plan_usage")).toBe(1);
   });
 });
 
@@ -353,6 +354,15 @@ describe("runJob", () => {
     expect(r).toMatchObject({ status: "refused_daily_cap", attempts: 0 });
     expect(d.budgetsSeen).toEqual([]);
     expect(d.log.join("\n")).toContain("Daily cap reached");
+  });
+
+  it("does not start while the plan is nearly used up, and says when it resets", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const d = deps([]);
+    d.planLimits = (max) => (max === 90 ? [{ label: "Current session", percent: 93, resets: "4pm" }] : []);
+    expect(runJob(at(root), issue, budgets, d)).toMatchObject({ status: "refused_plan_usage", attempts: 0 });
+    expect(d.budgetsSeen).toEqual([]);
+    expect(d.log.join("\n")).toContain("Current session 93% used, resets 4pm");
   });
 
   it("holds back the caps of jobs still running in the same home", () => {
