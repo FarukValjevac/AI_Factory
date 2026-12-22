@@ -146,7 +146,7 @@ import { attachFile, mediaDir, saveImages } from "../src/models/media.js";
 import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js";
 import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
 import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
-import { closesIssue, jobExitCode, pauseMarker, runJob } from "../src/jobs/job.js";
+import { closesIssue, jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
 import { checksFor, planDepths } from "../src/jobs/depth.js";
 import { parseComposeLs } from "../src/jobs/hygiene.js";
 import { spawnSync } from "node:child_process";
@@ -484,7 +484,15 @@ switch (command) {
       title: string;
       body: string | null;
       html_url: string;
+      author_association?: string;
     };
+    if (!trustedAuthor(raw.author_association)) {
+      console.error(
+        `Job #${n} not started: its author is not the owner or a collaborator (${raw.author_association ?? "unknown"}). Copy the request into an issue of your own.`,
+      );
+      out({ issue: n, status: "untrusted_author" });
+      process.exit(7);
+    }
     const activation = loadActivation(home, "activation.yml");
     // Only the library agents this project's activation names are loaded (the agent library, #296).
     const library = projectAgents(

@@ -13,6 +13,7 @@ import {
   RESUME_NOTE,
   pauseMarker,
   readLedger,
+  trustedAuthor,
   runJob,
   spentOn,
   type JobDeps,
@@ -489,5 +490,12 @@ describe("acceptance criteria (#208)", () => {
     ]);
     expect(args[1]).toContain("Library agents active in this project (call them by these names): security.");
     expect(buildJobArgs(issue, "d", 1)).not.toContain("--agents");
+  });
+});
+
+describe("trustedAuthor", () => {
+  it("lets only the owner, members and collaborators start a job", () => {
+    expect(["OWNER", "MEMBER", "COLLABORATOR"].every(trustedAuthor)).toBe(true);
+    expect(["CONTRIBUTOR", "NONE", "FIRST_TIMER", undefined].some(trustedAuthor)).toBe(false);
   });
 });
