@@ -1,17 +1,25 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeProvider } from "./fake.js";
 import type { ChatRequest, ModelProvider } from "./gateway.js";
 import { ModelError } from "./openai-compatible.js";
-import { createRouter, routerFromEnv, RoutingError } from "./router.js";
+import type { Model } from "./registry.js";
+import { createRouter, type RouterOptions, routerFromEnv, RoutingError, spentToday } from "./router.js";
 import type { Routing } from "./routing.js";
 
 const routing: Routing = {
   capabilities: { coding: ["v/a", "v/b", "v/c", "v/a"] },
   tasks: { solo: ["v/c"] },
 };
+// v/a and v/b are paid, v/c is free.
+const models = [
+  { id: "v/a", paid: true },
+  { id: "v/b", paid: true },
+  { id: "v/c", paid: false },
+] as Model[];
+const NOW = new Date("2026-12-22T12:00:00Z");
 const ask = { capability: "coding" as const, messages: [{ role: "user" as const, content: "add a test" }] };
 
 /** The fake provider, but `fail` models throw (or hang) and every call is recorded. */
@@ -32,17 +40,25 @@ function flaky(fail: Record<string, "429" | "error" | "hang">) {
   return { provider, calls };
 }
 
-function setup(fail: Record<string, "429" | "error" | "hang">) {
+function setup(
+  fail: Record<string, "429" | "error" | "hang">,
+  more: Partial<RouterOptions> = {},
+  spent: { at: string; model: string; costUsd: number; product?: string }[] = [],
+) {
   const log = join(mkdtempSync(join(tmpdir(), "router-")), "usage.jsonl");
+  writeFileSync(log, spent.map((l) => JSON.stringify(l) + "\n").join(""));
   const sleeps: number[] = [];
   const { provider, calls } = flaky(fail);
   const router = createRouter({
     routing,
+    models,
     provider,
     log,
+    now: () => NOW,
     backoffMs: 100,
     timeoutMs: 20,
     sleep: async (ms) => void sleeps.push(ms),
+    ...more,
   });
   const lines = () =>
     readFileSync(log, "utf8")
@@ -95,6 +111,68 @@ describe("createRouter", () => {
   });
 });
 
+describe("budgets and free-only", () => {
+  const today = "2026-12-22T08:00:00.000Z";
+  const capped = { ...routing, budgets: { model_daily_usd: 5, product_daily_usd: 10 } };
+
+  it("adds up today's spend per model and product, ignoring other days and fallback lines", () => {
+    const log = join(mkdtempSync(join(tmpdir(), "router-")), "usage.jsonl");
+    const lines = [
+      { at: today, model: "v/a", costUsd: 2, product: "p" },
+      { at: today, model: "v/a", costUsd: 1 },
+      { at: "2026-12-21T23:59:00.000Z", model: "v/a", costUsd: 50, product: "p" },
+      { at: today, event: "fallback", from: "v/a", reason: "x" },
+    ];
+    writeFileSync(log, lines.map((l) => JSON.stringify(l)).join("\n") + "\nnot json\n");
+    expect(spentToday(log, NOW)).toEqual({ models: { "v/a": 3 }, products: { p: 2 } });
+  });
+
+  it("skips a capped model without calling it or waiting, and logs the skip", async () => {
+    const { router, calls, sleeps, lines } = setup({}, { routing: capped }, [
+      { at: today, model: "v/a", costUsd: 5 },
+    ]);
+    expect((await router.chat(ask)).model).toBe("v/b");
+    expect(calls).toEqual(["v/b"]);
+    expect(sleeps).toEqual([]);
+    expect(lines().at(-1)).toMatchObject({
+      event: "fallback",
+      from: "v/a",
+      reason: "skipped, daily cap $5 reached",
+    });
+  });
+
+  it("uses a model's own cap over the default", async () => {
+    const own = { ...capped, budgets: { ...capped.budgets, models: { "v/a": 20 } } };
+    const { router, calls } = setup({}, { routing: own }, [{ at: today, model: "v/a", costUsd: 5 }]);
+    await router.chat(ask);
+    expect(calls).toEqual(["v/a"]);
+  });
+
+  it("caps a product over all paid models but still lets it use free ones", async () => {
+    const spent = [
+      { at: today, model: "v/a", costUsd: 4, product: "shop" },
+      { at: today, model: "v/b", costUsd: 4, product: "shop" },
+      { at: today, model: "v/b", costUsd: 2, product: "shop" },
+    ];
+    const { router, calls } = setup({}, { routing: capped }, spent);
+    expect((await router.chat({ ...ask, product: "shop" })).model).toBe("v/c");
+    expect(calls).toEqual(["v/c"]);
+    await router.chat({ ...ask, product: "blog" });
+    expect(calls).toEqual(["v/c", "v/a"]);
+  });
+
+  it("free-only calls free models only, and stops when there is none", async () => {
+    const { router, calls } = setup({}, { freeOnly: true });
+    expect((await router.chat(ask)).model).toBe("v/c");
+    const only = setup({}, { freeOnly: true, routing: { ...routing, tasks: { t: ["v/a", "v/b"] } } });
+    await expect(only.router.chat({ ...ask, task: "t" })).rejects.toThrow(
+      "No model answered task t: v/a (skipped, free-only: paid model); v/b (skipped, free-only: paid model)",
+    );
+    expect(calls).toEqual(["v/c"]);
+    expect(only.calls).toEqual([]);
+  });
+});
+
 describe("routerFromEnv", () => {
   it("routes through the configured provider and logs the call", async () => {
     const log = join(mkdtempSync(join(tmpdir(), "router-")), "usage.jsonl");
@@ -102,7 +180,18 @@ describe("routerFromEnv", () => {
       FACTORY_MODEL_PROVIDER: "fake",
       FACTORY_MODEL_USAGE_LOG: log,
     });
-    const r = await router.chat({ capability: "docs", messages: [{ role: "user", content: "hi" }] });
-    expect(JSON.parse(readFileSync(log, "utf8"))).toMatchObject({ provider: "fake", model: r.model });
+    const r = await router.chat({
+      capability: "docs",
+      task: "commit-message",
+      product: "shop",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(JSON.parse(readFileSync(log, "utf8"))).toMatchObject({
+      provider: "fake",
+      model: r.model,
+      capability: "docs",
+      task: "commit-message",
+      product: "shop",
+    });
   });
 });

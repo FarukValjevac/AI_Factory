@@ -27,6 +27,8 @@
 //   npm run factory -- inbox-ack <id>         mark a Telegram prompt as picked up by the session
 //   npm run factory -- agents [list|search <words>|show <name>|add <agent.md>]  the agent library (never deletes)
 //   npm run factory -- models [--capability c] [--json]  the model registry (factory/models.yml)
+//   npm run factory -- status                 model routing (free-only switch, today's spend against the caps),
+//                                             then the projects
 //   npm run factory -- projects [--json]      every registered project: status, milestone, jobs, cost, open work
 //   npm run factory -- projects add <owner/repo> [--name n] [--path p] [--status s] [--milestone m]
 //   npm run factory -- projects set <name> [--status s] [--milestone m]
@@ -110,6 +112,9 @@ import {
   modelLine,
   withCapability,
 } from "../src/models/registry.js";
+import { freeOnly, loadRouting } from "../src/models/routing.js";
+import { spentToday } from "../src/models/router.js";
+import { modelUsageLog } from "../src/models/gateway.js";
 import { closesIssue, jobExitCode, pauseMarker, runJob } from "../src/jobs/job.js";
 import { parseComposeLs } from "../src/jobs/hygiene.js";
 import { spawnSync } from "node:child_process";
@@ -839,7 +844,7 @@ switch (command) {
             ),
           );
         } else if (c.kind === "command" && c.name === "status") {
-          const r = spawnSync(process.execPath, [bin, "projects"], {
+          const r = spawnSync(process.execPath, [bin, "status"], {
             cwd: root,
             encoding: "utf8",
             timeout: 120_000,
@@ -951,6 +956,22 @@ switch (command) {
     else for (const m of models) console.log(modelLine(m));
     break;
   }
+  case "status": {
+    const routing = loadRouting(factoryRoot());
+    const free = freeOnly(routing);
+    const b = routing.budgets;
+    console.log(
+      `Model routing: free-only ${free.on ? "ON" : "off"} (${free.from})` +
+        ` · daily caps: $${b?.model_daily_usd ?? "none"} per paid model, $${b?.product_daily_usd ?? "none"} per product`,
+    );
+    const spent = Object.entries(spentToday(modelUsageLog()).models);
+    console.log(
+      spent.length
+        ? `Spent today (UTC): ${spent.map(([m, usd]) => `${m} $${usd.toFixed(2)}`).join(", ")}`
+        : "Spent today (UTC): nothing",
+    );
+  }
+  // falls through: the projects follow
   case "projects": {
     const file = register();
     const [sub, ...rest] = args;

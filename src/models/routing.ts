@@ -8,6 +8,7 @@ import { z } from "zod";
 import { CAPABILITIES, type Capability, loadRegistry, type Model } from "./registry.js";
 
 const Chain = z.array(z.string()).min(1);
+const Usd = z.number().min(0);
 
 const RoutingSchema = z
   .object({
@@ -15,6 +16,19 @@ const RoutingSchema = z
     capabilities: z.partialRecord(z.enum(CAPABILITIES), Chain).default({}),
     /** A named task (e.g. `commit-message`) with its own list; it beats the capability's list. */
     tasks: z.record(z.string(), Chain).default({}),
+    /** Only free models; FACTORY_FREE_ONLY=1 or 0 overrides it. */
+    free_only: z.boolean().optional(),
+    /** Daily caps in USD (UTC day, from the model usage log). Only paid models are ever capped. */
+    budgets: z
+      .object({
+        /** Per paid model, unless `models` names its own cap. */
+        model_daily_usd: Usd.optional(),
+        models: z.record(z.string(), Usd).optional(),
+        /** Per product (a call's `product`), over all paid models. */
+        product_daily_usd: Usd.optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type Routing = z.infer<typeof RoutingSchema>;
@@ -41,6 +55,8 @@ function checkRouting(r: Routing, models: Model[]): string[] {
     }
   for (const [task, chain] of Object.entries(r.tasks))
     for (const id of chain) if (!byId.has(id)) problems.push(`tasks.${task}: unknown model ${id}`);
+  for (const id of Object.keys(r.budgets?.models ?? {}))
+    if (!byId.has(id)) problems.push(`budgets.models: unknown model ${id}`);
   return problems;
 }
 
@@ -58,6 +74,12 @@ export function loadRouting(root: string, home?: string): Routing {
   return {
     capabilities: { ...base.capabilities, ...o.capabilities },
     tasks: { ...base.tasks, ...o.tasks },
+    free_only: o.free_only ?? base.free_only,
+    budgets: {
+      ...base.budgets,
+      ...o.budgets,
+      models: { ...base.budgets?.models, ...o.budgets?.models },
+    },
   };
 }
 
@@ -68,3 +90,14 @@ export function modelsFor(r: Routing, capability: Capability, task?: string): st
     throw new Error(`No models routed for ${task ? `task ${task} or ` : ""}capability ${capability}`);
   return chain;
 }
+
+/** Is routing limited to free models? FACTORY_FREE_ONLY (1/true or 0/false) beats routing.yml's free_only. */
+export function freeOnly(r: Routing, env: NodeJS.ProcessEnv = process.env): { on: boolean; from: string } {
+  const v = env.FACTORY_FREE_ONLY?.trim().toLowerCase();
+  if (v === "1" || v === "true") return { on: true, from: "FACTORY_FREE_ONLY" };
+  if (v === "0" || v === "false") return { on: false, from: "FACTORY_FREE_ONLY" };
+  return { on: r.free_only ?? false, from: "routing.yml" };
+}
+
+/** A paid model's daily cap in USD; undefined when uncapped. */
+export const modelCap = (r: Routing, id: string) => r.budgets?.models?.[id] ?? r.budgets?.model_daily_usd;

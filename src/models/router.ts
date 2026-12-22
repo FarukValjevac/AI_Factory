@@ -1,7 +1,7 @@
 // The router: sends a call to the first model routed for its capability or task (routing.ts) and, on a rate
 // limit, an error or a timeout, falls back to the next one after a backoff. Each fallback is logged; a call
 // that no model answers throws one RoutingError naming every model tried. Each model is tried at most once.
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   type ChatMessage,
@@ -10,13 +10,15 @@ import {
   modelUsageLog,
   providerFromEnv,
 } from "./gateway.js";
-import type { Capability } from "./registry.js";
-import { loadRouting, modelsFor, type Routing } from "./routing.js";
+import { type Capability, loadRegistry, type Model } from "./registry.js";
+import { freeOnly, loadRouting, modelCap, modelsFor, type Routing } from "./routing.js";
 
 export interface RouteCall {
   capability: Capability;
   /** A named task with its own model list in routing.yml. */
   task?: string;
+  /** The product (project) the call is for; its daily budget applies. */
+  product?: string;
   messages: ChatMessage[];
   maxTokens?: number;
   temperature?: number;
@@ -24,6 +26,10 @@ export interface RouteCall {
 
 export interface RouterOptions {
   routing: Routing;
+  /** The registry: which models are paid. */
+  models: Model[];
+  /** Only free models (see freeOnly in routing.ts). */
+  freeOnly?: boolean;
   /** A provider that logs its calls (providerFromEnv). */
   provider: ModelProvider;
   /** The model usage log, where fallbacks are logged too. */
@@ -32,6 +38,7 @@ export interface RouterOptions {
   backoffMs?: number;
   timeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  now?: () => Date;
 }
 
 export interface Attempt {
@@ -61,8 +68,42 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
+/** USD spent on the UTC day of `now`, per model and per product, from the model usage log. */
+export function spentToday(log: string, now = new Date()) {
+  const day = now.toISOString().slice(0, 10);
+  const models: Record<string, number> = {};
+  const products: Record<string, number> = {};
+  // shortcut: reads the whole log on each call; rotate or index it once it grows past a few MB.
+  const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+  for (const raw of text.split("\n")) {
+    if (!raw.includes(day)) continue;
+    let l: { at?: string; model?: string; product?: string; costUsd?: number };
+    try {
+      l = JSON.parse(raw) as typeof l;
+    } catch {
+      continue;
+    }
+    if (!l.at?.startsWith(day) || !l.model || !l.costUsd) continue;
+    models[l.model] = (models[l.model] ?? 0) + l.costUsd;
+    if (l.product) products[l.product] = (products[l.product] ?? 0) + l.costUsd;
+  }
+  return { models, products };
+}
+
 export function createRouter(o: RouterOptions) {
-  const { backoffMs = 2_000, timeoutMs = 300_000, sleep = wait } = o;
+  const { backoffMs = 2_000, timeoutMs = 300_000, sleep = wait, now = () => new Date() } = o;
+  const paid = new Map(o.models.map((m) => [m.id, m.paid]));
+  /** Why `model` may not be called now, if it may not. */
+  const skip = (model: string, call: RouteCall, spent: ReturnType<typeof spentToday>) => {
+    if (paid.get(model) === false) return undefined;
+    if (o.freeOnly) return "free-only: paid model";
+    const cap = modelCap(o.routing, model);
+    if (cap !== undefined && (spent.models[model] ?? 0) >= cap) return `daily cap $${cap} reached`;
+    const pcap = o.routing.budgets?.product_daily_usd;
+    if (call.product && pcap !== undefined && (spent.products[call.product] ?? 0) >= pcap)
+      return `${call.product}'s daily cap $${pcap} reached`;
+    return undefined;
+  };
   const logFallback = (call: RouteCall, from: string, reason: string, to?: string) => {
     mkdirSync(dirname(o.log), { recursive: true });
     const line = {
@@ -80,8 +121,16 @@ export function createRouter(o: RouterOptions) {
     async chat(call: RouteCall): Promise<ChatResult> {
       const chain = [...new Set(modelsFor(o.routing, call.capability, call.task))];
       const attempts: Attempt[] = [];
+      const spent = spentToday(o.log, now());
+      let failures = 0;
       for (const [i, model] of chain.entries()) {
-        if (attempts.length) await sleep(backoffMs * 2 ** (attempts.length - 1));
+        const skipped = skip(model, call, spent);
+        if (skipped) {
+          attempts.push({ model, reason: `skipped, ${skipped}` });
+          logFallback(call, model, `skipped, ${skipped}`, chain[i + 1]);
+          continue;
+        }
+        if (failures) await sleep(backoffMs * 2 ** (failures - 1));
         try {
           return await withTimeout(
             o.provider.chat({
@@ -89,11 +138,13 @@ export function createRouter(o: RouterOptions) {
               messages: call.messages,
               maxTokens: call.maxTokens,
               temperature: call.temperature,
+              tags: { capability: call.capability, task: call.task, product: call.product },
             }),
             timeoutMs,
           );
         } catch (e) {
           const reason = (e as Error).message;
+          failures++;
           attempts.push({ model, reason });
           logFallback(call, model, reason, chain[i + 1]);
         }
@@ -108,8 +159,11 @@ export function createRouter(o: RouterOptions) {
  * the configured provider (FACTORY_MODEL_PROVIDER), logging to the model usage log. The entry point for callers.
  */
 export function routerFromEnv(root: string, home?: string, env: NodeJS.ProcessEnv = process.env) {
+  const routing = loadRouting(root, home);
   return createRouter({
-    routing: loadRouting(root, home),
+    routing,
+    models: loadRegistry(root),
+    freeOnly: freeOnly(routing, env).on,
     provider: providerFromEnv(env),
     log: modelUsageLog(env),
   });
