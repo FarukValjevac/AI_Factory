@@ -9,7 +9,6 @@ import {
   classifyIncoming,
   handOver,
   hubAlive,
-  parseUsage,
   spoolGetUpdates,
   spoolUpdate,
   unacked,
@@ -19,6 +18,7 @@ import {
   usageSummary,
   writeHeartbeat,
 } from "./hub.js";
+import { parseUsage } from "../usage/plan.js";
 
 const dir = () => mkdtempSync(join(tmpdir(), "hub-"));
 const msg = (text: string, extra: object = {}): Update => ({

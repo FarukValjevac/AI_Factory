@@ -12,7 +12,6 @@ import {
   classifyIncoming,
   handOver,
   HELP_TEXT,
-  parseUsage,
   spoolUpdate,
   loadSaid,
   saveSaid,
@@ -21,6 +20,8 @@ import {
   usageSummary,
   writeHeartbeat,
 } from "./hub.js";
+import { claudePlanUsage } from "../runtimes/claude.js";
+import { parseUsage } from "../usage/plan.js";
 import { transcribeVoice, transcriptMessage } from "./voice.js";
 import {
   findingHtml,
@@ -54,18 +55,6 @@ export async function runListen(deps: ListenDeps): Promise<never> {
   const { tg, dir, root, bin } = deps;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const say = (html: string) => tg.sendMessage(html).catch((e: Error) => console.error(e.message));
-  const readUsage = (): string | undefined => {
-    const r = spawnSync("claude", ["-p", "/usage", "--output-format", "json", "--no-session-persistence"], {
-      cwd: dir,
-      encoding: "utf8",
-      timeout: 120_000,
-    });
-    try {
-      return r.status === 0 ? (JSON.parse(r.stdout) as { result?: string }).result : undefined;
-    } catch {
-      return undefined;
-    }
-  };
   // The watchdog's view of the register: every project with a home; collisions only where work goes on.
   const watched = deps.projects;
   const openPulls = (repo: string): OpenPull[] | undefined => {
@@ -169,7 +158,7 @@ export async function runListen(deps: ListenDeps): Promise<never> {
       } else if (c.kind === "command" && c.name === "help") {
         await say(HELP_TEXT);
       } else if (c.kind === "command" && c.name === "usage") {
-        const t = readUsage();
+        const t = claudePlanUsage();
         await say(
           t
             ? `<pre>${escapeHtml(usageSummary(t))}</pre>`
@@ -215,7 +204,7 @@ export async function runListen(deps: ListenDeps): Promise<never> {
     }
     if (Date.now() - lastUsage > 20 * 60_000) {
       lastUsage = Date.now();
-      const t = readUsage();
+      const t = claudePlanUsage();
       if (!t && !usageFailed)
         await say("⚠️ Could not read the Claude usage: Claude Code may not be running or logged in.");
       usageFailed = !t;

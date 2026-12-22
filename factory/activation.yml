@@ -12,6 +12,8 @@ budgets:
   job_max_usd: 10
   daily_max_usd: 30
   max_retries: 1
+  # No job starts while the session or week limit of your subscription is used this far, in percent.
+  plan_max_percent: 90
 
 # Headless jobs: commands this project adds to the job's allowed list (the defaults are in src/jobs/job.ts).
 # Example for a new app that may add dependencies: ["Bash(npm install *)", "Bash(docker compose *)"]

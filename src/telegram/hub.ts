@@ -2,6 +2,7 @@
 // update to a local file, so decision cards keep working (they read the spool instead of polling), passes the
 // owner's free-text messages to the Claude session as prompts, answers /usage, /status and /jobs, warns the owner
 // when the plan's usage runs out or a prompt is not picked up, and runs the watchdog (src/watchdog/).
+import type { UsageLevel } from "../usage/plan.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -172,22 +173,6 @@ export function loadSaid(dir: string): Set<string> {
 
 export function saveSaid(dir: string, said: Set<string>): void {
   writeFileSync(file(dir, "said.json"), JSON.stringify([...said]), { mode: 0o600 });
-}
-
-export interface UsageLevel {
-  label: string;
-  percent: number;
-  resets?: string;
-}
-
-/** Reads the percentages from Claude Code's /usage text ("Current session: 10% used · … · resets Dec 19 at 4pm"). */
-export function parseUsage(text: string): UsageLevel[] {
-  const out: UsageLevel[] = [];
-  for (const line of text.split("\n")) {
-    const m = /^(Current [^:]+):\s*(\d+)% used(?:.*?resets ([^·\n]+))?/.exec(line.trim());
-    if (m) out.push({ label: m[1]!, percent: Number(m[2]), resets: m[3]?.trim() });
-  }
-  return out;
 }
 
 /** The part of /usage worth sending to a phone: the limits, without the per-session breakdown. */

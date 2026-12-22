@@ -22,6 +22,8 @@ export const ActivationSchema = z
         daily_max_usd: z.number().positive(),
         /** Re-runs after a crash. Budget stops and owner pauses are never retried. */
         max_retries: z.number().int().min(0).max(3),
+        /** No job starts while a limit of the agent's subscription is used at or above this; 100 waits for the limit. */
+        plan_max_percent: z.number().min(1).max(100).default(90),
       })
       .refine((b) => b.job_max_usd <= b.daily_max_usd, { message: "job_max_usd exceeds daily_max_usd" }),
     levels: z.record(

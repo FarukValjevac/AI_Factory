@@ -3,7 +3,9 @@ import { z } from "zod";
 import type { RunOptions } from "../evals/run.js";
 import type { Task } from "../evals/task.js";
 import { parseStream } from "../usage/stream.js";
+import { spawnSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EVAL_PROMPT, type Runtime, type RunUsage } from "./runtime.js";
 import { claudeCliProvider } from "../models/claude-cli.js";
@@ -124,11 +126,26 @@ export function agentEfforts(work: string): Record<string, string> {
   return out;
 }
 
+/** Claude Code's /usage text: free (no model call), about 3 seconds. Undefined when it fails or nobody is logged in. */
+export function claudePlanUsage(): string | undefined {
+  const r = spawnSync("claude", ["-p", "/usage", "--output-format", "json", "--no-session-persistence"], {
+    cwd: tmpdir(),
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  try {
+    return r.status === 0 ? (JSON.parse(r.stdout) as { result?: string }).result : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const claude: Runtime = {
   bin: "claude",
   // Aliases, so each level follows the newest model of its family.
   tiers: { strong: "opus", mid: "sonnet", cheap: "haiku" },
   ask: (req) => claudeCliProvider().chat(req),
+  planUsage: claudePlanUsage,
   args: (task, opts) => buildClaudeArgs(task, opts),
   parse: (stdout, work) => ({
     usage: parseClaudeOutput(stdout),
