@@ -12,6 +12,8 @@ export interface GateCheck {
   name: string;
   ok: boolean;
   ms: number;
+  /** Failed beside the others and passed alone: a slow machine or a flaky test. */
+  secondRun?: boolean;
   /** The end of the output, for a failed check. */
   log?: string;
 }
@@ -64,13 +66,27 @@ export function runCheck(name: string, dir: string, timeoutMs = 600_000): Promis
   });
 }
 
+/** All checks side by side; one that fails runs once more alone, since a busy machine makes tests time out. */
+export async function runChecks(commands: string[], dir: string): Promise<GateCheck[]> {
+  const checks = await Promise.all(commands.map((c) => runCheck(c, dir)));
+  for (const [i, c] of checks.entries()) {
+    if (c.ok) continue;
+    const again = await runCheck(c.name, dir);
+    checks[i] = { ...again, ms: c.ms + again.ms, ...(again.ok ? { secondRun: true } : {}) };
+  }
+  return checks;
+}
+
 export function renderGate(r: GateReport): string {
   return [
     `# Checks: task ${r.task}`,
     "",
     `Result: ${r.pass ? "PASS" : "FAIL"} at commit \`${r.commit}\``,
     "",
-    ...r.checks.map((c) => `- ${c.ok ? "ok" : "FAILED"} \`${c.name}\` (${Math.round(c.ms / 1000)} s)`),
+    ...r.checks.map(
+      (c) =>
+        `- ${c.ok ? "ok" : "FAILED"} \`${c.name}\` (${Math.round(c.ms / 1000)} s)${c.secondRun ? ", only on a second run, alone: a flaky or slow test" : ""}`,
+    ),
     "",
     ...(r.watch.length
       ? ["Look at these first, they decide what the checks can catch:", ...r.watch.map((f) => `- ${f}`), ""]

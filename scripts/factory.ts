@@ -146,7 +146,7 @@ import {
   ownerApprovedMerge,
   type PullRequest as MergeRequest,
   renderGate,
-  runCheck,
+  runChecks as runGateChecks,
   watchFiles,
 } from "../src/jobs/gate.js";
 
@@ -1033,7 +1033,7 @@ switch (command) {
       console.error("No checks found: set jobs.final_check in the home's activation.yml.");
       process.exit(2);
     }
-    const checks = await Promise.all(commands.map((c) => runCheck(c, dir)));
+    const checks = await runGateChecks(commands, dir);
     const report: GateReport = {
       task,
       commit: gitIn(dir, "rev-parse", "HEAD") ?? "",

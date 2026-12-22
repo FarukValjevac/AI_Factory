@@ -12,6 +12,7 @@ import {
   readReview,
   renderGate,
   runCheck,
+  runChecks,
   watchFiles,
 } from "./gate.js";
 
@@ -156,5 +157,16 @@ describe("the gate", () => {
     expect(c).toMatchObject({ ok: false, log: "broken" });
     expect(renderGate({ task: "1", commit: "abc", pass: false, checks: [c], watch: [] })).toContain("broken");
     expect((await runCheck("true", d)).ok).toBe(true);
+  });
+
+  it("runs a failed check once more alone, and says so", async () => {
+    const d = mkdtempSync(join(tmpdir(), "gate-"));
+    const checks = await runChecks(["test -f seen || { touch seen; exit 1; }", "false", "true"], d);
+    expect(checks.map((c) => [c.ok, c.secondRun ?? false])).toEqual([
+      [true, true],
+      [false, false],
+      [true, false],
+    ]);
+    expect(renderGate({ task: "1", commit: "a", pass: false, checks, watch: [] })).toContain("second run");
   });
 });

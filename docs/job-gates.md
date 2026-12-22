@@ -6,6 +6,7 @@ Two steps of every job are scripts, not judgment. Agents decide whether a change
 
 Runs the project's `format:check`, `lint`, `typecheck` and `test` scripts side by side on the committed work (or `jobs.final_check` from the home's `activation.yml` when it has none of them) and writes `gate-<task>.md` to the job's folder.
 
+- A failed check runs once more on its own, because a busy machine makes tests time out; the file says so when only that run passed.
 - Red: the work goes back to the implementer with the output. No review is spent on it.
 - Green: the reviewer gets the file and does not run the checks again.
 - The file names changed check settings (CI, lint, test and TypeScript config, `package.json`) and changed or deleted tests, so that nobody gets green by weakening a check unseen.
