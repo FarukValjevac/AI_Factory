@@ -21,7 +21,8 @@
 //                                             (claude -p, no tools), a ranked report in audit/<time>/ in the home,
 //                                             then a card: the picked findings become issues. Exit 3 no Telegram,
 //                                             5 paused
-//   npm run factory -- audit-pick <numbers|all|none>  the owner's pick given in the session
+//   npm run factory -- audit-pick <numbers|all|none> [--publish-security]  the owner's pick given in
+//                                             the session; security findings stay out of public issues without the flag
 //   npm run factory -- audit --skip           the owner skips the audit of existing code; jobs may start
 //   npm run factory -- acceptance [--ref r] [--base b] [--all]   hidden scenarios touched by r (default HEAD) since
 //                                             b (default main); exit 0 pass or none, 9 fail
@@ -96,6 +97,7 @@ import {
   parseNumbers,
   pickFindings,
   readFindings,
+  type Visibility,
 } from "../src/audit/report.js";
 import { changedFiles, holdoutDir, loadAcceptance, runAcceptance } from "../src/acceptance/acceptance.js";
 
@@ -348,6 +350,19 @@ function createProjectIssue(title: string, body: string): string {
   });
   if (r.status !== 0) throw new Error(`gh issue create failed: ${r.stderr.trim()}`);
   return r.stdout.trim();
+}
+
+/** Who can read the project's issues, asked from GitHub. */
+function repoVisibility(): Visibility {
+  const repo = projectRepo();
+  const r = repo
+    ? spawnSync("gh", ["repo", "view", repo, "--json", "visibility", "-q", ".visibility"], {
+        encoding: "utf8",
+        timeout: 30_000,
+      })
+    : undefined;
+  const v = r?.status === 0 ? r.stdout.trim() : "";
+  return v === "PUBLIC" ? "public" : v === "PRIVATE" ? "private" : "unknown";
 }
 
 /** Existing code and no finished or skipped audit: the audit runs before the first job. */
@@ -1104,10 +1119,12 @@ switch (command) {
       break;
     }
     const budgetFlag = args.indexOf("--budget");
+    const visibility = repoVisibility();
     const audited = runAudit({
       root,
       home,
       repo: projectRepo(),
+      visibility,
       noReview: args.includes("--no-review"),
       budgetTokens: budgetFlag >= 0 ? Number(args[budgetFlag + 1]) : undefined,
     });
@@ -1138,6 +1155,7 @@ switch (command) {
         }),
       log: (card, r) => logDecision(home, card, r, "telegram"),
       createIssue: createProjectIssue,
+      visibility,
     });
     out({ ...reported, ...pick });
     process.exit(pick.status === "paused" ? 5 : 0);
@@ -1149,11 +1167,15 @@ switch (command) {
     const dir = latestAudit(homePaths.audit(home));
     if (!dir || !existsSync(join(dir, "findings.json")) || !args.length) {
       console.error(
-        "usage: factory audit-pick <numbers|all|none>  (after `factory audit`; numbers from report.md)",
+        "usage: factory audit-pick <numbers|all|none> [--publish-security]  (after `factory audit`; numbers from report.md)",
       );
       process.exit(2);
     }
-    out({ dir, ...applyPick(dir, parseNumbers(args.join(" "), readFindings(dir)), createProjectIssue) });
+    const publishSecurity = args.includes("--publish-security");
+    const answer = args.filter((a) => a !== "--publish-security").join(" ");
+    const picked = parseNumbers(answer, readFindings(dir));
+    const visibility = repoVisibility();
+    out({ dir, visibility, ...applyPick(dir, picked, createProjectIssue, { visibility, publishSecurity }) });
     break;
   }
   case "acceptance": {

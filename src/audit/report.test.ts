@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CardSchema, type DecisionResult } from "../decisions/card.js";
 import {
+  applyPick,
   auditDone,
   checkFindings,
   hasExistingCode,
@@ -11,6 +12,7 @@ import {
   FACTORY_WORDS,
   issueText,
   parseNumbers,
+  pickCard,
   pickFindings,
   rank,
   renderReport,
@@ -48,8 +50,10 @@ describe("rank", () => {
       [2, "Lint errors", "check"],
       [3, "Big module", "review"],
     ]);
-    const md = renderReport(r, { commit: "abc" });
+    const md = renderReport(r, { commit: "abc", visibility: "public" });
     expect(md).toContain("## security\n\n### 1. Unchecked input");
+    expect(md).toContain("Repository: public. Everyone can read this repository's issues");
+    expect(md).toContain("1. 🔒 Unchecked input");
     expect(md).toContain("- Impact: medium · Effort: small · Source: check");
   });
 });
@@ -74,10 +78,38 @@ describe("picking", () => {
       ask: async (card) => (CardSchema.parse(card), answer),
       log: () => undefined,
       createIssue: (title) => (created.push(title), `https://github.com/o/r/issues/${created.length}`),
+      visibility: "public",
     });
     expect(created).toEqual(["B", "D"]);
     expect(r).toMatchObject({ status: "picked", picked: [2, 4] });
     expect(JSON.parse(readFileSync(join(dir, "picks.json"), "utf8")).issues).toHaveLength(2);
+  });
+
+  it("keeps security findings out of issues others can read until the owner chooses to publish them", () => {
+    const found = rank([], [f("Weak login", "high", "small", "security"), f("B", "low", "small")]);
+    const make = () => {
+      const dir = mkdtempSync(join(tmpdir(), "audit-pick-"));
+      writeFileSync(join(dir, "findings.json"), JSON.stringify(found));
+      return dir;
+    };
+    const created: string[] = [];
+    const gh = (title: string) => `u${created.push(title)}`;
+    const dir = make();
+    expect(applyPick(dir, [1, 2], gh, { visibility: "public" })).toMatchObject({
+      issues: [{ n: 2, title: "B", url: "u1" }],
+      withheld: [{ n: 1, title: "Weak login" }],
+    });
+    // The later choice adds the withheld one and does not create the first again.
+    const later = applyPick(dir, [1, 2], gh, { visibility: "public", publishSecurity: true });
+    expect(created).toEqual(["B", "Weak login"]);
+    expect([later.issues.map((i) => i.n), later.withheld]).toEqual([[2, 1], []]);
+    expect(applyPick(make(), [1], gh, { visibility: "unknown" }).issues).toEqual([]);
+    expect(applyPick(make(), [1], gh, { visibility: "private" }).issues).toHaveLength(1);
+    const long = rank(
+      [],
+      Array.from({ length: 6 }, () => f("x".repeat(120), "high", "small", "security")),
+    );
+    expect(CardSchema.parse(pickCard(long, "public")).context).toContain("🔒 findings are kept back");
   });
 
   it("pauses without creating anything when the owner does not answer", async () => {
@@ -89,6 +121,7 @@ describe("picking", () => {
       createIssue: () => {
         throw new Error("no issue expected");
       },
+      visibility: "private",
     });
     expect(r.status).toBe("paused");
   });
