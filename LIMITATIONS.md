@@ -7,7 +7,7 @@ What the AI Factory cannot do yet, stated plainly. Each limit links the issue or
 - **Parallel jobs are untested.** The factory has built one project at a time, with one job running at a time. A queue, a scheduler and container workers exist but have not yet run real jobs in parallel. Work: [#236](https://github.com/FarukValjevac/AI_Factory/issues/236).
 - **One machine.** Everything runs on one machine, usually the developer's own computer, and nothing runs while the laptop is off. The runner image builds in CI but has not yet worked a real job. Work: a real run in the image [#237](https://github.com/FarukValjevac/AI_Factory/issues/237), SSH server backend [#240](https://github.com/FarukValjevac/AI_Factory/issues/240).
 - **Final acceptance and the merge to main are manual.** After a job, an operator session checks the result on a fresh copy and merges the final pull request. Work: [#254](https://github.com/FarukValjevac/AI_Factory/issues/254), and jobs ticking their acceptance criteria [#208](https://github.com/FarukValjevac/AI_Factory/issues/208).
-- **The owner is the decision bottleneck.** Each decision the policy gives to the owner is a separate Telegram card, and the job waits for the answer. With many products this does not scale without decision policies and batching. Work: [#253](https://github.com/FarukValjevac/AI_Factory/issues/253).
+- **Decisions are delegated by hand.** A project can hand kinds of decisions to the factory and several open cards arrive as one message ([docs/decision-policies.md](docs/decision-policies.md)), but the kickoff still sends one card per question and nothing suggests what to delegate yet.
 
 ## Evidence
 

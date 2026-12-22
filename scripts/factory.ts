@@ -5,7 +5,7 @@
 //   npm run factory -- migrate-out            move factory/, .factory/ and the decision log out of the project
 //   npm run factory -- home                   print the project's home
 //   npm run factory -- preview [--stop]       start (on the owner's approval) or stop a local preview of the app
-//   npm run factory -- decide <card.json>     send a decision card, wait, log it, print the result as JSON
+//   npm run factory -- decide <card.json>...  send a decision card (several: one message), wait, log, print JSON
 //   npm run factory -- log-decision <card.json> '<result json>'   log an answer given in the session
 //   npm run factory -- notify <event> <text>  send an FYI (or skip if the policy says never)
 //   npm run factory -- usage-check <usage.jsonl>  FYI on a cache break; exit 4 when broken
@@ -75,7 +75,7 @@ import {
 } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { askOwner, notifyOwner } from "../src/decisions/ask.js";
+import { askOwner, askOwnerBatch, notifyOwner } from "../src/decisions/ask.js";
 import { escapeHtml } from "../src/decisions/card.js";
 import { transcribeVoice, transcriptMessage } from "../src/telegram/voice.js";
 import { CardSchema, ResultSchema } from "../src/decisions/card.js";
@@ -379,6 +379,41 @@ keepAwake(command);
 
 switch (command) {
   case "decide": {
+    if (args.length > 1) {
+      // Several open decisions: one Telegram message, a row of buttons per card (#253).
+      requireHome();
+      const policy = loadHomePolicy(home);
+      const cards = args.map((f) => CardSchema.parse(JSON.parse(readFileSync(f, "utf8"))));
+      const classes = cards.map((c) => classify(policy, c.event));
+      if (classes.some((c) => c.class !== "ask")) {
+        console.error(
+          "decide with several cards takes only events the policy asks about; send the others alone",
+        );
+        process.exit(2);
+      }
+      const question = openQuestion(home, `${cards.length} decisions`, new Date());
+      let results;
+      try {
+        results = await askOwnerBatch(client(), cards, {
+          timeoutMinutes: Math.min(...classes.map((c) => c.timeoutMinutes)),
+          repo: projectRepo(),
+        });
+      } finally {
+        closeQuestion(question);
+      }
+      out(
+        cards.map((card, i) => {
+          const result = results[i]!;
+          return {
+            ...result,
+            event: card.event,
+            title: card.title,
+            log: logDecision(home, card, result, "telegram"),
+          };
+        }),
+      );
+      break;
+    }
     const card = CardSchema.parse(JSON.parse(readFileSync(args[0] ?? "/dev/stdin", "utf8")));
     requireHome();
     const c = classify(loadHomePolicy(home), card.event);
