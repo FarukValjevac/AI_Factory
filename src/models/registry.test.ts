@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
-import { loadRegistry, modelLine, parseRegistry, withCapability } from "./registry.js";
+import { CAPABILITIES, loadRegistry, modelLine, parseRegistry, withCapability } from "./registry.js";
 
 const entry = {
   id: "vendor/model-a",
@@ -18,6 +18,11 @@ const registry = (...models: unknown[]) => stringify({ models });
 describe("factory/models.yml", () => {
   it("is valid", () => {
     expect(() => loadRegistry(process.cwd())).not.toThrow();
+  });
+
+  it("has at least two candidates for every capability", () => {
+    const models = loadRegistry(process.cwd());
+    for (const cap of CAPABILITIES) expect(withCapability(models, cap).length, cap).toBeGreaterThanOrEqual(2);
   });
 });
 
