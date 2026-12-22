@@ -1,6 +1,6 @@
 {
   "name": "factory",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "AI factory: a Lead plans, Implementers build in worktrees, a Reviewer checks, a Clerk takes the owner's decisions to Telegram. Hooks enforce the gates.",
   "agents": [
     "./.claude/agents/clerk.md",
@@ -14,5 +14,7 @@
   "skills": "./.claude/skills/",
   "commands": "./plugin/commands/",
   "hooks": "./plugin/hooks.json",
-  "experimental": { "monitors": "./plugin/monitors.json" }
+  "experimental": {
+    "monitors": "./plugin/monitors.json"
+  }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.15.0...v0.16.0) (2026-12-22)
+
+
+### Features
+
+* /factory:audit and /factory:selfcheck check a project from the session ([#440](https://github.com/FarukValjevac/AI_Factory/issues/440)) ([ce2c5e8](https://github.com/FarukValjevac/AI_Factory/commit/ce2c5e88bc70c6ed5bc8dd017d3aa74a9379662c))
+* every session in a factory project listens to Telegram by itself ([#443](https://github.com/FarukValjevac/AI_Factory/issues/443)) ([84b3e82](https://github.com/FarukValjevac/AI_Factory/commit/84b3e820252ef11ffb5aca9eca0ea77e412b5967))
+
 ## [0.15.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.14.0...v0.15.0) (2026-12-22)
 
 
