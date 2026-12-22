@@ -85,7 +85,7 @@ export function withUsageLog(provider: ModelProvider, file: string, agent = "gat
 }
 
 /** Reads one variable from the environment, else from ~/.config/ai-factory/.env (without loading the file). */
-function secret(name: string, env: NodeJS.ProcessEnv, envFile: string): string | undefined {
+export function secret(name: string, env: NodeJS.ProcessEnv, envFile: string): string | undefined {
   if (env[name]) return env[name];
   return existsSync(envFile) ? parseEnv(readFileSync(envFile, "utf8"))[name] || undefined : undefined;
 }

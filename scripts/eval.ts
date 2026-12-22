@@ -1,7 +1,7 @@
 // Eval CLI.
 //   npm run eval -- validate [task-prefix...]
 //       prove each task: setup applies, hidden tests fail before, reference solution passes
-//   npm run eval -- run [task-prefix...] [--name <run>] [--model <m>] [--exclude <path,...>] [--keep]
+//   npm run eval -- run [task-prefix...] [--name <run>] [--model <m>] [--runtime claude|codex|opencode] [--exclude <path,...>] [--keep]
 //       run the factory headless on each task; results and scorecard go to evals/results/<run>/
 //   npm run eval -- score <run> [--against <run>]
 //       scorecard for a run, compared with the previous (or named) run
@@ -24,6 +24,8 @@ import {
 import { providerFromEnv } from "../src/models/gateway.js";
 import { CAPABILITIES, type Capability } from "../src/models/registry.js";
 import { keepAwake } from "../src/power/keep-awake.js";
+import { RUNTIMES } from "../src/runtimes/index.js";
+import { runtimeName, type RuntimeName } from "../src/runtimes/runtime.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -85,6 +87,7 @@ function validate(prefixes: string[]): number {
 
 interface SetOptions {
   model?: string;
+  runtime?: RuntimeName;
   exclude?: string[];
   removeSections?: string[];
   trialRole?: string;
@@ -124,6 +127,7 @@ function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
             trialRole: o.trialRole,
             roles: o.roles,
             model: o.model,
+            runtime: o.runtime,
             keepWorkdir: o.keep,
           },
           o.exec,
@@ -154,6 +158,7 @@ function runSet(name: string, prefixes: string[], o: SetOptions): TaskResult[] {
   const meta = {
     name,
     model: o.model ?? "agent default",
+    runtime: o.runtime ?? "claude",
     exclude: o.exclude ?? [],
     removeSections: o.removeSections ?? [],
     trialRole: o.trialRole ?? null,
@@ -173,6 +178,7 @@ function run(argv: string[]): number {
     options: {
       name: { type: "string" },
       model: { type: "string" },
+      runtime: { type: "string" },
       roles: { type: "string" },
       exclude: { type: "string" },
       keep: { type: "boolean", default: false },
@@ -181,8 +187,12 @@ function run(argv: string[]): number {
   });
   const name = values.name ?? stamp();
   const roles = values.roles ? parseRoleOverrides(values.roles) : undefined;
+  const runtime = runtimeName(values.runtime);
+  if (roles && runtime !== "claude")
+    throw new Error("--roles sets Claude Code agent files: use it with --runtime claude");
   const results = runSet(name, positionals, {
     model: values.model,
+    runtime,
     roles,
     exclude: values.exclude ? values.exclude.split(",") : [],
     keep: values.keep,
@@ -297,9 +307,9 @@ function ablateCommand(argv: string[]): number {
   return 0;
 }
 
-/** Dry runs prepare every workdir and run every check, but never start Claude. */
+/** Dry runs prepare every workdir and run every check, but never start the orchestrator. */
 const dryExec: Exec = (cmd, args, cwd, timeoutMs) =>
-  cmd === "claude"
+  Object.values(RUNTIMES).some((r) => r.bin === cmd)
     ? { pid: 0, output: [], stdout: "", stderr: "", status: 0, signal: null }
     : defaultExec(cmd, args, cwd, timeoutMs);
 
