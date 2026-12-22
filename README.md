@@ -32,7 +32,7 @@ The direction, not a fixed number: many products built in parallel by many agent
 
 ## Quickstart
 
-Requires Node.js ≥ 22, the [GitHub CLI](https://cli.github.com) and a coding agent as the orchestrator. Today the supported orchestrator is [Claude Code](https://code.claude.com), logged in. Adapters for others, such as the Codex CLI or an open agent runtime, are welcome: see [#262](https://github.com/FarukValjevac/AI_Factory/issues/262).
+Requires Node.js ≥ 22, the [GitHub CLI](https://cli.github.com) and a coding agent as the orchestrator. Today the supported orchestrator is [Claude Code](https://code.claude.com), logged in. For eval runs, the [Codex CLI](https://github.com/openai/codex) and [OpenCode](https://opencode.ai) (any OpenRouter model) have experimental adapters (`npm run eval -- run --runtime codex|opencode`); what they lack is in [docs/agent-runtimes.md](docs/agent-runtimes.md).
 
 ```sh
 git clone https://github.com/FarukValjevac/AI_Factory

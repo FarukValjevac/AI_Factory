@@ -146,6 +146,12 @@ scenarios:
 
 After a job, `npm run factory -- acceptance --project <path> [--ref <branch>] [--base main] [--all]` copies the committed result to a temp folder, adds the scenarios whose `touches` match the files the change touched, runs them and prints only a verdict per scenario (`id`, `why`, passed). The full output stays in the holdout's `runs/` as evidence. Exit 0 when all pass or none applies, 9 when one fails, 2 on a setup error. No model calls. Known gap until jobs run in containers ([#259](https://github.com/FarukValjevac/AI_Factory/issues/259)): a script a job writes and runs could still read the folder.
 
+**Another orchestrator** 🚧: `--runtime codex|opencode` (or `FACTORY_RUNTIME`) runs the eval tasks with another coding agent instead of Claude Code; Claude Code stays the default. `codex` uses your Codex login (`codex exec --json`, sandboxed: writes only in the task's copy, no network). `opencode` runs any OpenRouter model with your `FACTORY_OPENROUTER_API_KEY` and needs `--model openrouter/<vendor>/<model>`; its cost comes from OpenCode's own report. Both get the Lead's instructions in the prompt, without subagents, and a `git` guard that refuses force pushes and pushes to `main`. Jobs (`run-issue`) still use Claude Code. Contract and gaps: [orchestrator-contract.md](orchestrator-contract.md), [agent-runtimes.md](agent-runtimes.md).
+
+```sh
+npm run eval -- run r01 --runtime opencode --model openrouter/qwen/qwen3-coder --name opencode-proto-v1
+```
+
 ### Evals from real project history (local only)
 
 The built-in set is small and catches breakage; realistic tasks come from your own projects' history and stay on your machine. `FACTORY_EVALS=<folder outside any repository> npm run eval -- harvest --repo <checkout> --commit <sha> --id l01-<name> --title <t> --prompt-file <issue.md> --check "<test command>"` cuts a task: the project at the commit's parent, the commit's test files as hidden tests, its other files as the reference solution. Write the request as the original issue would (the problem, not the fix), and name the functions the hidden tests import and settle every choice the issue leaves open that they check (harvest warns about new modules the request never names). `npm run eval -- validate` (with the same `FACTORY_EVALS`) keeps only tasks that fail before and pass with the original change; `run` and `trial` then work on the set as usual, with results in the same folder. A task cut from a project refuses to load from inside any git repository, so it cannot end up in one.
@@ -215,6 +221,7 @@ What runs automatically: **hooks** while editing (format, typecheck, block commi
 
 - [PLAN.md](PLAN.md): the v1 plan
 - [v1-acceptance.md](v1-acceptance.md): is v1 proven? The showcase app, decisions, cost stability and failures
+- [orchestrator-contract.md](orchestrator-contract.md): what any orchestrator must do; [agent-runtimes.md](agent-runtimes.md): runtimes compared
 - [adr/](adr/): architecture decisions (first one: [TypeScript as the first stack](adr/0001-first-stack.md))
 
 ## Workflow
