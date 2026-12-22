@@ -2,6 +2,8 @@
 // machine. Each job gets its own container and workspace volume; both are removed when the job ends, whatever
 // happened. Secrets are passed by name (`-e NAME`): their values never appear on a command line.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { basename } from "node:path";
 
 export interface Mount {
   /** Folder (or file) where the containers run. */
@@ -34,6 +36,8 @@ export interface Backend {
   share: (localDir: string) => string;
   /** Copies a shared folder back after the job (results, notes, ledger). */
   fetch: (localDir: string) => void;
+  /** Removes a shared folder where the containers run, when it is a copy. */
+  unshare?: (localDir: string) => void;
 }
 
 /** Mounted at /work: the job's clone and everything it builds. */
@@ -97,4 +101,55 @@ const exec = (cmd: string, args: string[]): ExecResult => {
 /** Docker on this machine: folders are shared as they are. */
 export function localBackend(): Backend {
   return { name: "local", docker: (args) => exec("docker", args), share: (d) => d, fetch: () => undefined };
+}
+
+/** Quotes one word for the remote shell ssh hands the command to. */
+export const shellQuote = (a: string) => `'${a.replace(/'/g, `'\\''`)}'`;
+
+export interface SshOptions {
+  /** user@host, or a Host alias from ~/.ssh/config. Key authentication only (BatchMode). */
+  host: string;
+  /** Absolute folder on the server for the shared copies (homes, guards). */
+  remoteDir: string;
+  /** Env file on the server with the job's secrets (mode 600); secrets never leave this machine's ssh command. */
+  envFile: string;
+}
+
+/**
+ * Docker on a server over SSH: `ssh host docker ...`. Folders are copied with rsync before the job and back after.
+ * Secrets come from an env file on the server: `--env NAME` pass-throughs are dropped (they would read the remote
+ * client's empty environment) and `--env-file` is added.
+ */
+export function sshBackend(o: SshOptions): Backend {
+  if (!/^[\w.@-]+$/.test(o.host) || o.host.startsWith("-")) throw new Error(`not an SSH host: ${o.host}`);
+  if (!o.remoteDir.startsWith("/") || !o.envFile.startsWith("/"))
+    throw new Error("--remote-dir and --env-file must be absolute paths on the server");
+  const ssh = ["-o", "BatchMode=yes"];
+  const remote = (d: string) =>
+    `${o.remoteDir}/${basename(d)}-${createHash("sha256").update(d).digest("hex").slice(0, 8)}`;
+  const run = (words: string[]) => exec("ssh", [...ssh, o.host, words.map(shellQuote).join(" ")]);
+  const rsync = (from: string, to: string, del = false) => {
+    const r = exec("rsync", ["-a", ...(del ? ["--delete"] : []), "-e", `ssh ${ssh.join(" ")}`, from, to]);
+    if (r.status !== 0) throw new Error(`rsync ${from} ${to} failed: ${r.stderr.trim()}`);
+  };
+  return {
+    name: `ssh:${o.host}`,
+    docker: (args) => {
+      if (args[0] !== "run") return run(["docker", ...args]);
+      const kept: string[] = [];
+      for (let i = 1; i < args.length; i++) {
+        if (args[i] === "--env" && !args[i + 1]?.includes("=")) i++;
+        else kept.push(args[i]!);
+      }
+      return run(["docker", "run", "--env-file", o.envFile, ...kept]);
+    },
+    share: (d) => {
+      const r = run(["mkdir", "-p", remote(d)]);
+      if (r.status !== 0) throw new Error(`ssh ${o.host} mkdir failed: ${r.stderr.trim()}`);
+      rsync(`${d}/`, `${o.host}:${remote(d)}/`, true);
+      return remote(d);
+    },
+    fetch: (d) => rsync(`${o.host}:${remote(d)}/`, `${d}/`),
+    unshare: (d) => void run(["rm", "-rf", remote(d)]),
+  };
 }

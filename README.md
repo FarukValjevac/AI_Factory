@@ -27,6 +27,7 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 | **Review loop**            | Blockers go back to the Implementer until the review passes; the Implementer verifies each finding instead of agreeing by default.                                                                                                                                                 |
 | **Done means done**        | A job is `done` only when its pull request exists; a job that ends without one is resumed. Worktrees, branches and containers are cleaned up afterwards.                                                                                                                           |
 | **Queue and containers**   | `queue add <issue>` queues an issue; `worker` runs queued jobs, each in a fresh container of the runner image, removed afterwards. Priorities, fair share across products, never two jobs on one repository ([simulation](docs/queue-simulation.md)). Not yet run with a real job. |
+| **Jobs on a server**       | `worker --host <server>` runs the same containers on a rented server over SSH, secrets kept in a file there ([guide](docs/ssh-worker.md)). Tested with a stubbed `ssh`, not yet on a real server.                                                                                  |
 
 ### From the phone
 
@@ -96,6 +97,7 @@ Telegram is optional but recommended: [docs/telegram.md](docs/telegram.md) (abou
 | [docs/usage-guide.md](docs/usage-guide.md)            | The full guide, step by step, with what works today |
 | [docs/capabilities.md](docs/capabilities.md)          | What models are asked to do, with examples          |
 | [docs/agent-runtimes.md](docs/agent-runtimes.md)      | Orchestrators other than Claude Code, compared      |
+| [docs/ssh-worker.md](docs/ssh-worker.md)              | Running jobs on a rented server over SSH            |
 | [ROADMAP.md](ROADMAP.md)                              | Vision, principles, stages and where help is wanted |
 | [LIMITATIONS.md](LIMITATIONS.md)                      | What it cannot do yet, each limit with its issue    |
 | [CONTRIBUTING.md](CONTRIBUTING.md)                    | How to pick an issue and open a pull request        |

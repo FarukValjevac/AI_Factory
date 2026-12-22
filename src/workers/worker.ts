@@ -108,6 +108,7 @@ export function workOne(db: DatabaseSync, backend: Backend, o: WorkOptions): Wor
   } catch (e) {
     console.error(`job ${job.id} (#${job.issue}): ${(e as Error).message}`);
   } finally {
+    backend.unshare?.(join(guardsDir, PINNED_DIR));
     rmSync(guardsDir, { recursive: true, force: true });
     try {
       backend.fetch(home);
