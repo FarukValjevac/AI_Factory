@@ -140,4 +140,35 @@ describe("providerFromEnv", () => {
   it("refuses to start without a key", () => {
     expect(() => providerFromEnv({}, "/nonexistent/.env")).toThrow(/FACTORY_OPENROUTER_API_KEY/);
   });
+
+  it("sends local/ models to the local server, free, and the rest to OpenRouter", async () => {
+    // One fake answers both base URLs; the path tells them apart.
+    const seen: string[] = [];
+    const baseUrl = await fake(
+      (body, req) => (seen.push(`${req.url} ${String(body.model)}`), [200, completion]),
+    );
+    const local = baseUrl.replace("/api/v1", "/v1");
+    const dir = mkdtempSync(join(tmpdir(), "gateway-"));
+    const env = {
+      FACTORY_OPENROUTER_API_KEY: KEY,
+      FACTORY_OPENROUTER_BASE_URL: baseUrl,
+      FACTORY_LOCAL_BASE_URL: local,
+      FACTORY_MODEL_USAGE_LOG: join(dir, "usage.jsonl"),
+    };
+    const p = providerFromEnv(env, "/nonexistent/.env");
+    const msg = [{ role: "user" as const, content: "hi" }];
+    const r = await p.chat({ model: "local/qwen3:8b", messages: msg });
+    expect(r).toMatchObject({ model: "local/qwen3:8b", costUsd: 0, input: 12 });
+    expect((await p.chat({ model: "vendor/model-a", messages: msg })).costUsd).toBe(0.0004);
+    expect(seen).toEqual(["/v1/chat/completions qwen3:8b", "/api/v1/chat/completions vendor/model-a"]);
+    // Local only: no OpenRouter key needed.
+    const only = providerFromEnv(
+      { ...env, FACTORY_OPENROUTER_API_KEY: "", FACTORY_MODEL_PROVIDER: "local" },
+      "/x",
+    );
+    expect((await only.chat({ model: "local/qwen3:8b", messages: msg })).costUsd).toBe(0);
+    expect(() => providerFromEnv({ FACTORY_MODEL_PROVIDER: "local" }, "/x")).toThrow(
+      /FACTORY_LOCAL_BASE_URL/,
+    );
+  });
 });

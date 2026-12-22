@@ -115,6 +115,15 @@ A task the model never started (no output, 0 turns) is retried once; if it still
 
 **Capability evals** ✅: non-agent capabilities (summaries, translation, ...) have their own cases in `evals/capabilities/<capability>/`, one prompt each, graded by code (required facts, forbidden words, kept placeholders, length, language). `npm run eval -- capability summaries --models <id>,<id>` runs a set on each model through the model gateway and stops at `--max-usd` (default 0.3); `FACTORY_MODEL_PROVIDER=fake` runs it offline. The scorecard (pass rate, cost and latency per model) goes to `evals/results/capabilities/<run>/`; `--record` writes each model's score with the date and run into `factory/models.yml`, and `factory models` shows it. Format: [evals/capabilities/README.md](../evals/capabilities/README.md).
 
+**Open models on your own GPU** (optional) ✅: run an OpenAI-compatible server on your machine ([Ollama](https://ollama.com) at `http://localhost:11434/v1`, vLLM, LM Studio) and set `FACTORY_LOCAL_BASE_URL` to it. `FACTORY_LOCAL_MODELS=qwen3:8b,gemma3:12b` adds each as `local/<name>` to the registry (free, `no_training`: nothing leaves the machine; `FACTORY_LOCAL_CONTEXT`, default 32768), so a home's `routing.yml` can route a capability to it. Calls to `local/...` go to your server, everything else to OpenRouter; `FACTORY_MODEL_PROVIDER=local` uses only your server and needs no OpenRouter key. To measure whether it pays, the kit runs the capability sets on the local model, times them and fills in the break-even report ([plan](self-hosting-benchmark.md), [template](self-hosting-report-template.md)):
+
+```sh
+FACTORY_LOCAL_BASE_URL=http://localhost:11434/v1 npm run eval -- selfhost --model local/qwen3:8b \
+  --gpu-usd-hour 0.05 --reference anthropic/claude-haiku-5.5   # GPU cost: power for your own card, or the rent
+```
+
+Scorecards and `report.md` go to `evals/results/self-hosting/<run>/`; add the machine and your recommendation, then submit the folder by pull request. The kit makes no paid call. Without a GPU, skip this: nothing else needs it.
+
 **Do the checks catch real bugs?** ✅ `npm run factory -- selfcheck --project <path>` plants known defects (a flipped comparison, a dropped write, an off-by-one) one at a time in a throwaway copy of the project's committed tree and runs its check command. A defect the check still passes is an escape: a gap in the tests to close before trusting a green result. No model calls. The project is never touched; the defects live in the home's `selfcheck.yml`:
 
 ```yaml

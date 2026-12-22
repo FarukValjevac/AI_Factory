@@ -91,7 +91,7 @@ export function secret(name: string, env: NodeJS.ProcessEnv, envFile: string): s
 }
 
 /**
- * The configured provider, logging every call: FACTORY_MODEL_PROVIDER = openrouter (default) | fake.
+ * The configured provider, logging every call: FACTORY_MODEL_PROVIDER = openrouter (default) | local | fake.
  * Throws when OpenRouter has no key (FACTORY_OPENROUTER_API_KEY) or the provider is unknown.
  */
 export function providerFromEnv(
@@ -103,8 +103,13 @@ export function providerFromEnv(
     const rules = env.FACTORY_FAKE_MODEL_RULES ? loadFakeRules(env.FACTORY_FAKE_MODEL_RULES) : [];
     return withUsageLog(fakeProvider(rules), modelUsageLog(env));
   }
+  const local = env.FACTORY_LOCAL_BASE_URL ? localProvider(env.FACTORY_LOCAL_BASE_URL, env) : undefined;
+  if (which === "local") {
+    if (!local) throw new Error("FACTORY_MODEL_PROVIDER=local needs FACTORY_LOCAL_BASE_URL");
+    return withUsageLog(local, modelUsageLog(env));
+  }
   if (which !== "openrouter")
-    throw new Error(`Unknown FACTORY_MODEL_PROVIDER: ${which} (openrouter or fake)`);
+    throw new Error(`Unknown FACTORY_MODEL_PROVIDER: ${which} (openrouter, local or fake)`);
   const apiKey = secret("FACTORY_OPENROUTER_API_KEY", env, envFile);
   if (!apiKey)
     throw new Error("No OpenRouter key: set FACTORY_OPENROUTER_API_KEY in ~/.config/ai-factory/.env");
@@ -115,5 +120,30 @@ export function providerFromEnv(
     // OpenRouter reports each call's cost in `usage.cost` when asked.
     extraBody: { usage: { include: true } },
   });
-  return withUsageLog(openrouter, modelUsageLog(env));
+  // With a local server too, `local/<name>` models go there and everything else to OpenRouter.
+  const both: ModelProvider = local
+    ? { name: "openrouter+local", chat: (req) => (isLocal(req.model) ? local : openrouter).chat(req) }
+    : openrouter;
+  return withUsageLog(both, modelUsageLog(env));
+}
+
+const isLocal = (model: string) => model.startsWith("local/");
+
+/**
+ * A local OpenAI-compatible server (Ollama, vLLM, LM Studio): gets the model name without `local/`, costs nothing.
+ * Most need no key; FACTORY_LOCAL_API_KEY is sent when the server wants one.
+ */
+export function localProvider(baseUrl: string, env: NodeJS.ProcessEnv = process.env): ModelProvider {
+  const client = openAICompatible({
+    name: "local",
+    baseUrl: baseUrl.replace(/\/+$/, ""),
+    apiKey: env.FACTORY_LOCAL_API_KEY || "no-key-needed",
+  });
+  return {
+    name: "local",
+    async chat(req) {
+      const r = await client.chat({ ...req, model: req.model.replace(/^local\//, "") });
+      return { ...r, model: isLocal(req.model) ? req.model : `local/${req.model}`, costUsd: 0 };
+    },
+  };
 }

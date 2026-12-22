@@ -6,7 +6,7 @@ owner. This plan says what to measure and how to decide. The kit that runs it is
 [#244](https://github.com/FarukValjevac/AI_Factory/issues/244); a filled-in report uses
 [self-hosting-report-template.md](self-hosting-report-template.md).
 
-Status: draft, waiting for the owner's review ([#243](https://github.com/FarukValjevac/AI_Factory/issues/243)).
+Status: waiting for the owner's review ([#243](https://github.com/FarukValjevac/AI_Factory/issues/243)).
 
 ## The question
 
@@ -90,8 +90,9 @@ cheaper API model of the same score, not with the reference.
 
 One report per model and machine, from [self-hosting-report-template.md](self-hosting-report-template.md): the
 machine and server, the scorecards, the measured speed, the break-even numbers and a recommendation (use local
-for capability X, keep the API for Y). Reports go into `docs/self-hosting/` by pull request; the kit fills in
-everything except the recommendation.
+for capability X, keep the API for Y). The kit (`npm run eval -- selfhost`, see the usage guide) writes it
+with the scorecards to `evals/results/self-hosting/<run>/` and fills in everything except the machine and the
+recommendation; submit that folder by pull request.
 
 ## What this does not cover
 

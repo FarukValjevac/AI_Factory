@@ -1,7 +1,8 @@
 # Self-hosting report: {{model}}
 
-How to measure: [self-hosting-benchmark.md](self-hosting-benchmark.md). The kit fills in every `{{…}}` field;
-the recommendation is yours. Submit the report as a pull request into `docs/self-hosting/`.
+How to measure: `docs/self-hosting-benchmark.md`. The kit (`npm run eval -- selfhost`) fills in every `{{…}}`
+field and writes this report with its scorecards to `evals/results/self-hosting/<run>/`; the fields in _italics_
+and the recommendation are yours. Submit that folder as a pull request.
 
 ## Setup
 

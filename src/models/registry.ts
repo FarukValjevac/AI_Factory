@@ -31,8 +31,9 @@ const Capability = z.enum(CAPABILITIES);
 const ModelSchema = z
   .object({
     /** The provider's model id, e.g. `anthropic/claude-sonnet-4.5`. */
-    id: z.string().regex(/^[\w.~-]+\/[\w.:~-]+$/, "id must be <vendor>/<model>"),
-    provider: z.enum(["openrouter"]),
+    id: z.string().regex(/^[\w.~-]+\/[\w.:~/-]+$/, "id must be <vendor>/<model>"),
+    /** `local`: a model on the person's own OpenAI-compatible server (FACTORY_LOCAL_BASE_URL), id `local/<name>`. */
+    provider: z.enum(["openrouter", "local"]),
     capabilities: z.array(Capability).min(1),
     paid: z.boolean(),
     /** USD per million tokens; `request` is USD per call for models priced per request. */
@@ -86,9 +87,38 @@ export function parseRegistry(text: string, file = "models.yml"): Model[] {
   return parsed.data.models;
 }
 
-export function loadRegistry(root: string): Model[] {
+export function loadRegistry(root: string, env: NodeJS.ProcessEnv = process.env): Model[] {
   const file = join(root, "factory", "models.yml");
-  return parseRegistry(readFileSync(file, "utf8"), file);
+  return [...parseRegistry(readFileSync(file, "utf8"), file), ...localModels(env)];
+}
+
+/**
+ * The models on a local OpenAI-compatible server (Ollama, vLLM, LM Studio): FACTORY_LOCAL_BASE_URL, and the
+ * comma-separated names in FACTORY_LOCAL_MODELS. Free, and nothing leaves the machine. Capabilities are what each
+ * may be routed to, not proven strengths: the capability evals measure them.
+ */
+export function localModels(env: NodeJS.ProcessEnv): Model[] {
+  const base = env.FACTORY_LOCAL_BASE_URL;
+  if (!base) return [];
+  // shortcut: one context size for every local model; add a per-model setting when someone needs it.
+  const context = Number(env.FACTORY_LOCAL_CONTEXT || 32768);
+  return (env.FACTORY_LOCAL_MODELS ?? "")
+    .split(",")
+    .map((n) => n.trim())
+    .filter(Boolean)
+    .map((name) =>
+      ModelSchema.parse({
+        id: `local/${name}`,
+        provider: "local",
+        capabilities: ["planning", "coding", "review", "tests", "docs", "summaries", "translation"],
+        paid: false,
+        price: { input: 0, output: 0 },
+        context,
+        privacy: "no_training",
+        source: base,
+        data_terms: base,
+      }),
+    );
 }
 
 /** The models that can do `cap`; all of them without one. */

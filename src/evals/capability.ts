@@ -172,6 +172,9 @@ export interface CaseResult {
   costUsd: number;
   ms: number;
   answer: string;
+  /** Tokens of the call (absent in older results). */
+  input?: number;
+  output?: number;
 }
 
 /**
@@ -208,7 +211,17 @@ export async function runCases(
         const fails = r.text.trim() ? grade(c, r.text) : ["empty answer (output limit reached?)"];
         if (!fails.length && c.rubric && opts.judge && !(await opts.judge(c, r.text)))
           fails.push("judge: rubric not met");
-        results.push({ id: c.id, model, pass: !fails.length, fails, costUsd: r.costUsd, ms, answer: r.text });
+        results.push({
+          id: c.id,
+          model,
+          pass: !fails.length,
+          fails,
+          costUsd: r.costUsd,
+          ms,
+          answer: r.text,
+          input: r.input,
+          output: r.output,
+        });
       } catch (e) {
         const fails = [`call failed: ${(e as Error).message}`];
         results.push({ id: c.id, model, pass: false, fails, costUsd: 0, ms: now() - start, answer: "" });
