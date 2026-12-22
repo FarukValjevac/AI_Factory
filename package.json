@@ -1,6 +1,6 @@
 {
   "name": "ai-factory",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "private": true,
   "description": "Multi-agent software factory: verifiable, phone-controlled",
   "license": "MIT",
@@ -36,7 +36,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.22.0",
+    "@anthropic-ai/sdk": "^1.23.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   }

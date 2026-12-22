@@ -9,6 +9,7 @@ import {
   expandGlobs,
   knownCommands,
   stalePaths,
+  staleStatuses,
 } from "./garden.js";
 
 function repo(files: Record<string, string>): string {
@@ -66,6 +67,20 @@ describe("stalePaths", () => {
     const f = stalePaths(root, files);
     expect(f.map((x) => x.id)).toEqual(["stale:AGENTS.md:5"]);
     expect(f[0]?.summary).toContain("`docs/gone.md`");
+  });
+});
+
+describe("staleStatuses", () => {
+  it("reports 🚧 and Work: lines that link a closed issue, and nothing else", () => {
+    const r = repo({
+      "docs/a.md": [
+        "- Built ✅ ([#1](https://github.com/o/r/issues/1))",
+        "- Queue 🚧 ([#2](https://github.com/o/r/issues/2)), workers 🚧 ([#3](https://github.com/o/r/issues/3))",
+        "- One machine. Work: [#2](https://github.com/o/r/issues/2).",
+      ].join("\n"),
+    });
+    const f = staleStatuses(r, ["docs/a.md"], new Set([1, 2]));
+    expect(f.map((x) => x.id)).toEqual(["status:docs/a.md:2:2", "status:docs/a.md:3:2"]);
   });
 });
 
