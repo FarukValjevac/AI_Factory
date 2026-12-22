@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { DecisionResult } from "../decisions/card.js";
 import {
   KICKOFF_FILE,
+  kickoffBatches,
   loadQuestions,
   openQuestions,
   readAnswers,
@@ -98,6 +99,38 @@ describe("runKickoff", () => {
       day: () => "2026-12-18",
     });
     expect(readAnswers(root2).get("stack")).toBe("Go + SQLite please");
+  });
+
+  it("asks several questions per message, records each answer and stops after a batch that pauses", async () => {
+    const qs = shipped();
+    const batches = kickoffBatches(qs);
+    expect(batches.flat().map((q) => q.id)).toEqual(qs.map((q) => q.id));
+    expect(batches.every((b) => b.length <= 4)).toBe(true);
+    for (const b of batches) if (b.some((q) => q.examples?.length || q.diagram)) expect(b).toHaveLength(1);
+
+    const root = tmp();
+    const asked: string[][] = [];
+    const r = await runKickoff(root, qs, {
+      ask: async (q) => (
+        asked.push([q.id]),
+        { status: "answered", option: q.options[0]!.label, index: 0, by: 1, at }
+      ),
+      askBatch: async (b) => {
+        asked.push(b.map((q) => q.id));
+        return b.map((q, i): DecisionResult =>
+          asked.length === 2 && i === 1
+            ? { status: "later", by: 1, at }
+            : { status: "answered", option: q.options[0]!.label, index: 0, by: 1, at },
+        );
+      },
+      log: () => undefined,
+      day: () => "2026-12-18",
+    });
+    expect(r.status).toBe("paused");
+    expect(asked).toHaveLength(2);
+    // The rest of the paused batch was still recorded; only the postponed question stays open.
+    expect(r.answered).toEqual([...asked[0]!, ...asked[1]!.filter((_, i) => i !== 1)]);
+    expect(r.open).toContain(asked[1]![1]);
   });
 
   it("pauses on a timeout or Later and never picks an option", async () => {

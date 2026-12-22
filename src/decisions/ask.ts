@@ -99,8 +99,8 @@ export async function notifyOwner(tg: Telegram, event: string, text: string, rep
 const MESSAGE_MAX = 4096;
 
 /**
- * Sends several open cards as one message (a row of buttons per card) and waits until each is answered. A tap on
- * "Later" postpones every card still open; silence pauses them. Cards with pictures or diagrams need their own message.
+ * Sends several open cards as one message (a row of buttons per card) and waits until each is answered, by a tap or
+ * by a reply "<number>: <text>" to the message. "Later" postpones every card still open; silence pauses them. Cards with pictures or diagrams need their own message.
  */
 export async function askOwnerBatch(
   tg: Telegram,
@@ -111,9 +111,11 @@ export async function askOwnerBatch(
     throw new Error("cards with examples or a diagram are sent alone");
   const now = opts.now ?? (() => new Date());
   const batchId = randomBytes(4).toString("hex");
-  const text = cards
-    .map((c, n) => `<b>${n + 1}/${cards.length}</b> ${renderCard(c, opts.timeoutMinutes, opts.repo)}`)
-    .join("\n\n");
+  const text =
+    cards
+      .map((c, n) => `<b>${n + 1}/${cards.length}</b> ${renderCard(c, opts.timeoutMinutes, opts.repo)}`)
+      .join("\n\n") +
+    "\n\n<i>In your own words: reply to this message with the number and your answer, e.g. 1: …</i>";
   if (text.length > MESSAGE_MAX) throw new Error(`${cards.length} cards do not fit one message: send fewer`);
   const rows = cards.map((c, n) =>
     keyboard(c, `${batchId}.${n}`)[0]!.map((b) => ({ ...b, text: `${n + 1}${b.text}` })),
@@ -131,6 +133,21 @@ export async function askOwnerBatch(
     const { updates, nextOffset } = await tg.getUpdates(offset, wait);
     offset = nextOffset;
     for (const u of updates) {
+      const msg = u.message;
+      const reply =
+        msg?.reply_to_message?.message_id === messageId &&
+        /^\s*(\d+)\s*[:.)]\s*([\s\S]+)/.exec(msg.text ?? "");
+      if (reply) {
+        const i = Number(reply[1]) - 1;
+        if (i >= 0 && i < cards.length && !results[i])
+          results[i] = {
+            status: "discuss",
+            text: reply[2]!.trim(),
+            by: msg!.from?.id ?? 0,
+            at: now().toISOString(),
+          };
+        continue;
+      }
       const cb = u.callback_query;
       if (!cb?.data?.startsWith(`${batchId}.`)) continue;
       const at = now().toISOString();
