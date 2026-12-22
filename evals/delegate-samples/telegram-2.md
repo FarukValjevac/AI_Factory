@@ -1,0 +1,1 @@
+The weekly Context Gardener finished. It found 2 documented commands that no longer exist (npm run seed and npm run e2e:legacy) and one pair of near-duplicate rules in the reviewer instructions about test naming. It opened one pull request with the fixes; nothing was merged. No contradictions needed a decision this week.
