@@ -20,6 +20,7 @@ function fakeTelegram(batches: Update[][]) {
   const tg: Telegram = {
     sendMessage: async (text, markup) => (sent.push({ kind: "message", text, markup }), 100),
     sendPhoto: async (_png, caption, markup) => (sent.push({ kind: "photo", text: caption, markup }), 100),
+    downloadFile: async () => ({ path: "", bytes: Buffer.alloc(0) }),
     answerCallback: async () => undefined,
     clearButtons: async () => undefined,
     getUpdates: async (offset, timeout) => {

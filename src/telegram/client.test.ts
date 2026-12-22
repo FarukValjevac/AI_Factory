@@ -22,6 +22,16 @@ describe("telegram client", () => {
     expect(nextOffset).toBe(7);
   });
 
+  it("drops voice messages from anyone but the owner", async () => {
+    const voice = (id: number, from: number) => ({
+      update_id: id,
+      message: { message_id: id, from: { id: from }, chat: { id: from }, voice: { file_id: `F${id}` } },
+    });
+    const { f } = fakeFetch([voice(1, 42), voice(2, 666)]);
+    const { updates } = await telegram({ token: "T", ownerId: 42, fetchImpl: f }).getUpdates(0, 0);
+    expect(updates.map((u) => u.message?.voice?.file_id)).toEqual(["F1"]);
+  });
+
   it("sends messages only to the owner, with HTML parse mode", async () => {
     const { f, calls } = fakeFetch({ message_id: 9 });
     const id = await telegram({ token: "T", ownerId: 42, fetchImpl: f }).sendMessage("hi");

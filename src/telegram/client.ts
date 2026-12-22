@@ -14,6 +14,7 @@ const MessageSchema = z.object({
   from: UserSchema.optional(),
   chat: z.object({ id: z.number() }),
   text: z.string().optional(),
+  voice: z.object({ file_id: z.string(), duration: z.number().optional() }).optional(),
   reply_to_message: z.object({ message_id: z.number() }).optional(),
 });
 const UpdateSchema = z.object({
@@ -74,6 +75,21 @@ export function telegram(cfg: TelegramConfig) {
       if (replyMarkup) form.set("reply_markup", JSON.stringify(replyMarkup));
       form.set("photo", new Blob([new Uint8Array(png)], { type: "image/png" }), "diagram.png");
       return (await call<{ message_id: number }>("sendPhoto", form)).message_id;
+    },
+
+    /** Downloads a file the owner sent (getFile, then the file URL); returns its path on Telegram and its bytes. */
+    async downloadFile(fileId: string): Promise<{ path: string; bytes: Buffer }> {
+      const { file_path } = await call<{ file_path?: string }>("getFile", { file_id: fileId });
+      if (!file_path) throw new TelegramError("Telegram getFile returned no file_path");
+      const res = await doFetch(
+        `${cfg.apiBase ?? "https://api.telegram.org"}/file/bot${cfg.token}/${file_path}`,
+        {
+          signal: AbortSignal.timeout(60_000),
+        },
+      );
+      // Never include the URL in errors: it contains the token.
+      if (!res.ok) throw new TelegramError(`Telegram file download failed: ${res.status}`);
+      return { path: file_path, bytes: Buffer.from(await res.arrayBuffer()) };
     },
 
     async answerCallback(id: string, text: string): Promise<void> {

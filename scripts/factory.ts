@@ -36,7 +36,7 @@
 //   npm run factory -- models [--capability c] [--json]  the model registry (factory/models.yml)
 //   npm run factory -- depth <job> [--json]   per task of the job's plan.md: its check depth and the checks to
 //                                             run and to skip (docs/check-depth.md)
-//   npm run factory -- delegate <capability> [--input file|-] [--image file]... [--out file] [--task t] [--product p] [--project-data] [--session id]
+//   npm run factory -- delegate <capability> [--input file|-] [--image file]... [--audio file]... [--out file] [--task t] [--product p] [--project-data] [--session id]
 //                                             one task to the model routed for it (factory/routing.yml): the
 //                                             answer to stdout or --out, the model and cost to stderr
 //   npm run factory -- status                 model routing (free-only switch, today's spend against the caps),
@@ -75,6 +75,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
 import { escapeHtml } from "../src/decisions/card.js";
+import { transcribeVoice, transcriptMessage } from "../src/telegram/voice.js";
 import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
 import { classify, loadHomePolicy } from "../src/decisions/policy.js";
@@ -868,6 +869,8 @@ switch (command) {
     let usageFailed = false;
     let lastUsage = 0;
     let offset = 0;
+    // Transcripts waiting for the owner's tap, by voice message id; kept in memory, so a restart expires them.
+    const transcripts = new Map<number, string>();
     console.log("HUB listening");
     for (;;) {
       const now = new Date();
@@ -888,6 +891,36 @@ switch (command) {
           const item = addToInbox(dir, c.text, new Date());
           console.log(`PROMPT ${item.id} ${JSON.stringify(item.text)}`);
           await say(`📥 Passed to Claude (prompt ${item.id}).`);
+        } else if (c.kind === "voice") {
+          try {
+            const text = await transcribeVoice(
+              tg,
+              (call) => routerFromEnv(factoryRoot()).chat(call),
+              c.fileId,
+            );
+            if (!text) throw new Error("empty transcript");
+            transcripts.set(c.messageId, text);
+            const m = transcriptMessage(c.messageId, text);
+            await tg.sendMessage(m.html, m.markup);
+          } catch (e) {
+            await say(
+              `Could not transcribe the voice message: ${escapeHtml((e as Error).message.slice(0, 300))}`,
+            );
+          }
+        } else if (c.kind === "voice-answer") {
+          const text = transcripts.get(c.voiceId);
+          transcripts.delete(c.voiceId);
+          if (c.messageId) await tg.clearButtons(c.messageId).catch(() => undefined);
+          if (text && c.send) {
+            const item = addToInbox(dir, text, new Date());
+            console.log(`PROMPT ${item.id} ${JSON.stringify(item.text)}`);
+            await tg
+              .answerCallback(c.callbackId, `Passed to Claude (prompt ${item.id})`)
+              .catch(() => undefined);
+          } else {
+            const why = text ? "Discarded" : "This transcript has expired: send the voice message again";
+            await tg.answerCallback(c.callbackId, why).catch(() => undefined);
+          }
         } else if (c.kind === "command" && c.name === "help") {
           await say(HELP_TEXT);
         } else if (c.kind === "command" && c.name === "usage") {
@@ -1056,6 +1089,7 @@ switch (command) {
       options: {
         input: { type: "string" },
         image: { type: "string", multiple: true },
+        audio: { type: "string", multiple: true },
         out: { type: "string" },
         task: { type: "string" },
         product: { type: "string" },
@@ -1066,7 +1100,7 @@ switch (command) {
     const cap = positionals[0];
     if (!cap || !(CAPABILITIES as readonly string[]).includes(cap)) {
       console.error(
-        "usage: factory delegate <capability> [--input file|-] [--image file]... [--out file] [--task t] [--product p] [--project-data] [--session id]" +
+        "usage: factory delegate <capability> [--input file|-] [--image file]... [--audio file]... [--out file] [--task t] [--product p] [--project-data] [--session id]" +
           `\n  capabilities: ${CAPABILITIES.join(", ")}`,
       );
       process.exit(2);
@@ -1078,7 +1112,7 @@ switch (command) {
       const dir = sessionsDir();
       const session = values.session ? openSession(dir, values.session) : undefined;
       const messages: ChatMessage[] = [...(session?.messages ?? []), { role: "user", content: input }];
-      const attachments = (values.image ?? []).map((f) => attachFile(f));
+      const attachments = [...(values.image ?? []), ...(values.audio ?? [])].map((f) => attachFile(f));
       const image = cap === "image_generation";
       const modalities = image ? (["image", "text"] as ("image" | "text")[]) : undefined;
       const r = await router.chat({
@@ -1480,7 +1514,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--out f] | projects [add|set]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set]",
     );
     process.exit(2);
 }
