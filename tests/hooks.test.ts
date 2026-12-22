@@ -144,6 +144,16 @@ describe("guard-secrets", () => {
     expect(runHook("guard-secrets.mjs", { tool_input: { file_path: "/repo/.env.example" } }).status).toBe(0);
     expect(runHook("guard-secrets.mjs", { tool_input: { file_path: "/repo/src/app.ts" } }).status).toBe(0);
   });
+
+  it.each(["cat .env", "grep KEY ~/.config/x/.env.local", "head -1 'id_rsa'", "tail<server.pem"])(
+    "blocks the shell command %s",
+    (command) => expect(runHook("guard-secrets.mjs", { tool_input: { command } }).status).toBe(2),
+  );
+
+  it.each(["cp .env.example /tmp/x", "jq .key data.json", "npm test"])(
+    "allows the shell command %s",
+    (command) => expect(runHook("guard-secrets.mjs", { tool_input: { command } }).status).toBe(0),
+  );
 });
 
 describe("guard-factory", () => {
