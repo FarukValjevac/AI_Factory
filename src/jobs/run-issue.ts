@@ -14,7 +14,7 @@ import { evidenceLines, finalAcceptance, mergeCard } from "../acceptance/final.j
 import { loadAcceptance } from "../acceptance/acceptance.js";
 import { loadActivation, type Activation } from "../config/activation.js";
 import { askHost, shortenReport } from "./digest.js";
-import { parseComposeLs } from "./hygiene.js";
+import { dockerCompose } from "./hygiene.js";
 import { hostModel, RUNTIMES } from "../runtimes/index.js";
 import { limitsReached, parseUsage } from "../usage/plan.js";
 import { home as homePaths } from "../projects/home.js";
@@ -81,18 +81,7 @@ export function systemJobDeps(ctx: RunIssueContext): JobDeps {
       return limitsReached(parseUsage(text), max, models);
     },
     // Compose projects of job helpers in worktrees (lesson 45); docker absent or unreadable: no cleanup.
-    docker: {
-      list: () => {
-        const r = spawnSync("docker", ["compose", "ls", "-a", "--format", "json"], {
-          encoding: "utf8",
-          timeout: 30_000,
-        });
-        return r.status === 0 ? parseComposeLs(r.stdout) : undefined;
-      },
-      down: (name) => {
-        spawnSync("docker", ["compose", "-p", name, "down", "-v"], { stdio: "ignore", timeout: 180_000 });
-      },
-    },
+    docker: dockerCompose,
     realRoot: realpathSync(root),
     // The main checkout's state after the run (lesson 46): read-only.
     checkout: () => {

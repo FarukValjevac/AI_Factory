@@ -35,6 +35,8 @@
 //                                             alerts, watchdog every 5 min (WAKE lines on stdout)
 //   npm run factory -- session-listen         started by the plugin with every session: hands it the owner's Telegram
 //                                             prompts while it is the newest one open, and starts the hub if none runs
+//   npm run factory -- cleanup                removes what helpers of an interactive job left (worktrees, branches,
+//                                             containers) when nothing would be lost; names the rest
 //   npm run factory -- inbox-ack <id>         mark a Telegram prompt as picked up by the session
 //   npm run factory -- agents [list|search <words>|show <name>|add <agent.md>]  the agent library (never deletes)
 //   npm run factory -- models [--capability c] [--json]  the model registry (factory/models.yml)
@@ -83,6 +85,8 @@ import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
 import { classify, loadHomePolicy } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv, type TelegramConfig } from "../src/telegram/client.js";
+import { cleanupHelpers } from "../src/jobs/cleanup.js";
+import { dockerCompose } from "../src/jobs/hygiene.js";
 import { runSession } from "../src/telegram/session.js";
 import { ackInbox, ensureSpool, hubAlive, spoolDir, spoolGetUpdates } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
@@ -650,6 +654,7 @@ switch (command) {
         `- Factory home (FACTORY_HOME): ${home}`,
         `- Job notes: ${homePaths.jobs(home)}/<job>/ (outside the repository; never commit them)`,
         `- Factory CLI (<cli> in the instructions): \`node ${cliPath()} <command>\`, with the path written out.`,
+        "- When the job ends and no helper is running: `<cli> cleanup`. Remove your own scratch clones too, and name in the report what was kept and why.",
         "",
       ].join("\n"),
     );
@@ -790,6 +795,10 @@ switch (command) {
     });
     break;
   }
+  case "cleanup":
+    // After an interactive job: its helpers' worktrees, branches and containers.
+    out(cleanupHelpers(root, dockerCompose));
+    break;
   case "inbox-ack": {
     const id = Number(args[0]);
     if (!Number.isInteger(id) || id <= 0) {
@@ -1384,7 +1393,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
     );
     process.exit(2);
 }
