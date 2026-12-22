@@ -15,6 +15,8 @@
 //   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
 //   npm run factory -- selfcheck              do the project's checks catch planted defects? (selfcheck.yml in the home);
 //                                             exit 0 all caught, 8 when one escapes
+//   npm run factory -- audit                  intake audit of an existing repository: checks without a model on a fresh
+//                                             clone, written to audit/<time>/checks.json in the home
 //   npm run factory -- acceptance [--ref r] [--base b] [--all]   hidden scenarios touched by r (default HEAD) since
 //                                             b (default main); exit 0 pass or none, 9 fail
 //   npm run factory -- schedule [install|remove|status]  weekly Coach + Gardener on this machine (launchd on macOS,
@@ -89,7 +91,8 @@ import {
   writeHeartbeat,
 } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
-import { loadSelfcheck, selfcheck } from "../src/selfcheck/selfcheck.js";
+import { loadSelfcheck, selfcheck, selfcheckFile } from "../src/selfcheck/selfcheck.js";
+import { checksSummary, runChecks, type CheckResult } from "../src/audit/checks.js";
 import { changedFiles, holdoutDir, loadAcceptance, runAcceptance } from "../src/acceptance/acceptance.js";
 import { evidenceLines, finalAcceptance, mergeCard } from "../src/acceptance/final.js";
 import { criteriaOutcome, parseCriteria, readCriteriaReport } from "../src/jobs/criteria.js";
@@ -1223,6 +1226,32 @@ switch (command) {
     process.exit(report.escaped.length ? 8 : 0);
     break;
   }
+  case "audit": {
+    requireHome();
+    const selfcheckResult = (): CheckResult => {
+      try {
+        const r = selfcheck(root, loadSelfcheck(home));
+        const total = r.results.length;
+        return {
+          id: "selfcheck",
+          area: "tests",
+          status: r.escaped.length ? "fail" : "pass",
+          detail: `${r.caught.length}/${total} planted defects caught${r.escaped.length ? `; escaped: ${r.escaped.join(", ")}` : ""}`,
+        };
+      } catch (e) {
+        return { id: "selfcheck", area: "tests", status: "fail", detail: (e as Error).message };
+      }
+    };
+    const dir = join(homePaths.audit(home), new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19));
+    const report = runChecks(root, {
+      repo: projectRepo(),
+      selfcheck: existsSync(selfcheckFile(home)) ? selfcheckResult : undefined,
+    });
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "checks.json"), JSON.stringify(report, null, 2) + "\n");
+    out({ status: "checked", dir, commit: report.commit, ...checksSummary(report.checks) });
+    break;
+  }
   case "acceptance": {
     const flag = (name: string) => {
       const i = args.indexOf(name);
@@ -1315,7 +1344,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--out f] | projects [add|set]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--out f] | projects [add|set]",
     );
     process.exit(2);
 }
