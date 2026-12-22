@@ -76,6 +76,8 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 
 Its repository shows the history of how the agents worked.
 
+[**TerLLM**](https://github.com/FarukValjevac/TerLLM), a coding agent for the terminal that runs on free models, shows the other case: a project that already existed. Everything up to version 0.5.0 was built without the factory; the factory now works on its open issues.
+
 ## Where it is going
 
 Many products built in parallel by many agents, steered through one entry orchestrator. The coding agent you already pay for does the work, today Claude Code: its cheap model where that is enough, its strong one where it is needed, measured on eval sets instead of guessed. People with their own GPU can plug in open-weight models. Details: [ROADMAP.md](ROADMAP.md).

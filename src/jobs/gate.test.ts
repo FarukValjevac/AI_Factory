@@ -159,6 +159,16 @@ describe("the gate", () => {
     expect((await runCheck("true", d)).ok).toBe(true);
   });
 
+  it("runs the checks in turn on a busy machine", async () => {
+    const d = mkdtempSync(join(tmpdir(), "gate-"));
+    // The second only passes when the first is done.
+    const checks = await runChecks(["sleep 0.3 && touch first", "test -f first"], d, true);
+    expect(checks.map((c) => [c.ok, c.secondRun ?? false])).toEqual([
+      [true, false],
+      [true, false],
+    ]);
+  });
+
   it("runs a failed check once more alone, and says so", async () => {
     const d = mkdtempSync(join(tmpdir(), "gate-"));
     const checks = await runChecks(["test -f seen || { touch seen; exit 1; }", "false", "true"], d);

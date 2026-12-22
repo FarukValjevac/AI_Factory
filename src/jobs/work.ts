@@ -7,6 +7,7 @@ export interface OpenIssue {
   title: string;
   author_association?: string;
   labels: { name: string }[];
+  sub_issues_summary?: { total: number };
   /** Set by GitHub on pull requests, which its issue list contains too. */
   pull_request?: unknown;
 }
@@ -62,13 +63,13 @@ export function planWork(
       });
       // The issue's text becomes instructions: from strangers it does not.
       if (!trustedAuthor(i.author_association)) return item("skip", "opened by someone outside the project");
-      if (i.labels.some((l) => /^user story$/i.test(l.name)))
-        return item("skip", "a story: its sub-issues are the work");
+      const story = i.labels.some((l) => /^user story$/i.test(l.name));
+      if (story && i.sub_issues_summary?.total) return item("skip", "a story: its sub-issues are the work");
       if (n?.waiting !== undefined)
         return item("wait", n.waiting.trim().split("\n")[0] || "the owner's answer");
       if (pull) return item("resume", `pull request #${pull.number} is open`);
       if (n?.files.includes("plan.md")) return item("resume", "planned, no pull request yet");
-      return item("start", "new");
+      return item("start", story ? "a story without sub-issues: plan them first" : "new");
     })
     .sort((a, b) => ORDER.indexOf(a.action) - ORDER.indexOf(b.action) || a.issue - b.issue);
 }
