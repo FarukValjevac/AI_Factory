@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.2](https://github.com/FarukValjevac/AI_Factory/compare/v0.18.1...v0.18.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* start stories without sub-issues and let a README credit the factory ([#470](https://github.com/FarukValjevac/AI_Factory/issues/470)) ([8bc2549](https://github.com/FarukValjevac/AI_Factory/commit/8bc25490226af0055805c8cf379ef1f61d867801))
+
 ## [0.18.1](https://github.com/FarukValjevac/AI_Factory/compare/v0.18.0...v0.18.1) (2026-12-22)
 
 
