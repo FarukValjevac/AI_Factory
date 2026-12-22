@@ -19,19 +19,21 @@ import {
   type Ranked,
 } from "./report.js";
 import type { Finding } from "./review.js";
+import type { Checked } from "./verify.js";
 
 const f = (
   title: string,
   impact: Finding["impact"],
   effort: Finding["effort"],
   area = "architecture",
-): Finding => ({
+): Checked => ({
   area,
   title,
   evidence: `evidence for ${title}`,
   files: [],
   impact,
   effort,
+  source: "review",
 });
 
 describe("rank", () => {
@@ -41,7 +43,8 @@ describe("rank", () => {
       { id: "test", area: "tests", status: "pass", detail: "" },
       { id: "todos", area: "maintenance", status: "info", detail: "" },
     ]);
-    const r = rank(checks, [
+    const r = rank([
+      ...checks.map((c) => ({ ...c, source: "check" as const })),
       f("Big module", "high", "large"),
       f("Unchecked input", "high", "small", "security"),
     ]);
@@ -59,10 +62,12 @@ describe("rank", () => {
 });
 
 describe("picking", () => {
-  const ranked = rank(
-    [],
-    [f("A", "high", "small"), f("B", "high", "small"), f("C", "low", "small"), f("D", "low", "large")],
-  );
+  const ranked = rank([
+    f("A", "high", "small"),
+    f("B", "high", "small"),
+    f("C", "low", "small"),
+    f("D", "low", "large"),
+  ]);
 
   it("reads numbers from a free-text answer", () => {
     expect(parseNumbers("1, 4 and 9", ranked)).toEqual([1, 4]);
@@ -86,7 +91,7 @@ describe("picking", () => {
   });
 
   it("keeps security findings out of issues others can read until the owner chooses to publish them", () => {
-    const found = rank([], [f("Weak login", "high", "small", "security"), f("B", "low", "small")]);
+    const found = rank([f("Weak login", "high", "small", "security"), f("B", "low", "small")]);
     const make = () => {
       const dir = mkdtempSync(join(tmpdir(), "audit-pick-"));
       writeFileSync(join(dir, "findings.json"), JSON.stringify(found));
@@ -105,10 +110,7 @@ describe("picking", () => {
     expect([later.issues.map((i) => i.n), later.withheld]).toEqual([[2, 1], []]);
     expect(applyPick(make(), [1], gh, { visibility: "unknown" }).issues).toEqual([]);
     expect(applyPick(make(), [1], gh, { visibility: "private" }).issues).toHaveLength(1);
-    const long = rank(
-      [],
-      Array.from({ length: 6 }, () => f("x".repeat(120), "high", "small", "security")),
-    );
+    const long = rank(Array.from({ length: 6 }, () => f("x".repeat(120), "high", "small", "security")));
     expect(CardSchema.parse(pickCard(long, "public")).context).toContain("🔒 findings are kept back");
   });
 

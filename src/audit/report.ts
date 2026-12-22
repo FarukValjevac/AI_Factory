@@ -6,10 +6,11 @@ import { join } from "node:path";
 import type { Card, DecisionResult } from "../decisions/card.js";
 import type { CheckResult } from "./checks.js";
 import type { Finding } from "./review.js";
+import type { Checked } from "./verify.js";
 
 export const AUDIT_EVENT = "audit_pick";
 
-export type Ranked = Finding & { n: number; source: "check" | "review" };
+export type Ranked = Checked & { n: number };
 
 /** Impact and effort of a failed check, by check id. */
 const CHECK_WEIGHT: Record<string, { title: string; impact: Finding["impact"]; effort: Finding["effort"] }> =
@@ -63,21 +64,33 @@ const IMPACT = { high: 3, medium: 2, low: 1 };
 const EFFORT = { small: 1, medium: 2, large: 3 };
 const score = (f: Finding) => IMPACT[f.impact] / EFFORT[f.effort];
 
-/** Checks first on ties (they are measured), then by impact over effort; numbered from 1. */
-export function rank(checks: Finding[], reviewed: Finding[]): Ranked[] {
-  return [
-    ...checks.map((f) => ({ ...f, source: "check" as const })),
-    ...reviewed.map((f) => ({ ...f, source: "review" as const })),
-  ]
+/**
+ * By impact over effort, ties in the order given (checks first: they are measured); what is intentional or was
+ * declined before comes last. Numbered from 1.
+ */
+export function rank(findings: Checked[]): Ranked[] {
+  const settled = (f: Checked) => Number(Boolean(f.intentional || f.declined));
+  return findings
     .map((f, i) => ({ f, i }))
-    .sort((a, b) => score(b.f) - score(a.f) || a.i - b.i)
+    .sort((a, b) => settled(a.f) - settled(b.f) || score(b.f) - score(a.f) || a.i - b.i)
     .map(({ f }, i) => ({ ...f, n: i + 1 }));
+}
+
+function status(f: Checked): string {
+  if (f.intentional) return " [looks intentional]";
+  if (f.declined) return " [declined before]";
+  return f.confirmed === false ? " [not confirmed]" : "";
 }
 
 /** The report for the owner, grouped by area, in the factory home. */
 export function renderReport(
   findings: Ranked[],
-  meta: { commit: string; budget?: string; visibility: Visibility },
+  meta: {
+    commit: string;
+    budget?: string;
+    visibility: Visibility;
+    dropped?: { title: string; reason: string }[];
+  },
 ): string {
   const note = visibilityNote(findings, meta.visibility);
   const areas = [...new Set(findings.map((f) => f.area))];
@@ -90,7 +103,7 @@ export function renderReport(
     "## Ranked",
     "",
     ...findings.map(
-      (f) => `${f.n}. ${mark(f)}${f.title} (${f.area}; impact ${f.impact}, effort ${f.effort})`,
+      (f) => `${f.n}. ${mark(f)}${f.title} (${f.area}; impact ${f.impact}, effort ${f.effort})${status(f)}`,
     ),
     "",
     ...areas.flatMap((a) => [
@@ -103,10 +116,21 @@ export function renderReport(
           "",
           `- Impact: ${f.impact} · Effort: ${f.effort} · Source: ${f.source}`,
           `- Evidence: ${f.evidence.replace(/\s+/g, " ")}`,
+          ...(f.intentional ? [`- Intentional: ${f.intentional}`] : []),
+          ...(f.declined ? [`- Declined before: ${f.declined}`] : []),
+          ...(f.confirmed === false ? ["- Not confirmed in the code"] : []),
           ...(f.files.length ? [`- Files: ${f.files.join(", ")}`] : []),
           "",
         ]),
     ]),
+    ...(meta.dropped?.length
+      ? [
+          "## Dropped after checking the code",
+          "",
+          ...meta.dropped.map((d) => `- ${d.title}: ${d.reason}`),
+          "",
+        ]
+      : []),
   ].join("\n");
 }
 

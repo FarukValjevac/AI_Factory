@@ -42,6 +42,12 @@ export interface Sample {
 const filesIn = (c: CheckResult | undefined) =>
   Array.isArray(c?.data) ? (c.data as { file?: string }[]).flatMap((d) => (d.file ? [d.file] : [])) : [];
 
+const fileList = (tracked: string[]) =>
+  tracked
+    .filter((f) => !SKIP.test(f))
+    .join("\n")
+    .slice(0, 8_000);
+
 /** Files to read, in order: most changed, largest, two tests, the README; within `budgetTokens`. */
 export function sampleFiles(
   checks: CheckResult[],
@@ -57,7 +63,7 @@ export function sampleFiles(
     ...tracked.filter((f) => /^readme(\.|$)/i.test(f)),
   ].filter((f, i, all) => all.indexOf(f) === i && tracked.includes(f) && !SKIP.test(f));
   const out: Sample[] = [];
-  let chars = budgetTokens * 4 - 6_000; // room for the instructions and the check results
+  let chars = budgetTokens * 4 - 6_000 - fileList(tracked).length; // room for the instructions, the file list and the check results
   for (const file of order) {
     if (chars < 1_000) break;
     const text = read(file);
@@ -69,13 +75,15 @@ export function sampleFiles(
   return out;
 }
 
-export function reviewPrompt(checks: CheckResult[], samples: Sample[]): string {
+export function reviewPrompt(checks: CheckResult[], samples: Sample[], tracked: string[]): string {
   return [
     "You are auditing an existing code base before new work starts on it. Automated checks already ran; their",
     "results are below. Judge only what they cannot: architecture and coupling, security design (auth, input",
     "handling, data protection), test gaps on critical logic, accessibility and UX, performance hot spots, docs and",
     "naming. You see a sample of files, not the whole repository; do not guess about files you have not seen.",
     "Failed checks are already findings: do not repeat them.",
+    "In `files`, cite the code that proves or disproves the finding, not only the docs that mention it; you may name",
+    "paths from the file list that you have not read. They are read afterwards to check the finding.",
     "",
     `Answer with a JSON array only, no prose. Each item: {"area": one of ${AREAS.join("|")}, "title": short, `,
     '"evidence": what you saw and where, "files": ["path:line", ...], "impact": "high"|"medium"|"low", ',
@@ -85,6 +93,9 @@ export function reviewPrompt(checks: CheckResult[], samples: Sample[]): string {
     ...checks.map(
       (c) => `- ${c.id} (${c.area}): ${c.status}: ${c.detail.replace(/\s+/g, " ").slice(0, 200)}`,
     ),
+    "",
+    "## File list",
+    fileList(tracked),
     "",
     "## Files",
     ...samples.map((s) => `### ${s.file}${s.truncated ? " (truncated)" : ""}\n\`\`\`\n${s.text}\n\`\`\``),
@@ -116,18 +127,23 @@ export function reviewArgs(prompt: string, model = REVIEW_MODEL, maxUsd = REVIEW
   ];
 }
 
-/** The findings in a model answer; items that do not fit the schema are counted, not kept. */
-export function parseFindings(answer: string): { findings: Finding[]; dropped: number } {
+/** The JSON array in a model answer, also from a fenced block; undefined when it does not parse. */
+export function jsonArray(answer: string): unknown[] | undefined {
   const start = answer.indexOf("[");
   const end = answer.lastIndexOf("]");
-  if (start < 0 || end < start) return { findings: [], dropped: 0 };
-  let raw: unknown;
+  if (start < 0 || end < start) return [];
   try {
-    raw = JSON.parse(answer.slice(start, end + 1));
+    const raw: unknown = JSON.parse(answer.slice(start, end + 1));
+    return Array.isArray(raw) ? raw : [];
   } catch {
-    return { findings: [], dropped: 1 };
+    return undefined;
   }
-  const items = Array.isArray(raw) ? raw : [];
+}
+
+/** The findings in a model answer; items that do not fit the schema are counted, not kept. */
+export function parseFindings(answer: string): { findings: Finding[]; dropped: number } {
+  const items = jsonArray(answer);
+  if (!items) return { findings: [], dropped: 1 };
   const findings = items.flatMap((i) => {
     const p = FindingSchema.safeParse(i);
     return p.success ? [p.data] : [];
@@ -161,7 +177,7 @@ export interface ReviewDeps {
 export function review(checks: ChecksReport, deps: ReviewDeps): ReviewReport {
   const tokens = deps.budgetTokens ?? REVIEW_TOKENS;
   const samples = sampleFiles(checks.checks, deps.tracked, deps.read, tokens);
-  const prompt = reviewPrompt(checks.checks, samples);
+  const prompt = reviewPrompt(checks.checks, samples, deps.tracked);
   const stdout = deps.claude(reviewArgs(prompt));
   const usage = parseClaudeOutput(stdout);
   let answer = "";
