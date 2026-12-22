@@ -10,6 +10,8 @@ defaults:
 ask:
   - event: project_kickoff
     why: A project's formalities (stack, hosting, login, privacy, budget, approvals) shape every job after them
+  - event: audit_pick
+    why: Which audit findings of an existing project become issues sets its first jobs
   - event: merge_to_main
     why: Shipping is the owner's call
   - event: deploy
