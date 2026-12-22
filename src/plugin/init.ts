@@ -5,6 +5,7 @@
 // `factory migrate-out`: moves what older versions put into a project (factory/, .factory/, docs/decisions/) into
 // its home, verifies the copies, and lists what the operator removes from the repository.
 import {
+  appendFileSync,
   cpSync,
   existsSync,
   globSync,
@@ -61,6 +62,21 @@ export function initProject(source: string, target: string, home: string, reg?: 
   report.register = registerTarget(target, reg);
   report.skills = linkSkills(target);
   return report;
+}
+
+/**
+ * Writes the coding agent into the home's activation.yml when it names none, so jobs run on the agent the owner
+ * works with. A setting that is already there is the owner's and stays.
+ */
+export function setAgent(home: string, agent?: string): string {
+  const file = join(home, "activation.yml");
+  if (/^orchestrator:/m.test(readFileSync(file, "utf8"))) return "kept";
+  if (!agent) return "not detected: jobs run on Claude Code until activation.yml names an orchestrator";
+  appendFileSync(
+    file,
+    `\n# The coding agent that runs this project's jobs (set by factory init).\norchestrator:\n  name: ${agent}\n`,
+  );
+  return `set to ${agent}`;
 }
 
 const SKILLS_README =

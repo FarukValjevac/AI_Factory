@@ -116,7 +116,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
 import type { PermissionRequest } from "../src/decisions/permission.js";
-import { factorySource, initProject, migrateOut } from "../src/plugin/init.js";
+import { factorySource, initProject, migrateOut, setAgent } from "../src/plugin/init.js";
+import { detectHost, hostModel } from "../src/runtimes/index.js";
 import {
   factoryHome,
   home as homePaths,
@@ -500,10 +501,17 @@ switch (command) {
       process.exit(7);
     }
     const activation = loadActivation(home, "activation.yml");
+    // A level may say strong, mid or cheap: the project's agent fills in its own model.
+    const hostLevels = Object.fromEntries(
+      Object.entries(activation.levels).map(([k, l]) => [
+        k,
+        { model: hostModel(activation.orchestrator.name, l.model) },
+      ]),
+    );
     // Only the library agents this project's activation names are loaded (the agent library, #296).
     const library = projectAgents(
       activation.roles,
-      activation.levels,
+      hostLevels,
       coreAgents(factoryRoot()),
       libraryDirs(factoryRoot()),
     );
@@ -615,7 +623,7 @@ switch (command) {
       console.error(`The project's home is ${settled}, not ${home}; run init again.`);
       process.exit(1);
     }
-    out({ status: "ok", ...report });
+    out({ status: "ok", ...report, agent: setAgent(home, detectHost()) });
     break;
   }
   case "migrate-out": {

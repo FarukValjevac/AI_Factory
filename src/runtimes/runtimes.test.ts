@@ -8,6 +8,7 @@ import { loadTasks } from "../evals/task.js";
 import { parseCodexOutput } from "./codex.js";
 import { parseOpencodeOutput } from "./opencode.js";
 import { gitGuard, runtimeName } from "./runtime.js";
+import { detectHost, hostModel } from "./index.js";
 
 const lines = (...events: object[]) => events.map((e) => JSON.stringify(e)).join("\n");
 
@@ -162,4 +163,19 @@ describe("runTask with a stub orchestrator on PATH", () => {
     expect(r.passed).toBe(true);
     expect(r.usage.costUsd).toBe(0.05);
   }, 120_000);
+});
+
+describe("the host's models and detection", () => {
+  it("fills a level with the agent's model and passes model names through", () => {
+    expect(hostModel("claude", "strong")).toBe("opus");
+    expect(hostModel("claude", "cheap")).toBe("haiku");
+    expect(hostModel("claude", "fable")).toBe("fable");
+    expect(() => hostModel("opencode", "mid")).toThrow(/no model for "mid"/);
+  });
+
+  it("detects the agent from the variables it sets", () => {
+    expect(detectHost({ CLAUDECODE: "1" })).toBe("claude");
+    expect(detectHost({ CODEX_SANDBOX: "seatbelt" })).toBe("codex");
+    expect(detectHost({})).toBeUndefined();
+  });
 });
