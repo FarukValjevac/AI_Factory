@@ -491,3 +491,12 @@ describe("acceptance criteria (#208)", () => {
     expect(buildJobArgs(issue, "d", 1)).not.toContain("--agents");
   });
 });
+
+describe("readLedger", () => {
+  it("names the file and line of a broken entry instead of dropping its spend", () => {
+    const home = mkdtempSync(join(tmpdir(), "ledger-"));
+    mkdirSync(join(home, "runs"));
+    writeFileSync(join(home, "runs", "ledger.jsonl"), '{"issue":1}\n{"issue":2,"cost\n');
+    expect(() => readLedger(home)).toThrow(/ledger\.jsonl:2 is not valid JSON/);
+  });
+});
