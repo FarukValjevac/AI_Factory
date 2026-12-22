@@ -19,7 +19,7 @@ This is a direction, not a fixed target. A number such as 100 products with 50 a
 
 ## Stages
 
-Each stage is a user story with its own issues. The order is the plan; stages can overlap where they do not depend on each other.
+Each stage is a user story with its own issues. All of them are done (December 2026): the table says what each delivered. What is still missing is in [LIMITATIONS.md](LIMITATIONS.md); the next stages come from there.
 
 | Stage                     | Story                                                                | What it delivers                                                                                                                                                                                               |
 | ------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -33,14 +33,14 @@ Each stage is a user story with its own issues. The order is the plan; stages ca
 | Self-hosting benchmark    | [#242](https://github.com/FarukValjevac/AI_Factory/issues/242) US-18 | Optional: people with their own GPU run open models through a local server and measure them against the APIs ([plan](docs/self-hosting-benchmark.md)). Nobody needs a GPU, and none is rented for the owner    |
 | Open-source launch        | [#245](https://github.com/FarukValjevac/AI_Factory/issues/245) US-19 | Public repository under MIT, honest docs, contribution guide, Discussions and CI                                                                                                                               |
 
-Open work that is not a stage of its own: harder eval tasks ([#113](https://github.com/FarukValjevac/AI_Factory/issues/113)), the v1 acceptance run ([#51](https://github.com/FarukValjevac/AI_Factory/issues/51)), role trials ([#40](https://github.com/FarukValjevac/AI_Factory/issues/40)) and the gaps in [LIMITATIONS.md](LIMITATIONS.md).
+Next candidates, from LIMITATIONS.md: real jobs in parallel in containers, a second project on another stack, hosted previews, a dashboard on the state database, and suggesting which decisions to delegate.
 
 ## Where help is wanted
 
 - **Measure models per capability on your own key.** Run an eval set against a model you have access to and submit the scorecard. This is the evidence routing needs, and it costs the project nothing.
 - **Eval tasks.** New tasks with machine-checkable pass conditions, for coding and for other capabilities.
 - **Registry entries.** Models with their capabilities, price, context size and privacy class, each with a source.
-- **Adapters.** Other agent runtimes for the orchestrator contract, and runner backends (SSH server, cloud workers).
+- **Adapters.** Other agent runtimes for the orchestrator contract, and runner backends (cloud workers; the SSH backend waits for its first real server).
 - **Trying it on your own projects.** Run the factory on a project of yours and report what broke, with the logs.
 - **Docs.** Clearer steps, missing explanations, wrong commands.
 - **Ideas.** Discussions are open for brainstorming about scale, routing, self-hosting and the owner's role.

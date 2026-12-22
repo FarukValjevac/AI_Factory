@@ -21,7 +21,7 @@ Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `
 
 ## Layout
 
-- `src/`: factory code (`context/`: token budgets, `config/`: config schemas, `decisions/`: policy, cards, diagrams, `telegram/`: Bot API client, `learning/`: Coach, Gardener). Tests next to code as `*.test.ts`; hook tests in `tests/`.
+- `src/`: one folder per area, named for it: `jobs/` (run-issue), `models/` (gateway, routing), `decisions/`, `telegram/`, `audit/`, `queue/`, `workers/`, `learning/` (Coach, Gardener), and so on. Tests next to code as `*.test.ts`; hook and CLI tests in `tests/`.
 - `scripts/`: CLI entry points run with `tsx`.
 - `.claude/agents/`: roles `lead` (run as main session: `claude --agent lead`), `implementer`, `reviewer`, `clerk`; weekly `coach` and `gardener` (`npm run factory -- coach|garden`).
 - `.claude/skills/`: `decision-card` (uses the CLI), `debugging`, `handling-review`. `testing-strategy`, `security-baseline`,
@@ -30,8 +30,8 @@ Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `
 - Plugin: `.claude-plugin/` (manifest + marketplace `ai-factory`), `plugin/` (commands `/factory:init`, `/factory:start`; `hooks.json`, kept equal to `.claude/settings.json` hooks by a test). `factory/bin/factory.mjs` is generated: never edit it.
 - Factory home per project (`src/projects/home.ts`): config, notes, runs, decision log; never in the project (lesson 42).
 - `.claude/settings.json` + `.claude/hooks/`: hooks (below).
-- `docs/`: plan, ADRs (`docs/adr/`), branch protection, adding a role (`adding-roles.md`: trial before keep).
-- `.github/workflows/`: `ci.yml`, `security.yml`, `pr-guardrail.yml`, `factory-job.yml`, `factory-gate.yml`, `agent-coach.yml`, `context-gardener.yml` (weekly).
+- `docs/`: plan, ADRs (`docs/adr/`), adding a role (`adding-roles.md`: trial before keep).
+- `.github/workflows/`: CI, security, PR guardrail, labelled-issue jobs, the eval gate (`factory-gate.yml`), Coach and Gardener.
 
 ## Workflow
 
