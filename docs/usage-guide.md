@@ -185,6 +185,8 @@ Every agent the factory ever made is kept in the library and never deleted: revi
 
 **Images in:** `--image <file>` (png, jpg, gif, webp; repeatable) sends a screenshot or picture with the prompt, e.g. `factory delegate image_understanding --image shot.png --input -` with "Review this UI for cut-off or misaligned elements" on stdin. A call with an attachment never goes to a `may_train` model: the privacy filter cannot read images or audio. ✅
 
+**Images out:** `factory delegate image_generation` with the prompt on stdin (or `--input`) asks the model routed for `image_generation` for an image and saves it with its prompt beside it (`<name>.png` or `.jpg`, as the model answers, and `<name>.prompt.txt`). Without `--out` both go to `~/.local/state/ai-factory/media/` (`FACTORY_MEDIA_DIR` overrides it), never into a project; pass `--out assets/icon.png` only when a task asks for the file there. stdout prints the image path; the cost goes to stderr and the usage log like every call. ✅
+
 **Delegate vs Claude:** `npm run delegate:compare -- [--samples dir] [--out report.md] [--claude-model m]` sends each sample in [`evals/delegate-samples/`](../evals/delegate-samples/) (synthetic job logs and Telegram updates) through `factory delegate` and through `claude -p` with the same instruction, and writes both answers side by side with model, cost and time to `evals/results/delegate-compare/<date>.md`; fill in a verdict per sample. Paid: one OpenRouter and one Claude call per sample. A kind of task moves to the delegate only where its answers hold up. First result ([2026-12-22](../evals/results/delegate-compare/2026-12-22.md)): job log summaries hold up on the delegate at a fraction of the cost; Telegram texts stay with Claude. ✅
 
 ## Developing the factory

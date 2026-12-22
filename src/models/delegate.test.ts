@@ -83,6 +83,23 @@ describe("factory delegate", () => {
     expect(line).toMatchObject({ capability: "image_understanding", model: "anthropic/claude-sonnet-5.6" });
   });
 
+  it("saves a generated image with its prompt, outside the project, and logs the call", () => {
+    const r = delegate(["image_generation"], "a flat green app icon");
+    expect(r.status).toBe(0);
+    const media = join(r.dir, ".local", "state", "ai-factory", "media");
+    const png = r.stdout.trim(); // the fake answers a PNG
+    expect(png.startsWith(media) && png.endsWith(".png")).toBe(true);
+    expect(readFileSync(png).subarray(1, 4).toString()).toBe("PNG");
+    expect(readFileSync(png.replace(/\.png$/, ".prompt.txt"), "utf8")).toBe("a flat green app icon");
+    expect(readdirSync(r.project)).toEqual([]);
+    const line = JSON.parse(readFileSync(r.log, "utf8").trim()) as Record<string, unknown>;
+    expect(line).toMatchObject({
+      capability: "image_generation",
+      model: "google/gemini-nano-banana-3",
+      costUsd: 0,
+    });
+  });
+
   it("rejects an unknown capability", () => {
     const r = delegate(["juggling"]);
     expect(r.status).toBe(2);
