@@ -4,7 +4,7 @@ Two steps of every job are scripts, not judgment. Agents decide whether a change
 
 ## Before the review: `factory gate <job> <task> --dir <worktree>`
 
-Runs the project's `format:check`, `lint`, `typecheck` and `test` scripts side by side on the committed work (or `jobs.final_check` from the home's `activation.yml` when it has none of them) and writes `gate-<task>.md` to the job's folder.
+Runs the project's `format:check`, `lint`, `typecheck` and `test` scripts on the committed work (or `jobs.final_check` from the home's `activation.yml` when it has none of them) and writes `gate-<task>.md` to the job's folder. They run side by side, or one after the other when the machine is already busy.
 
 - A failed check runs once more on its own, because a busy machine makes tests time out; the file says so when only that run passed.
 - Red: the work goes back to the implementer with the output. No review is spent on it.

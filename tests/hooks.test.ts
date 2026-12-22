@@ -584,6 +584,14 @@ describe("guard-hygiene: the factory stays invisible in a project", () => {
     expect(to(join(project, ".claude", "rule.md"))).toBe(2);
   });
 
+  it("lets the project's own README credit the factory, and nothing more of it", () => {
+    const credit = "Parts are built with the [AI Factory](https://github.com/o/AI_Factory).";
+    expect(write(join(project, "README.md"), credit).status).toBe(0);
+    expect(write(join(project, "README.md"), `${credit} See .factory/jobs/3.`).status).toBe(2);
+    expect(write(join(project, "README.md"), `${credit} The decision card said so.`).status).toBe(2);
+    expect(write(join(project, "docs", "README.md"), credit).status).toBe(2);
+  });
+
   it("reads a body file named before a separator, or written in the same command", () => {
     const file = join(mkdtempSync(join(tmpdir(), "body-")), "b.md");
     const cmd = (text: string) => `cat > ${file} <<'EOF'\n${text}\nEOF\ngh pr create --body-file ${file}; ls`;
@@ -595,7 +603,7 @@ describe("guard-hygiene: the factory stays invisible in a project", () => {
   });
 
   it("blocks writing factory names into project files, not code that merely says factory", () => {
-    expect(write(join(project, "README.md"), "Built with the AI Factory.\n").status).toBe(2);
+    expect(write(join(project, "docs", "about.md"), "Built with the AI Factory.\n").status).toBe(2);
     expect(write(join(project, "docs", "x.md"), "See .factory/jobs/3/spec.md\n").status).toBe(2);
     expect(write(join(project, "src", "a.ts"), "const cli = process.env.FACTORY_CLI;\n").status).toBe(2);
     expect(

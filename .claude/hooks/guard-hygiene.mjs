@@ -111,7 +111,9 @@ if (tool === "Bash") {
   const text = [ti.content, ti.new_string, ti.new_source, ...(ti.edits ?? []).map((e) => e?.new_string)]
     .filter((t) => typeof t === "string")
     .join("\n");
-  const m = text.match(CONTENT_TERMS);
+  // The owner may credit the factory in the project's own README: its name only, none of its files or roles.
+  const isReadme = /^readme\.md$/i.test(relative(root, path));
+  const m = (isReadme ? text.replace(/\bAI[ _]Factory\b/g, "") : text).match(CONTENT_TERMS);
   if (m) block(`the new text of ${file} names "${m[0]}"`);
 }
 process.exit(0);

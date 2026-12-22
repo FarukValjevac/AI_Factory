@@ -4,6 +4,7 @@
 // the owner's yes where decisions.yml asks for it. Scripts decide these; the Lead cannot talk its way past them.
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import type { DecisionClass } from "../decisions/policy.js";
 import type { Depth } from "./depth.js";
@@ -66,9 +67,14 @@ export function runCheck(name: string, dir: string, timeoutMs = 600_000): Promis
   });
 }
 
-/** All checks side by side; one that fails runs once more alone, since a busy machine makes tests time out. */
-export async function runChecks(commands: string[], dir: string): Promise<GateCheck[]> {
-  const checks = await Promise.all(commands.map((c) => runCheck(c, dir)));
+/** More work waiting than the machine has cores: other jobs run here too. */
+const isBusy = () => loadavg()[0]! > cpus().length;
+
+/** All checks side by side, or in turn on a busy machine; one that fails runs once more alone, since a busy machine makes tests time out. */
+export async function runChecks(commands: string[], dir: string, busy = isBusy()): Promise<GateCheck[]> {
+  const checks: GateCheck[] = [];
+  if (busy) for (const c of commands) checks.push(await runCheck(c, dir));
+  else checks.push(...(await Promise.all(commands.map((c) => runCheck(c, dir)))));
   for (const [i, c] of checks.entries()) {
     if (c.ok) continue;
     const again = await runCheck(c.name, dir);

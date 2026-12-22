@@ -185,7 +185,7 @@ export const JOB_ALLOWED_TOOLS = [
 
 /** The rule every role keeps in a project (lesson 42); also in the lead, implementer and reviewer instructions. */
 export const INVISIBLE_RULE =
-  "Hard rule: nothing of the factory may be visible in this project. No mention of the factory, its roles (lead, implementer, reviewer, clerk), jobs, notes, decision cards or the owner's channel in any project artifact: code, comments, docs, commit messages, branch names, pull requests, issues or comments. Write them as a regular developer of this project would.";
+  "Hard rule: nothing of the factory may be visible in this project. No mention of the factory, its roles (lead, implementer, reviewer, clerk), jobs, notes, decision cards or the owner's channel in any project artifact: code, comments, docs, commit messages, branch names, pull requests, issues or comments. Write them as a regular developer of this project would. Only exception, and only when the owner asks for it: a sentence in the project's README.md that credits the AI Factory. It must be true for this project: say what was built without it.";
 
 /** Every job's prompt says this: in `claude -p` the process exits when the Lead's turn ends. */
 export const TURN_RULE =
