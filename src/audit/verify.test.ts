@@ -58,6 +58,20 @@ describe("verify", () => {
     expect(md).toContain("- Wrong: it is there");
   });
 
+  it("ranks a required finding first, also when it was declined or is off on purpose", () => {
+    const ci = { ...f("CI is off", "check"), required: true };
+    const r = verify([f("Other"), ci], {
+      claude: () => answer([{ n: 2, verdict: "confirmed", intentional: "paused (ci.yml:4)", declined: 1 }]),
+      read: () => undefined,
+      answers: "",
+      declined: [{ day: "2026-01-01", title: "No CI" }],
+    });
+    const ranked = rank(r.findings);
+    expect(ranked[0]).toMatchObject({ title: "CI is off", intentional: "paused (ci.yml:4)" });
+    expect(ranked[0]!.declined).toBeUndefined();
+    expect(renderReport(ranked, { commit: "c", visibility: "private" })).toContain("[required]");
+  });
+
   it("keeps every finding, unconfirmed, when the model gives no answer", () => {
     const r = verify([f("A")], { claude: () => "", read: () => undefined, answers: "", declined: [] });
     expect([r.ok, r.findings.map((x) => x.confirmed)]).toEqual([false, [false]]);

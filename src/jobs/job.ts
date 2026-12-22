@@ -23,6 +23,7 @@ import { findCacheBreaks, parseStream, type CallUsage } from "../usage/stream.js
 import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
 import { guardFingerprint, pinGuards } from "./pin.js";
 import { isAlive, RUN_MARKER, type RunMarker } from "../watchdog/watchdog.js";
+import { ciRule } from "../audit/ci.js";
 import { checkoutWarning, cleanupCompose, type CheckoutState, type DockerDeps } from "./hygiene.js";
 import { RUNTIMES } from "../runtimes/index.js";
 import { withLead, type RuntimeName } from "../runtimes/runtime.js";
@@ -196,7 +197,9 @@ export function jobPrompt(
   cli?: string,
   resume = false,
   libraryAgents: string[] = [],
+  root?: string,
 ): string {
+  const ci = root ? ciRule(root) : undefined;
   return [
     `Job: GitHub issue #${issue.number}. Date: ${day}.`,
     `Title: ${issue.title}`,
@@ -213,6 +216,7 @@ export function jobPrompt(
     ...(libraryAgents.length
       ? [`Library agents active in this project (call them by these names): ${libraryAgents.join(", ")}.`]
       : []),
+    ...(ci ? [ci] : []),
     TURN_RULE,
     ...(home && parseCriteria(issue.body).some((c) => !c.checked)
       ? [criteriaRule(join(homePaths.jobs(home), String(issue.number)))]
@@ -247,11 +251,12 @@ export function buildJobArgs(
   skillsDir = false,
   place?: Omit<JobPlace, "root">,
   resume = false,
+  root?: string,
 ): string[] {
   const cliTools = place?.cli ? CLI_COMMANDS.map((c) => `Bash(node ${place.cli} ${c} *)`) : [];
   return [
     "-p",
-    jobPrompt(issue, day, skillsDir, place?.home, place?.cli, resume, place?.agents?.names),
+    jobPrompt(issue, day, skillsDir, place?.home, place?.cli, resume, place?.agents?.names, root),
     "--agent",
     agent,
     // Only the library agents this project activates; the rest of the library stays unloaded.
@@ -437,7 +442,7 @@ export function runJob(
         prompt: withLead(
           lead,
           [],
-          jobPrompt(issue, day, skills, home, cli, incomplete !== undefined, place.agents?.names),
+          jobPrompt(issue, day, skills, home, cli, incomplete !== undefined, place.agents?.names, root),
           dirname(lead),
         ),
         root,
@@ -465,6 +470,7 @@ export function runJob(
                 agents: place.agents,
               },
               incomplete !== undefined,
+              root,
             ),
             env,
             logFile,

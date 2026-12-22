@@ -87,6 +87,7 @@ import { classify, loadHomePolicy } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv, type TelegramConfig } from "../src/telegram/client.js";
 import { cleanupHelpers } from "../src/jobs/cleanup.js";
 import { dockerCompose } from "../src/jobs/hygiene.js";
+import { ciRule } from "../src/audit/ci.js";
 import { runSession } from "../src/telegram/session.js";
 import { ackInbox, ensureSpool, hubAlive, spoolDir, spoolGetUpdates } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
@@ -646,8 +647,10 @@ switch (command) {
     );
     process.stdout.write(readFileSync(lead, "utf8").replace(/^---\n[\s\S]*?\n---\n/, ""));
     // An interactive session has no FACTORY_HOME or FACTORY_CLI: give the absolute paths.
+    const ci = projectRepo() ? ciRule(root) : undefined;
     process.stdout.write(
       [
+        ...(ci ? ["", "## Required first", "", ci] : []),
         "",
         "## Paths for this session",
         "",

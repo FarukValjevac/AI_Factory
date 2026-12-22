@@ -2,9 +2,10 @@
 // (so "set up from a fresh clone" is itself a check and the project is never touched), use the tools the
 // repository already has and report what is absent as skipped, never as failed. No model calls.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ciOnPullRequests } from "./ci.js";
 import { KEY_PATTERNS } from "../models/privacy.js";
 
 export type CheckStatus = "pass" | "fail" | "skipped" | "info";
@@ -58,13 +59,6 @@ export interface ChecksReport {
 }
 
 export const SCRIPTS = ["build", "typecheck", "lint", "test"] as const;
-const CI_FILES = [
-  ".gitlab-ci.yml",
-  ".circleci/config.yml",
-  "azure-pipelines.yml",
-  "Jenkinsfile",
-  ".travis.yml",
-];
 const TODO = /\b(?:TODO|FIXME|HACK|XXX)\b/;
 const tail = (s: string, n = 1500) => s.trim().slice(-n);
 
@@ -225,19 +219,8 @@ export function secretsCheck(dir: string, files: string[], run: Runner): CheckRe
 }
 
 function ciConfigCheck(dir: string): CheckResult {
-  const workflows = existsSync(join(dir, ".github", "workflows"))
-    ? readdirSync(join(dir, ".github", "workflows")).filter((f) => /\.ya?ml$/.test(f))
-    : [];
-  const found = [
-    ...workflows.map((w) => `.github/workflows/${w}`),
-    ...CI_FILES.filter((f) => existsSync(join(dir, f))),
-  ];
-  return {
-    id: "ci-config",
-    area: "ci",
-    status: found.length ? "pass" : "fail",
-    detail: found.length ? found.join(", ") : "no CI configuration",
-  };
+  const ci = ciOnPullRequests(dir);
+  return { id: "ci-config", area: "ci", status: ci.ok ? "pass" : "fail", detail: ci.detail };
 }
 
 /** The latest finished workflow run on GitHub. */

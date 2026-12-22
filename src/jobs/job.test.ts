@@ -47,6 +47,12 @@ function deps(outputs: string[], log: string[] = []): JobDeps & { log: string[];
 }
 
 describe("job prompt and args", () => {
+  it("makes CI the first task in a project where it does not run", () => {
+    const args = (root: string) => buildJobArgs(issue, "d", 5, "lead", [], false, undefined, false, root)[1];
+    expect(args(mkdtempSync(join(tmpdir(), "no-ci-")))).toContain("Running CI is a requirement");
+    expect(args(resolve("."))).not.toContain("Running CI is a requirement");
+  });
+
   it("carries the date and issue in the message, not in the cached prefix", () => {
     const p = jobPrompt(issue, "2026-12-18");
     expect(p).toContain("#42");

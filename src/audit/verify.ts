@@ -11,6 +11,8 @@ import { type Finding, jsonArray, reviewArgs, type ReviewReport } from "./review
 export type Source = "check" | "review";
 export type Checked = Finding & {
   source: Source;
+  /** A project cannot do without it (report.ts REQUIRED). */
+  required?: boolean;
   /** The cited code shows it. */
   confirmed?: boolean;
   /** Why it is that way on purpose, with the source. */
@@ -155,7 +157,7 @@ export function verify(
         ...f,
         confirmed: f.source === "check" || v?.verdict === "confirmed",
         ...(v?.intentional ? { intentional: v.intentional } : {}),
-        ...(before ? { declined: before.day } : {}),
+        ...(before && !f.required ? { declined: before.day } : {}),
       },
     ];
   });
