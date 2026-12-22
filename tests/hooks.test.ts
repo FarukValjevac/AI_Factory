@@ -87,6 +87,20 @@ describe("guard-main", () => {
     expect(r.status).toBe(0);
   });
 
+  it.each([(d: string) => `git -C ${d} commit -m x`, (d: string) => `cd ${d} && git commit -m x`])(
+    "checks the branch of the repository the command names",
+    (cmd) => {
+      const onMain = repoOn("main");
+      const feature = repoOn("7-feature");
+      expect(runHook("guard-main.mjs", { cwd: onMain, tool_input: { command: cmd(feature) } }).status).toBe(
+        0,
+      );
+      expect(runHook("guard-main.mjs", { cwd: feature, tool_input: { command: cmd(onMain) } }).status).toBe(
+        2,
+      );
+    },
+  );
+
   it("blocks pushing to main from a feature branch", () => {
     const r = runHook("guard-main.mjs", {
       cwd: repoOn("7-feature"),
