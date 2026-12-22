@@ -118,6 +118,10 @@ Ideas, questions and brainstorming go to [Discussions](https://github.com/FarukV
 
 [@FarukValjevac](https://github.com/FarukValjevac) maintains the AI Factory: decides the direction and the interfaces, reviews and merges every pull request, approves changes to agents and skills, and owns the repository settings.
 
+## Releases
+
+Merged `feat:` and `fix:` pull requests collect in one `chore: release x.y.z` pull request kept by release-please (`release-please.yml`). Merging it creates a draft GitHub release; when the maintainer publishes the draft, `release.yml` checks the versions, writes `Formula/ai-factory.rb` in [FarukValjevac/homebrew-tap](https://github.com/FarukValjevac/homebrew-tap) from [`packaging/homebrew/ai-factory.rb`](packaging/homebrew/ai-factory.rb) and checks that `brew install` works. The tap push needs the `PACKAGES_TOKEN` secret.
+
 ## Reporting issues
 
 [Open an issue](https://github.com/FarukValjevac/AI_Factory/issues/new/choose) and pick a form:

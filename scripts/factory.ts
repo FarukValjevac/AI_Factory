@@ -148,6 +148,7 @@ import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js
 import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
 import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
 import { currentPreview, startPreview, stopPreview } from "../src/preview/preview.js";
+import { FACTORY_VERSION } from "../src/version.js";
 import { closesIssue, jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
 import { checksFor, planDepths } from "../src/jobs/depth.js";
 import { parseComposeLs } from "../src/jobs/hygiene.js";
@@ -207,6 +208,10 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const argv = process.argv.slice(2);
 // Commands ignore flags they do not know: without this, `audit --help` ran a real audit.
+if (argv[0] === "--version") {
+  console.log(FACTORY_VERSION);
+  process.exit(0);
+}
 if (argv.includes("--help")) {
   console.log("Commands and their flags: docs/usage-guide.md, and the header of scripts/factory.ts.");
   process.exit(0);
