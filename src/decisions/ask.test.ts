@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askOwner } from "./ask.js";
+import { askOwner, askOwnerBatch } from "./ask.js";
 import { type Card, CardSchema, DESIGN_EVENT, fyiText, keyboard, linkRefs, renderCard } from "./card.js";
 import type { Telegram, Update } from "../telegram/client.js";
 
@@ -29,7 +29,9 @@ function fakeTelegram(batches: Update[][]) {
       return { updates: batches.shift() ?? [], nextOffset: offset + 1 };
     },
   };
-  return { tg, sent, now: () => new Date(clock) };
+  /** Queues more update batches (for tests that read what was sent before answering). */
+  const push = (...more: Update[][]) => batches.push(...more);
+  return { tg, sent, push, now: () => new Date(clock) };
 }
 
 const tap = (data: string, from = OWNER): Update => ({
@@ -211,5 +213,54 @@ describe("links and examples", () => {
     const f = fakeTelegram([]);
     await expect(askOwner(f.tg, c, { timeoutMinutes: 1, now: f.now })).rejects.toThrow(/image reader/);
     expect(f.sent).toEqual([]);
+  });
+});
+
+describe("askOwnerBatch", () => {
+  const second = CardSchema.parse({
+    ...card,
+    id: undefined,
+    title: "Queue",
+    options: [{ label: "SQS" }, { label: "None" }],
+  });
+  /** The batch's id, from the first button the batch sent. */
+  const idOf = (f: ReturnType<typeof fakeTelegram>) =>
+    (
+      f.sent[0]?.markup as { inline_keyboard: { callback_data: string }[][] }
+    ).inline_keyboard[0]![0]!.callback_data.split(".")[0];
+
+  it("sends the open cards as one message and waits for every answer", async () => {
+    const f = fakeTelegram([]);
+    const answers = askOwnerBatch(f.tg, [card, second], { timeoutMinutes: 10, now: f.now });
+    await Promise.resolve();
+    const id = idOf(f);
+    f.push([tap(`${id}.1:1`)], [tap("other:0")], [tap(`${id}.0:2`)]);
+    const r = await answers;
+    expect(f.sent.filter((s) => s.kind === "message")).toHaveLength(1);
+    expect(f.sent[0]?.text).toMatch(/1\/2[\s\S]*Session storage[\s\S]*2\/2[\s\S]*Queue/);
+    expect(r).toMatchObject([
+      { status: "answered", option: "JWT only" },
+      { status: "answered", option: "None" },
+    ]);
+  });
+
+  it("postpones the open cards on Later and pauses the rest on silence, never picking", async () => {
+    const f = fakeTelegram([]);
+    const later = askOwnerBatch(f.tg, [card, second], { timeoutMinutes: 10, now: f.now });
+    await Promise.resolve();
+    f.push([tap(`${idOf(f)}.0:0`), tap(`${idOf(f)}.later`)]);
+    expect((await later).map((r) => r.status)).toEqual(["answered", "later"]);
+
+    const g = fakeTelegram([]);
+    expect(
+      (await askOwnerBatch(g.tg, [card, second], { timeoutMinutes: 1, now: g.now })).map((r) => r.status),
+    ).toEqual(["paused", "paused"]);
+  });
+
+  it("refuses cards that need their own message", async () => {
+    const f = fakeTelegram([]);
+    await expect(
+      askOwnerBatch(f.tg, [{ ...card, diagram: "graph TD; A-->B" }], { timeoutMinutes: 1 }),
+    ).rejects.toThrow(/sent alone/);
   });
 });

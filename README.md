@@ -31,11 +31,12 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 
 ### From the phone
 
-| Feature            | What it does                                                                                                            |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| **Decision cards** | Options, a recommendation, often a diagram or a screenshot per option. No answer pauses the work.                       |
-| **Telegram hub**   | `/usage`, `/status` and `/jobs`; any other message goes to the running session as a prompt. Voice notes work too.       |
-| **Watchdog**       | Reports stuck, dead and looping jobs, a job near its cap, cache breaks, unanswered cards and conflicting pull requests. |
+| Feature             | What it does                                                                                                                                                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Decision cards**  | Options, a recommendation, often a diagram or a screenshot per option. No answer pauses the work.                                                                                               |
+| **Decision policy** | Per project, hand kinds of decisions to the factory; deploys, data deletion and security exceptions always ask you. Several open cards arrive as one message. [More](docs/decision-policies.md) |
+| **Telegram hub**    | `/usage`, `/status` and `/jobs`; any other message goes to the running session as a prompt. Voice notes work too.                                                                               |
+| **Watchdog**        | Reports stuck, dead and looping jobs, a job near its cap, cache breaks, unanswered cards and conflicting pull requests.                                                                         |
 
 ### Models and cost
 
