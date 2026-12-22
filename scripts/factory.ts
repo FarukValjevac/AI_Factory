@@ -15,8 +15,9 @@
 //   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
 //   npm run factory -- selfcheck              do the project's checks catch planted defects? (selfcheck.yml in the home);
 //                                             exit 0 all caught, 8 when one escapes
-//   npm run factory -- audit                  intake audit of an existing repository: checks without a model on a fresh
-//                                             clone, written to audit/<time>/checks.json in the home
+//   npm run factory -- audit [--no-review] [--budget tokens]  intake audit of an existing repository: checks
+//                                             without a model on a fresh clone, then a model review of a sample
+//                                             (claude -p, no tools), written to audit/<time>/ in the home
 //   npm run factory -- acceptance [--ref r] [--base b] [--all]   hidden scenarios touched by r (default HEAD) since
 //                                             b (default main); exit 0 pass or none, 9 fail
 //   npm run factory -- schedule [install|remove|status]  weekly Coach + Gardener on this machine (launchd on macOS,
@@ -66,7 +67,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
 import { escapeHtml } from "../src/decisions/card.js";
@@ -93,6 +94,7 @@ import {
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadSelfcheck, selfcheck, selfcheckFile } from "../src/selfcheck/selfcheck.js";
 import { checksSummary, runChecks, type CheckResult } from "../src/audit/checks.js";
+import { gitTree, review } from "../src/audit/review.js";
 import { changedFiles, holdoutDir, loadAcceptance, runAcceptance } from "../src/acceptance/acceptance.js";
 import { evidenceLines, finalAcceptance, mergeCard } from "../src/acceptance/final.js";
 import { criteriaOutcome, parseCriteria, readCriteriaReport } from "../src/jobs/criteria.js";
@@ -1249,7 +1251,27 @@ switch (command) {
     });
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "checks.json"), JSON.stringify(report, null, 2) + "\n");
-    out({ status: "checked", dir, commit: report.commit, ...checksSummary(report.checks) });
+    const summary = { dir, commit: report.commit, ...checksSummary(report.checks) };
+    if (args.includes("--no-review")) {
+      out({ status: "checked", ...summary });
+      break;
+    }
+    const budgetFlag = args.indexOf("--budget");
+    const rev = review(report, {
+      ...gitTree(root, report.commit),
+      budgetTokens: budgetFlag >= 0 ? Number(args[budgetFlag + 1]) : undefined,
+      // Outside the project, so its own CLAUDE.md is not loaded: the model reads only the prompt.
+      claude: (a) =>
+        spawnSync("claude", a, { cwd: tmpdir(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).stdout ?? "",
+    });
+    writeFileSync(join(dir, "review.json"), JSON.stringify(rev, null, 2) + "\n");
+    out({
+      status: rev.ok ? "reviewed" : "review_failed",
+      ...summary,
+      findings: rev.findings.length,
+      budget: rev.budget,
+    });
+    if (!rev.ok) process.exit(1);
     break;
   }
   case "acceptance": {
@@ -1344,7 +1366,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--out f] | projects [add|set]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--out f] | projects [add|set]",
     );
     process.exit(2);
 }
