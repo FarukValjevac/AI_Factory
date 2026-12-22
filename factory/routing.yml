@@ -1,0 +1,46 @@
+# The routing policy: per capability, the models to try, best first. Checked against factory/models.yml by
+# src/models/routing.test.ts (npm run check). Capabilities: docs/capabilities.md.
+#   capabilities: { <capability>: [<model id>, ...] }   every model must have that capability
+#   tasks: { <task>: [<model id>, ...] }                a named task's own list; beats its capability's list
+# A project overrides any entry with routing.yml in its factory home (~/.local/share/ai-factory/projects/<name>/),
+# never in the project's repository. Precedence: project task, factory task, project capability, factory capability.
+# Starting order, not yet measured: strong paid models for judgement, cheap ones for text work, free ones last.
+capabilities:
+  planning: [anthropic/claude-opus-5.6, openai/gpt-6.2-sol, anthropic/claude-sonnet-5.6, z-ai/glm-5.3:free]
+  coding: [anthropic/claude-sonnet-5.6, openai/gpt-6.2-sol, anthropic/claude-opus-5.6, z-ai/glm-5.3:free]
+  review:
+    [
+      anthropic/claude-opus-5.6,
+      openai/gpt-6.2-sol,
+      anthropic/claude-sonnet-5.6,
+      nvidia/nemotron-3-ultra-550b-a55b:free,
+    ]
+  tests: [anthropic/claude-sonnet-5.6, openai/gpt-6.2-sol, anthropic/claude-haiku-5.5, z-ai/glm-5.3:free]
+  docs:
+    [
+      anthropic/claude-haiku-5.5,
+      mistralai/mistral-5-flash,
+      anthropic/claude-sonnet-5.6,
+      google/gemma-4-31b-it:free,
+    ]
+  summaries:
+    [
+      anthropic/claude-haiku-5.5,
+      mistralai/mistral-5-flash,
+      google/gemini-4-hydrogen,
+      google/gemma-4-31b-it:free,
+    ]
+  translation:
+    [
+      mistralai/mistral-5-flash,
+      anthropic/claude-haiku-5.5,
+      google/gemini-4-hydrogen,
+      google/gemma-4-31b-it:free,
+    ]
+  image_understanding:
+    [anthropic/claude-sonnet-5.6, google/gemini-4-hydrogen, nvidia/nemotron-3.5-super-vl:free]
+  image_generation: [google/gemini-nano-banana-3, openai/gpt-5.4-image-2]
+  speech:
+    [google/gemini-4-hydrogen, qwen/qwen3.8-omni-flash, nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free]
+tasks:
+  commit-message: [anthropic/claude-haiku-5.5, mistralai/mistral-5-flash]
