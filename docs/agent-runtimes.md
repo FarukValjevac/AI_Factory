@@ -118,3 +118,34 @@ bounds a run), the PermissionRequest bridge to Telegram, the edit hooks (format,
 use by jobs (`run-issue` still starts Claude Code). The `git` guard is a shell shim in `.factory/guard/` of the
 workdir, which the agent could rewrite; Codex's sandbox (no network) is the real wall, OpenCode has none, so the
 OpenRouter key is visible to its shell commands. Use OpenCode only on eval tasks and throwaway copies.
+
+## Prototype run: one eval task on OpenRouter
+
+The live prototype for [#235](https://github.com/FarukValjevac/AI_Factory/issues/235) runs task `r01` (extract a
+function, one file to add, `npm run check` as the check) with OpenCode on a cheap OpenRouter model.
+
+1. Install OpenCode once, outside the repository: `npm install -g opencode-ai`. Check that `opencode run --help`
+   still lists `--format json` and `--model`, and that the `permission` block in `src/runtimes/opencode.ts` matches
+   the installed version's [permissions page](https://opencode.ai/docs/permissions/).
+2. Set a spending limit on the OpenRouter key (OpenCode has no budget cap; only the 45-minute timeout bounds it).
+3. Run it (`FACTORY_OPENROUTER_API_KEY` comes from the environment or `~/.config/ai-factory/.env`):
+
+```sh
+npm run eval -- run r01 --runtime opencode --model openrouter/qwen/qwen3-coder --name opencode-proto-v1
+```
+
+Expected cost: about $0.10 to $0.30. Claude Code used 150k to 250k input tokens (mostly cache reads) and 4k to 6k
+output tokens on this task; at [qwen3-coder's price](https://openrouter.ai/qwen/qwen3-coder) ($0.30 per million input,
+$1.00 per million output, cheapest endpoint) twice that many tokens costs under $0.30. The model is not in
+`factory/models.yml`; the task's code is this public repository's fixture, so no project data leaves the machine.
+
+Compare with Claude Code: `npm run eval -- score opencode-proto-v1 --against baseline-v1` shows pass or fail for
+`r01`, and the run's `r01-extract-csv-cell.json` holds cost, tokens and turns. Claude Code's reference for `r01`:
+
+| Run             | Passed | Cost (API-equivalent) | Turns | Time    |
+| --------------- | ------ | --------------------- | ----- | ------- |
+| `baseline-v1`   | yes    | $0.67                 | 17    | 2.1 min |
+| `depth-with-v1` | yes    | $0.57                 | 16    | 1.3 min |
+
+Record the result in [#235](https://github.com/FarukValjevac/AI_Factory/issues/235) and commit the run under
+`evals/results/opencode-proto-v1/`.
