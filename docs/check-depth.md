@@ -8,6 +8,8 @@ Not every task needs every check. The Lead gives each task in `plan.md` a check 
 | normal | tests and lint, plus an independent review                | security review, hidden scenarios         |
 | deep   | tests and lint, review, security review, hidden scenarios | nothing                                   |
 
+The reviewer's model follows the depth: Opus for deep, Sonnet for normal, Haiku for light when you want every change reviewed (`REVIEW_MODEL` in [src/jobs/depth.ts](../src/jobs/depth.ts)). Measured once on 12 small changes, 8 with a planted bug: all three found all 8; Opus raised no false alarm on the 4 correct ones, Sonnet and Haiku one each. The changes were small and the bugs plain, so this says little about large changes.
+
 ## Choosing the depth
 
 - **light:** no behaviour a user can see changes, or a test would catch any mistake: docs and copy, comments, renames, formatting, test-only changes, config without behaviour.

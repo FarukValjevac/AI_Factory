@@ -7,8 +7,11 @@ export const EFFORT_RULES = [
   "- Depth `light` (no reviewer): nothing a user can do changes, or a test would catch any mistake: docs, texts, comments, renames, formatting, tests, config without behaviour. `deep`: sign-in, permissions, money, secrets, personal data, deleting or migrating data, outside input, shell commands, dependencies, public APIs, infrastructure. Everything else `normal`; in doubt the deeper one. An owner's answer that every change is reviewed counts more.",
   "- A request that is one existing issue and fits one pull request needs no story, sub-issue or second task.",
   "- Start from the fetched default branch, not the local copy.",
-  "- Long suites (end-to-end, full builds) run once per change: in CI when it covers them, else by the implementer. Tell the reviewer the result and where it is; the reviewer repeats only what looks doubtful.",
-  "- Merging follows decisions.yml and the request: no merge card when they already answer it.",
+  "- Before a review: `<cli> gate <job> <task> --dir <the implementer's worktree>` runs the fast checks on the committed work. FAIL goes back to the implementer with that file, no reviewer starts. On PASS give the reviewer the file; the checks are not run again.",
+  "- Long suites (end-to-end, full builds) run once per change, in CI when it covers them. Locally, helpers run the fast checks and only the end-to-end tests of the changed part.",
+  "- The reviewer's model follows the depth: `<cli> depth <job>` prints it; pass it as `model`. The review file names the commit it looked at.",
+  "- Nobody waits idle for CI: the implementer returns as soon as the pull request is open, the review starts after the gate, and you watch CI meanwhile. Red CI goes back to the implementer.",
+  "- Merge only with `<cli> merge <pr> --job <job> --task <task>`: it refuses and says what is missing. Fix that; never work around it. No merge card when decisions.yml or the request already answers it.",
 ].join("\n");
 
 export const DEPTHS = ["light", "normal", "deep"] as const;
@@ -22,6 +25,13 @@ const RUNS: Record<Depth, readonly Check[]> = {
   light: ["tests", "lint"],
   normal: ["tests", "lint", "review"],
   deep: CHECKS,
+};
+
+/** The reviewer's model per depth; at light depth a review only happens when the owner wants every change reviewed. */
+export const REVIEW_MODEL: Record<Depth, "haiku" | "sonnet" | "opus"> = {
+  light: "haiku",
+  normal: "sonnet",
+  deep: "opus",
 };
 
 /** The checks a depth runs and the ones it skips. */

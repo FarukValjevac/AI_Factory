@@ -120,7 +120,16 @@ export interface JobPlace {
 export const DECISION_WAIT_MS = 241 * 60_000;
 
 /** The factory CLI commands a job may run without asking. */
-export const CLI_COMMANDS = ["decide", "notify", "log-decision", "agents", "delegate"];
+export const CLI_COMMANDS = [
+  "decide",
+  "notify",
+  "log-decision",
+  "agents",
+  "delegate",
+  "depth",
+  "gate",
+  "merge",
+];
 
 export const JOB_ALLOWED_TOOLS = [
   "Read",
