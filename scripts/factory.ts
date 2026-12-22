@@ -200,6 +200,7 @@ import {
   expandGlobs,
   knownCommands,
   stalePaths,
+  staleStatuses,
 } from "../src/learning/garden.js";
 import { loadBudgetConfig } from "../src/context/budgets.js";
 import { loadAblationConfig } from "../src/evals/ablate.js";
@@ -316,6 +317,19 @@ function collectFailures(days: number): WeeklyItem[] {
   ];
 }
 
+/** The repository's closed issue numbers; empty when GitHub cannot be read (the status check then finds nothing). */
+function closedIssues(): Set<number> {
+  const r = spawnSync(
+    "gh",
+    ["issue", "list", "--state", "closed", "--limit", "2000", "--json", "number", "-q", ".[].number"],
+    {
+      cwd: root,
+      encoding: "utf8",
+    },
+  );
+  return new Set(r.status === 0 ? r.stdout.split("\n").filter(Boolean).map(Number) : []);
+}
+
 /** The Gardener's input: stale paths and dead commands in context and docs, duplicate rules, ablation verdicts. */
 function collectFindings(): WeeklyItem[] {
   const context = expandGlobs(root, loadBudgetConfig(root).prefix_files);
@@ -323,6 +337,7 @@ function collectFindings(): WeeklyItem[] {
   return [
     ...stalePaths(root, documented),
     ...deadCommands(root, documented, knownCommands(root)),
+    ...staleStatuses(root, expandGlobs(root, ["*.md", "docs/*.md"]), closedIssues()),
     ...duplicateRules(root, context),
     ...ablationFindings(root, loadAblationConfig(root)),
   ];

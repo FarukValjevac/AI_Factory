@@ -53,6 +53,31 @@ export function stalePaths(root: string, files: string[]): Finding[] {
   return out;
 }
 
+/**
+ * Doc lines that present a closed issue as open work: a line marked 🚧 or "Work:" that links it. Reported as
+ * stale paths (the reference no longer says what is true); `closed` holds the repository's closed issue numbers.
+ */
+export function staleStatuses(root: string, files: string[], closed: Set<number>): Finding[] {
+  const out: Finding[] = [];
+  for (const file of files)
+    readFileSync(join(root, file), "utf8")
+      .split("\n")
+      .forEach((line, i) => {
+        if (!/🚧|\bWork:/.test(line)) return;
+        for (const m of line.matchAll(/\/issues\/(\d+)\b/g)) {
+          const n = Number(m[1]);
+          if (closed.has(n))
+            out.push({
+              id: `status:${file}:${i + 1}:${n}`,
+              kind: "stale-path",
+              summary: `${file}:${i + 1} presents #${n} as open work (🚧 or "Work:"), but #${n} is closed: say what is true now`,
+              ref: file,
+            });
+        }
+      });
+  return out;
+}
+
 export interface KnownCommands {
   /** package.json scripts */
   scripts: string[];
