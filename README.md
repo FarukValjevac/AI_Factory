@@ -78,18 +78,34 @@ Its repository shows the history of how the agents worked.
 
 Many products built in parallel by many agents, steered through one entry orchestrator. Each task goes to the model that does it best, paid or free: a cheap model where it is enough, a strong one where it is needed, measured on eval sets instead of guessed. The gateway and routing are in place; most work still runs on Claude. People with their own GPU can plug in open-weight models. Details: [ROADMAP.md](ROADMAP.md).
 
-## Quickstart
+## Install
 
-Requires Node.js ≥ 22, the [GitHub CLI](https://cli.github.com) and [Claude Code](https://code.claude.com), logged in.
+Requires [Claude Code](https://code.claude.com) and the [GitHub CLI](https://cli.github.com), both logged in, on macOS or Linux.
+
+**As a Claude Code plugin**, to work from a session:
+
+```text
+/plugin marketplace add FarukValjevac/AI_Factory
+/plugin install factory@ai-factory
+```
+
+Then, in a project: `/factory:init` (its factory home, outside the repository), `/factory:kickoff` (the formalities, and an audit of existing code) and `/factory:start <request>`. Updates arrive through `/plugin`.
+
+**With Homebrew**, for the terminal and headless jobs (from the first release on):
 
 ```sh
-git clone https://github.com/FarukValjevac/AI_Factory
-cd AI_Factory
-npm ci
-npm run check                                       # format, lint, typecheck, tests, context budgets
-npm run factory -- init --project <path>            # give a project its factory home
-npm run factory -- --project <path> kickoff         # answer the kickoff questions
-npm run factory -- --project <path> run-issue <n>   # work issue <n> headless
+brew install FarukValjevac/tap/ai-factory
+ai-factory --project <path> init
+ai-factory --project <path> kickoff        # answer the kickoff questions
+ai-factory --project <path> run-issue <n>  # work issue <n> headless
+```
+
+**From source**, to contribute (Node.js ≥ 22):
+
+```sh
+git clone https://github.com/FarukValjevac/AI_Factory && cd AI_Factory
+npm ci && npm run check                    # format, lint, typecheck, tests, context budgets
+npm run factory -- --project <path> init   # every ai-factory command works as npm run factory -- <command>
 ```
 
 Telegram is optional but recommended: [docs/telegram.md](docs/telegram.md) (about 10 minutes). Everything else: [docs/usage-guide.md](docs/usage-guide.md).
