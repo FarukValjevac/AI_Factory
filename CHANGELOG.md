@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.18.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.17.0...v0.18.0) (2026-12-22)
+
+
+### Features
+
+* scripts gate reviews and merges, /factory:run works through open issues ([123ad13](https://github.com/FarukValjevac/AI_Factory/commit/123ad13e49ab18d2ee8e7467a1c1a17342cfd089))
+* small tasks run with less ceremony ([efe33d4](https://github.com/FarukValjevac/AI_Factory/commit/efe33d4301c4649909fab05ac1f671614f1807e6))
+
+
+### Bug Fixes
+
+* guards stop blocking harmless commands ([#461](https://github.com/FarukValjevac/AI_Factory/issues/461)) ([41d2bd4](https://github.com/FarukValjevac/AI_Factory/commit/41d2bd4ce5f132e6fe40fb8172ade1870ae6632d))
+* the merge block reads the checks of the latest commit ([#463](https://github.com/FarukValjevac/AI_Factory/issues/463)) ([faddb04](https://github.com/FarukValjevac/AI_Factory/commit/faddb048493243efdd0382e29b6ba7a161b311e9))
+
 ## [0.17.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.16.0...v0.17.0) (2026-12-22)
 
 
