@@ -355,6 +355,22 @@ describe("runJob", () => {
     expect(d.log.join("\n")).toContain("Daily cap reached");
   });
 
+  it("holds back the caps of jobs still running in the same home", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const running = join(root, "home", "runs", "41-1");
+    mkdirSync(running, { recursive: true });
+    // Another live process (this test's parent) with a $6 cap: of the $8 day, $2 are left.
+    const marker = { pid: process.ppid, issue: 41, startedAt: "2026-12-18T08:00:00Z", capUsd: 6, attempt: 1 };
+    writeFileSync(join(running, RUN_MARKER), JSON.stringify(marker));
+    const d = deps([result({ subtype: "success", is_error: false, total_cost_usd: 1 })]);
+    runJob(at(root), issue, budgets, d);
+    expect(d.budgetsSeen).toEqual(["2.00"]);
+
+    writeFileSync(join(running, RUN_MARKER), JSON.stringify({ ...marker, capUsd: 8 }));
+    const r = runJob(at(root), { ...issue, number: 43 }, budgets, deps([]));
+    expect(r.summary).toMatch(/\$8\.00 held by running jobs/);
+  });
+
   it("keeps each attempt's output for later inspection", () => {
     const root = mkdtempSync(join(tmpdir(), "job-"));
     runJob(
