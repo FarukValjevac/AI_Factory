@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.12.0...v0.13.0) (2026-12-22)
+
+
+### Features
+
+* job reports to the owner are shortened by Haiku on the subscription ([#417](https://github.com/FarukValjevac/AI_Factory/issues/417)) ([284e719](https://github.com/FarukValjevac/AI_Factory/commit/284e7199b02e5f1af2bc1176fb34884062b15943))
+* kickoff asks its questions in batches on Telegram ([#413](https://github.com/FarukValjevac/AI_Factory/issues/413)) ([04cca47](https://github.com/FarukValjevac/AI_Factory/commit/04cca4760c86129812a4c98d5d2a7c3c18dc99ac))
+* the Telegram hub restarts itself when the factory updates ([#415](https://github.com/FarukValjevac/AI_Factory/issues/415)) ([c68aa84](https://github.com/FarukValjevac/AI_Factory/commit/c68aa8490c8927bf7da44dd881d29a838e7f0c4d))
+
 ## [0.12.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.11.3...v0.12.0) (2026-12-22)
 
 
