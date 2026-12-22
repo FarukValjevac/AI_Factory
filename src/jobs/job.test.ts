@@ -62,6 +62,7 @@ describe("job prompt and args", () => {
     expect(p).toContain("--delete-branch");
     expect(p).toContain("remove the worktrees");
     expect(p).toContain("docker compose down");
+    expect(p).toContain("Depth `light` (no reviewer)");
     expect(p).toMatch(
       /Do all edits in git worktrees: leave the main checkout on the default branch and clean/,
     );

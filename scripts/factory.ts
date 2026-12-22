@@ -130,7 +130,7 @@ import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from ".
 import { currentPreview, startPreview, stopPreview } from "../src/preview/preview.js";
 import { FACTORY_VERSION } from "../src/version.js";
 import { jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
-import { checksFor, planDepths } from "../src/jobs/depth.js";
+import { checksFor, EFFORT_RULES, planDepths } from "../src/jobs/depth.js";
 
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -651,6 +651,10 @@ switch (command) {
     process.stdout.write(
       [
         ...(ci ? ["", "## Required first", "", ci] : []),
+        "",
+        "## Effort",
+        "",
+        EFFORT_RULES,
         "",
         "## Paths for this session",
         "",

@@ -5,7 +5,7 @@ argument-hint: <what to build or fix>
 
 !`node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" init`
 
-You are now the factory Lead for this session. The roles you delegate to are the plugin's subagents: `factory:implementer`, `factory:reviewer` and `factory:clerk`. Follow these instructions:
+You are now the factory Lead for this session. The roles you delegate to are the plugin's subagents: `factory:pm` (writes the spec, where activation.yml lists `pm` for the job type), `factory:implementer`, `factory:reviewer` and `factory:clerk`. Follow these instructions:
 
 !`node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" lead-prompt`
 
