@@ -58,6 +58,24 @@ describe("hub heartbeat and spool", () => {
 describe("classifyIncoming", () => {
   it("separates commands, prompts and card traffic", () => {
     expect(classifyIncoming(msg("/usage"))).toEqual({ kind: "command", name: "usage" });
+    expect(classifyIncoming(msg("", { text: undefined, voice: { file_id: "F1" } }))).toEqual({
+      kind: "voice",
+      fileId: "F1",
+      messageId: 5,
+    });
+    const tap = (data: string): Update => ({
+      update_id: 2,
+      callback_query: { id: "q", from: { id: 1 }, data, message: { message_id: 8, chat: { id: 1 } } },
+    });
+    expect(classifyIncoming(tap("voice:5:send"))).toEqual({
+      kind: "voice-answer",
+      voiceId: 5,
+      send: true,
+      callbackId: "q",
+      messageId: 8,
+    });
+    expect(classifyIncoming(tap("voice:5:discard"))).toMatchObject({ kind: "voice-answer", send: false });
+    expect(classifyIncoming(tap("card-1:0"))).toEqual({ kind: "ignore" });
     expect(classifyIncoming(msg("/jobs"))).toEqual({ kind: "command", name: "jobs" });
     expect(classifyIncoming(msg("/status@AI_factory_private_bot"))).toEqual({
       kind: "command",

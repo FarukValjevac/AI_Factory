@@ -72,11 +72,28 @@ export function spoolGetUpdates(
 export type Incoming =
   | { kind: "command"; name: "usage" | "status" | "jobs" | "help" }
   | { kind: "prompt"; text: string }
+  | { kind: "voice"; fileId: string; messageId: number }
+  | { kind: "voice-answer"; voiceId: number; send: boolean; callbackId: string; messageId?: number }
   | { kind: "ignore" };
 
-/** What the hub does with an update. Card taps and replies to cards belong to the card that is waiting. */
+/**
+ * What the hub does with an update. Card taps and replies to cards belong to the card that is waiting; taps on a
+ * transcript's buttons (`voice:<voice message id>:send|discard`, see voice.ts) belong to the hub.
+ */
 export function classifyIncoming(u: Update): Incoming {
+  const cb = u.callback_query;
+  const tap = /^voice:(\d+):(send|discard)$/.exec(cb?.data ?? "");
+  if (cb && tap)
+    return {
+      kind: "voice-answer",
+      voiceId: Number(tap[1]),
+      send: tap[2] === "send",
+      callbackId: cb.id,
+      messageId: cb.message?.message_id,
+    };
   const m = u.message;
+  if (m?.voice && !m.reply_to_message)
+    return { kind: "voice", fileId: m.voice.file_id, messageId: m.message_id };
   if (!m?.text || m.reply_to_message) return { kind: "ignore" };
   const text = m.text.trim();
   const cmd = /^\/(\w+)(@\w+)?\s*$/.exec(text)?.[1]?.toLowerCase();
@@ -177,6 +194,7 @@ export function usageAlerts(levels: UsageLevel[], sent: Set<string>): string[] {
 export const HELP_TEXT = [
   "<b>AI Factory</b>",
   "Write any message: it goes to the Claude session as a prompt.",
+  "Voice message: you get the transcript back to send as a prompt or discard.",
   "/usage · Claude Code usage (session and week)",
   "/status · projects the factory works on",
   "/jobs · running jobs: project, issue, minutes, spend",
