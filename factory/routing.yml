@@ -4,7 +4,16 @@
 #   tasks: { <task>: [<model id>, ...] }                a named task's own list; beats its capability's list
 # A project overrides any entry with routing.yml in its factory home (~/.local/share/ai-factory/projects/<name>/),
 # never in the project's repository. Precedence: project task, factory task, project capability, factory capability.
+#   free_only: true | false                            only free models; FACTORY_FREE_ONLY=1 or 0 overrides it
+#   budgets:                                           daily USD caps (UTC day), from the model usage log; a
+#     model_daily_usd: <usd>                           capped model is skipped, not called. Free models are never
+#     models: { <model id>: <usd> }                    capped. Per paid model, a model's own cap, and per product
+#     product_daily_usd: <usd>                         (a call's product) over all paid models.
 # Starting order, not yet measured: strong paid models for judgement, cheap ones for text work, free ones last.
+free_only: false
+budgets:
+  model_daily_usd: 5
+  product_daily_usd: 10
 capabilities:
   planning: [anthropic/claude-opus-5.6, openai/gpt-6.2-sol, anthropic/claude-sonnet-5.6, z-ai/glm-5.3:free]
   coding: [anthropic/claude-sonnet-5.6, openai/gpt-6.2-sol, anthropic/claude-opus-5.6, z-ai/glm-5.3:free]

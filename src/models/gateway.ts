@@ -20,6 +20,8 @@ export interface ChatRequest {
   messages: ChatMessage[];
   maxTokens?: number;
   temperature?: number;
+  /** Written to the usage log with the call, never sent to the model (e.g. capability, task, product). */
+  tags?: Record<string, string | undefined>;
 }
 
 export interface ChatResult {
@@ -50,6 +52,7 @@ export function withUsageLog(provider: ModelProvider, file: string, agent = "gat
     async chat(req) {
       const r = await provider.chat(req);
       const line: CallUsage & { at: string; provider: string } = {
+        ...req.tags,
         at: new Date().toISOString(),
         provider: provider.name,
         agent,

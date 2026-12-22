@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import { CAPABILITIES, loadRegistry } from "./registry.js";
-import { loadRouting, modelsFor, parseRouting, routingOverride } from "./routing.js";
+import { freeOnly, loadRouting, modelCap, modelsFor, parseRouting, routingOverride } from "./routing.js";
 
 const root = process.cwd();
 const models = loadRegistry(root);
@@ -36,6 +36,12 @@ describe("parseRouting", () => {
     ["a model without the capability", { capabilities: { speech: [OPUS] } }, /does not have speech/],
     ["an unknown model in a task", { tasks: { t: ["vendor/nope"] } }, /tasks\.t: unknown model/],
     ["an empty list", { capabilities: { coding: [] } }, /capabilities\.coding/],
+    [
+      "an unknown model in budgets",
+      { budgets: { models: { "vendor/nope": 1 } } },
+      /budgets\.models: unknown/,
+    ],
+    ["a negative budget", { budgets: { model_daily_usd: -1 } }, /budgets\.model_daily_usd/],
     ["an unknown field", { fallback: [] }, /fallback/],
   ])("rejects %s", (_why, routing, error) => {
     expect(() => parseRouting(stringify(routing), models)).toThrow(error);
@@ -65,5 +71,28 @@ describe("loadRouting", () => {
   it("rejects an override with an unknown model, naming the file", () => {
     const home = homeWith({ capabilities: { coding: ["vendor/nope"] } });
     expect(() => loadRouting(root, home)).toThrow(new RegExp(`${routingOverride(home)}.*unknown model`));
+  });
+});
+
+describe("free-only and budgets", () => {
+  it("lays the project's switch and caps over the factory's", () => {
+    const base = loadRouting(root);
+    const r = loadRouting(root, homeWith({ free_only: true, budgets: { models: { [OPUS]: 50 } } }));
+    expect(r.free_only).toBe(true);
+    expect(modelCap(r, OPUS)).toBe(50);
+    expect(modelCap(r, HAIKU)).toBe(base.budgets?.model_daily_usd);
+    expect(r.budgets?.product_daily_usd).toBe(base.budgets?.product_daily_usd);
+    expect(loadRouting(root, homeWith({ budgets: { model_daily_usd: 1 } })).free_only).toBe(base.free_only);
+  });
+
+  it("FACTORY_FREE_ONLY beats routing.yml", () => {
+    const r = { capabilities: {}, tasks: {}, free_only: true };
+    expect(freeOnly(r, {})).toEqual({ on: true, from: "routing.yml" });
+    expect(freeOnly(r, { FACTORY_FREE_ONLY: "0" })).toEqual({ on: false, from: "FACTORY_FREE_ONLY" });
+    expect(freeOnly({ ...r, free_only: undefined }, { FACTORY_FREE_ONLY: "true" })).toEqual({
+      on: true,
+      from: "FACTORY_FREE_ONLY",
+    });
+    expect(freeOnly({ ...r, free_only: undefined }, {}).on).toBe(false);
   });
 });
