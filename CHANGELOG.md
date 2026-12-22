@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/FarukValjevac/AI_Factory/compare/v0.18.0...v0.18.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* the secrets guard lets texts name a settings file ([#465](https://github.com/FarukValjevac/AI_Factory/issues/465)) ([7987601](https://github.com/FarukValjevac/AI_Factory/commit/79876014e057cdbd09336462734302a54d5495dd))
+
 ## [0.18.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.17.0...v0.18.0) (2026-12-22)
 
 
