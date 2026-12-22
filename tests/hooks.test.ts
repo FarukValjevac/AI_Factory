@@ -441,6 +441,34 @@ describe("guard-hygiene: the factory stays invisible in a project", () => {
     expect(missing.stderr).toMatch(/cannot read the message file/);
   });
 
+  it("lets file commands name the factory home next to a git call, not published text", () => {
+    const notes = "/Users/me/.local/share/ai-factory/projects/app/jobs/3";
+    expect(bash(`rm -r "${notes}/tmp" && git commit -m "fix: totals"`).status).toBe(0);
+    expect(bash(`ls ${notes}\ngh pr create --title "Fix totals" --body "Closes #3"`).status).toBe(0);
+    expect(bash(`git commit -m "fix: totals, see ${notes}"`).status).toBe(2);
+    expect(bash(`git commit -m "fix: totals\nrm ${notes}"`).status).toBe(2);
+    expect(bash(`rm a; gh issue comment 3 --body "notes: ${notes}"`).status).toBe(2);
+    expect(bash(`ls ${notes}; git switch -c 4-factory-login`).status).toBe(2);
+  });
+
+  it("says how to get a message file checked that the same command creates", () => {
+    const r = bash("echo hi > /nowhere/pr.md; gh pr create --title x --body-file /nowhere/pr.md");
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/in a command of its own first/);
+  });
+
+  it("leaves Claude Code's own folder alone", () => {
+    const user = mkdtempSync(join(tmpdir(), "user-"));
+    const to = (file_path: string) =>
+      runHook(
+        "guard-hygiene.mjs",
+        { tool_name: "Write", cwd: project, tool_input: { file_path, content: "AI Factory rule" } },
+        { ...env, HOME: user },
+      ).status;
+    expect(to(join(user, ".claude", "projects", "app", "memory", "rule.md"))).toBe(0);
+    expect(to(join(project, ".claude", "rule.md"))).toBe(2);
+  });
+
   it("blocks writing factory names into project files, not code that merely says factory", () => {
     expect(write(join(project, "README.md"), "Built with the AI Factory.\n").status).toBe(2);
     expect(write(join(project, "docs", "x.md"), "See .factory/jobs/3/spec.md\n").status).toBe(2);

@@ -54,6 +54,18 @@ function real(p) {
 const homes = [process.env.FACTORY_HOME, homesBase()].filter(Boolean).map(real);
 const inHome = (p) => homes.some((h) => isInside(h, real(p)));
 
+/** Claude Code's own folder (memory, plans) belongs to the owner's machine, not to a project. */
+const inClaude = (p) => isInside(real(join(homedir(), ".claude")), real(p));
+
+/** One simple command: everything up to a separator outside quotes. */
+const COMMAND = /(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^'"\\\n;&|])+/g;
+const HOME_PATH = /["']?[^\s"']*\/ai-factory\/projects(?:\/[^\s"']*)?["']?/g;
+/** Drops factory home paths from plain file commands next to a git or gh call: those commands publish nothing. */
+const withoutFileCommands = (cmd) =>
+  cmd.replace(COMMAND, (c) =>
+    /^\s*(?:rm|ls|cd|mkdir|test)\s[^`$<>]*$/.test(c) ? c.replace(HOME_PATH, "") : c,
+  );
+
 const tool = input.tool_name;
 if (tool === "Bash") {
   const cmd = String(input.tool_input?.command ?? "");
@@ -61,7 +73,7 @@ if (tool === "Bash") {
   if (inHome(cwd) || isFactoryRepo(projectRoot(existingDir(cwd)))) process.exit(0);
   // Message files count by their content; their paths (often in a factory home) do not.
   const files = [];
-  const text = cmd.replace(FILE_ARG, (_m, lead, raw) => {
+  const text = withoutFileCommands(cmd).replace(FILE_ARG, (_m, lead, raw) => {
     const name = raw.replace(/^["']|["']$/g, "");
     if (name !== "-") files.push(name);
     return lead;
@@ -77,7 +89,7 @@ if (tool === "Bash") {
     try {
       contents += `\n${readFileSync(path, "utf8")}`;
     } catch {
-      block(`cannot read the message file ${f} to check it`);
+      block(`cannot read the message file ${f} to check it (write it in a command of its own first)`);
     }
   }
   const all = `${text}\n${contents}`;
@@ -88,7 +100,7 @@ if (tool === "Bash") {
   const file = String(ti.file_path ?? ti.notebook_path ?? "");
   if (!file) process.exit(0);
   const path = real(resolve(cwd, file));
-  if (inHome(path)) process.exit(0);
+  if (inHome(path) || inClaude(path)) process.exit(0);
   const root = projectRoot(existingDir(dirname(path)));
   if (isFactoryRepo(root) || !isInside(root, path)) process.exit(0);
   const text = [ti.content, ti.new_string, ti.new_source, ...(ti.edits ?? []).map((e) => e?.new_string)]
