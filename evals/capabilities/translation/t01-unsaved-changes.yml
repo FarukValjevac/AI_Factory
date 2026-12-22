@@ -1,0 +1,15 @@
+id: t01-unsaved-changes
+capability: translation
+instruction: >-
+  Translate this app text into German. Keep everything in curly braces exactly as it is. Reply with the
+  translation only.
+input: "You have {count} unsaved changes. Do you want to save them before you leave this page?"
+grade:
+  verbatim: ["{count}"]
+  must_contain:
+    - [speichern, gespeichert, sichern]
+    - [seite]
+  must_not_contain: [save, page]
+  max_lines: 2
+  language: de
+reference: "Sie haben {count} nicht gespeicherte Änderungen. Möchten Sie sie speichern, bevor Sie diese Seite verlassen?"

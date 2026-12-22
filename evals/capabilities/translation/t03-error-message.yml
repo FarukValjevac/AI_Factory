@@ -1,0 +1,16 @@
+id: t03-error-message
+capability: translation
+instruction: >-
+  Translate this error message into German, addressing the user formally (Sie). Keep everything in curly
+  braces exactly as it is. Reply with the translation only.
+input: "The file {name} is larger than {limit} MB and was not uploaded. Please choose a smaller file."
+grade:
+  verbatim: ["{name}", "{limit}", MB]
+  must_contain:
+    - [datei]
+    - [hochgeladen]
+    - [sie, ihr]
+  must_not_contain: [" du ", " dein"]
+  max_lines: 2
+  language: de
+reference: "Die Datei {name} ist größer als {limit} MB und wurde nicht hochgeladen. Bitte wählen Sie eine kleinere Datei."

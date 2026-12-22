@@ -1,0 +1,23 @@
+id: s06-merge-conflict
+capability: summaries
+instruction: >-
+  Summarise this for a developer in at most three lines: which pull request is blocked, by what, and what
+  must happen next. Use only facts from the text.
+input: |
+  PR #88 "Rename customer to client in the billing module" cannot be merged.
+  Conflicts in 2 files:
+    src/billing/invoice.ts (PR #91 "Add late fee" changed the same function, calcTotal)
+    src/billing/invoice.test.ts
+  PR #91 was merged 20 minutes ago.
+  CI on PR #88 was green before the conflict.
+  Suggested next step: rebase PR #88 on main and keep both changes: the rename and the late fee.
+grade:
+  must_contain:
+    - "#88"
+    - "#91"
+    - [conflict]
+    - [rebase]
+    - [late fee]
+  max_lines: 3
+  language: en
+reference: "PR #88 (rename customer to client) is blocked by a conflict with PR #91 (late fee), merged 20 minutes ago.\nBoth changed calcTotal in src/billing/invoice.ts and its test.\nNext: rebase #88 on main and keep both the rename and the late fee."

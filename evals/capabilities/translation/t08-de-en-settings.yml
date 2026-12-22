@@ -1,0 +1,16 @@
+id: t08-de-en-settings
+capability: translation
+instruction: >-
+  Translate this app text into English. Keep everything in curly braces exactly as it is. Reply with the
+  translation only.
+input: "Ihre Einstellungen wurden gespeichert. Die Änderungen gelten ab der nächsten Anmeldung von {user}."
+grade:
+  verbatim: ["{user}"]
+  must_contain:
+    - [settings, preferences]
+    - [saved]
+    - [log in, logs in, login, logging in, sign in, signing in, sign-in, log-in]
+  must_not_contain: [einstellungen, gespeichert]
+  max_lines: 2
+  language: en
+reference: "Your settings have been saved. The changes take effect the next time {user} logs in."

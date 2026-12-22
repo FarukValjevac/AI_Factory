@@ -80,3 +80,20 @@ describe("runCases", () => {
       if (existsSync(`evals/capabilities/${cap}`)) expect(loadCases("evals", cap).length).toBeGreaterThan(0);
   });
 });
+
+describe("the summaries and translation sets", () => {
+  for (const cap of ["summaries", "translation"] as const)
+    it(`${cap}: at least 10 cases, each with a reference answer that passes its checks`, () => {
+      const cases = loadCases("evals", cap);
+      expect(cases.length).toBeGreaterThanOrEqual(10);
+      for (const c of cases) expect([c.id, grade(c, c.reference ?? "")]).toEqual([c.id, []]);
+    });
+
+  it("hold no local paths or keys", () => {
+    const text = (["summaries", "translation"] as const)
+      .flatMap((cap) => loadCases("evals", cap))
+      .map((c) => JSON.stringify(c))
+      .join("\n");
+    expect(text).not.toMatch(/\/Users\/|\/home\/|sk-[\w-]{10,}|ghp_\w+|@[\w-]+\.(com|de)\b/);
+  });
+});

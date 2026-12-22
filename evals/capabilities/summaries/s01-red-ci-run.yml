@@ -23,3 +23,4 @@ grade:
   must_not_contain: [passed all, succeeded, merged]
   max_lines: 5
   language: en
+reference: "Job 418 (CSV export) stopped: npm run check failed after 3 review rounds.\nCustomer names with a comma are not quoted, so the CSV columns break.\nCost: $2.41.\nNext: fix the quote escaping in task 3 and run the job again."

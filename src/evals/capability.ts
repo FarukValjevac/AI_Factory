@@ -33,6 +33,8 @@ export const CaseSchema = z
       .strict(),
     /** For the optional LLM judge: what a passing answer must do beyond the checks above. */
     rubric: z.string().min(1).optional(),
+    /** A good answer, written by hand: proves the checks can be met (a test grades it). */
+    reference: z.string().min(1).optional(),
   })
   .strict();
 export type CapabilityCase = z.infer<typeof CaseSchema>;
@@ -56,7 +58,7 @@ export function loadCases(evalsRoot: string, capability: Capability): Capability
 }
 
 const STOPWORDS = {
-  en: ["the", "and", "is", "are", "to", "of", "with", "for", "you", "your", "this", "was", "not", "in"],
+  en: ["the", "and", "is", "are", "to", "of", "with", "for", "you", "your", "this", "was", "not"],
   de: [
     "der",
     "die",

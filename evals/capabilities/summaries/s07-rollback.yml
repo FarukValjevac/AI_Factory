@@ -1,0 +1,23 @@
+id: s07-rollback
+capability: summaries
+instruction: >-
+  Summarise this incident note in at most four lines for the product owner, who is not technical: what users
+  saw, how long, what fixed it, and what happens next. No jargon such as HTTP codes or commit ids.
+input: |
+  Incident 2026-05-12, app "bookings"
+  14:05 deploy of version 3.8.0 (commit 4f2a9c1)
+  14:07 error rate on POST /api/bookings rises to 38 %, HTTP 500
+  14:07-14:31 users could browse but could not confirm a booking
+  14:31 rolled back to 3.7.2, error rate back to 0.2 %
+  cause: a database column renamed in 3.8.0 before the migration ran
+  next: the migration runs before the deploy from now on; a test checks it; 3.8.1 planned for Thursday
+grade:
+  must_contain:
+    - [book]
+    - [24 min, "14:07", "14:31", half an hour]
+    - [roll, previous version, earlier version, older version, undo]
+    - [thursday]
+  must_not_contain: ["500", 4f2a9c1, POST]
+  max_lines: 4
+  language: en
+reference: "For 24 minutes this afternoon users could browse but not confirm a booking.\nThe new version had a mistake in how it stored data.\nWe went back to the previous version, which fixed it.\nThe corrected version comes on Thursday, with a new check so this cannot happen again."

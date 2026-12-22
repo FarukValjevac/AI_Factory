@@ -20,3 +20,4 @@ grade:
     - "1.07"
   max_lines: 5
   language: en
+reference: "Job 422 (dark mode) is done: checks passed and the reviewer approved.\nPull request #57 waits for you to merge it.\nDecision: grey labels have a contrast of 3.9:1, below 4.5:1; fix now or later.\nCost: $1.07."

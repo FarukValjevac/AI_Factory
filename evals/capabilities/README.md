@@ -21,7 +21,13 @@ grade: # every check is optional; a case passes when all of its checks pass
   max_lines: 5
   language: de # en or de, from common words
 rubric: The tone stays friendly. # optional: only checked with --judge <model>
+reference: "Job 418 stopped: ..." # a good answer by hand; a test checks it passes the checks above
 ```
+
+Sets: `summaries` (job logs, scorecards, audits, incidents, reviews) and `translation` (UI texts, emails and logs,
+English to German and German to English), 10 cases each. Every input is made up for the set: no real project,
+person, path or key. Keep checks fair: a list of alternatives for every fact a good answer may word differently,
+and a `reference` that passes them.
 
 Run a set on one or more models through the model gateway (`src/models/gateway.ts`), with each call in the
 model usage log:

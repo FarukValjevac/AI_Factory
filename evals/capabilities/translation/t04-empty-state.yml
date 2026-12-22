@@ -1,0 +1,13 @@
+id: t04-empty-state
+capability: translation
+instruction: Translate this app text into German. Reply with the translation only.
+input: "No invoices yet. Create your first invoice and it will show up here."
+grade:
+  must_contain:
+    - [rechnung]
+    - [erste]
+  must_not_contain: [invoice]
+  max_lines: 2
+  max_words: 25
+  language: de
+reference: "Noch keine Rechnungen. Erstellen Sie Ihre erste Rechnung, dann wird sie hier angezeigt."

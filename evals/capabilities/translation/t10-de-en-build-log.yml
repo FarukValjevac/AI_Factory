@@ -1,0 +1,19 @@
+id: t10-de-en-build-log
+capability: translation
+instruction: >-
+  Translate this build status into English. Keep file names, commands and numbers exactly as they are. Reply
+  with the translation only.
+input: |
+  Der Build ist fehlgeschlagen: 2 von 148 Tests in src/cart/total.test.ts sind rot.
+  Ursache: der Rabatt wird vor der Steuer abgezogen. Bitte `npm run check` erneut ausführen, nachdem die
+  Reihenfolge korrigiert wurde.
+grade:
+  verbatim: ["src/cart/total.test.ts", npm run check, "148"]
+  must_contain:
+    - [failed]
+    - [discount]
+    - [tax]
+    - [order, sequence]
+  must_not_contain: [rabatt, steuer, fehlgeschlagen]
+  language: en
+reference: "The build failed: 2 of 148 tests in src/cart/total.test.ts are red.\nCause: the discount is subtracted before the tax. Please run `npm run check` again after the order is fixed."
