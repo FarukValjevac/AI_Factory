@@ -1,0 +1,91 @@
+// The model gateway: every model call goes through one model-neutral interface, so switching a model or a
+// provider is a config change. Providers: an OpenAI-compatible client (OpenRouter first, openai-compatible.ts).
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { parseEnv } from "node:util";
+import type { CallUsage } from "../usage/stream.js";
+import { openAICompatible } from "./openai-compatible.js";
+
+export interface ChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface ChatRequest {
+  /** The provider's model id, e.g. `anthropic/claude-sonnet-4.5` on OpenRouter. */
+  model: string;
+  messages: ChatMessage[];
+  maxTokens?: number;
+  temperature?: number;
+}
+
+export interface ChatResult {
+  text: string;
+  /** The model that answered (a router may pick another than the one asked for). */
+  model: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  costUsd: number;
+}
+
+/** What every provider implements. */
+export interface ModelProvider {
+  readonly name: string;
+  chat(req: ChatRequest): Promise<ChatResult>;
+}
+
+/** Where the gateway logs every call: FACTORY_MODEL_USAGE_LOG, else ~/.local/state/ai-factory/model-usage.jsonl. */
+export function modelUsageLog(env: NodeJS.ProcessEnv = process.env): string {
+  return env.FACTORY_MODEL_USAGE_LOG || join(homedir(), ".local", "state", "ai-factory", "model-usage.jsonl");
+}
+
+/** Wraps a provider so each call appends its tokens and cost to `file` (one CallUsage line, as job logs use). */
+export function withUsageLog(provider: ModelProvider, file: string, agent = "gateway"): ModelProvider {
+  return {
+    name: provider.name,
+    async chat(req) {
+      const r = await provider.chat(req);
+      const line: CallUsage & { at: string; provider: string } = {
+        at: new Date().toISOString(),
+        provider: provider.name,
+        agent,
+        instance: agent,
+        model: r.model,
+        input: r.input,
+        output: r.output,
+        cacheRead: r.cacheRead,
+        cacheCreation: 0,
+        costUsd: r.costUsd,
+      };
+      mkdirSync(dirname(file), { recursive: true });
+      appendFileSync(file, JSON.stringify(line) + "\n", { mode: 0o600 });
+      return r;
+    },
+  };
+}
+
+/** Reads one variable from the environment, else from ~/.config/ai-factory/.env (without loading the file). */
+function secret(name: string, env: NodeJS.ProcessEnv, envFile: string): string | undefined {
+  if (env[name]) return env[name];
+  return existsSync(envFile) ? parseEnv(readFileSync(envFile, "utf8"))[name] || undefined : undefined;
+}
+
+/** The configured provider, logging every call. Throws when OpenRouter has no key (FACTORY_OPENROUTER_API_KEY). */
+export function providerFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  envFile = join(homedir(), ".config", "ai-factory", ".env"),
+): ModelProvider {
+  const apiKey = secret("FACTORY_OPENROUTER_API_KEY", env, envFile);
+  if (!apiKey)
+    throw new Error("No OpenRouter key: set FACTORY_OPENROUTER_API_KEY in ~/.config/ai-factory/.env");
+  const openrouter = openAICompatible({
+    name: "openrouter",
+    baseUrl: env.FACTORY_OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
+    apiKey,
+    // OpenRouter reports each call's cost in `usage.cost` when asked.
+    extraBody: { usage: { include: true } },
+  });
+  return withUsageLog(openrouter, modelUsageLog(env));
+}
