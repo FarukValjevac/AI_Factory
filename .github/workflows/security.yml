@@ -1,7 +1,5 @@
 name: Security
 
-# CI PAUSED (2026-12-18): the account reached its GitHub Actions limit. Automatic triggers are commented
-# out; run checks locally (README "CI paused"). To restore, uncomment them and drop the added lines.
 on:
   pull_request:
   push:

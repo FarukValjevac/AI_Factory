@@ -2,8 +2,8 @@ name: Agent Coach
 
 # Weekly: turn the week's failures (failed evals, red CI, review blockers, owner overrides) into fix PRs.
 # The coach opens pull requests labelled `coach` and never merges; the owner gets a Telegram digest.
-# CI PAUSED (2026-12-18): the account reached its GitHub Actions limit. Automatic triggers are commented
-# out; run checks locally (README "CI paused"). To restore, uncomment them and drop the added lines.
+# The schedule is off on purpose: the weekly run happens on the owner's machine (`factory schedule install`),
+# so CI never uses the maintainer's plan unasked. Start it here by hand when wanted.
 on:
   # schedule:
   #   - cron: "0 5 * * 1" # Mondays, 05:00 UTC
