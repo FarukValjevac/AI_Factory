@@ -5,6 +5,7 @@
 // Exit code 2 blocks the tool call and shows stderr to the agent.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
 const command = String(input?.tool_input?.command ?? "");
@@ -55,7 +56,10 @@ if (isPush && /(^|\s)(--force(-with-lease|-if-includes)?\b|-[a-zA-Z]*f[a-zA-Z]*\
 
 let branch = "";
 try {
-  branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" }).trim();
+  // The repository the command names (`git -C <dir>` or a leading `cd <dir> &&`), else the session's directory.
+  const named = /\bgit\s+-C\s+(\S+)\s+(?:commit|push)\b/.exec(command) ?? /^\s*cd\s+(\S+)\s*&&/.exec(command);
+  const dir = named ? resolve(cwd, named[1].replace(/^["']|["']$/g, "")) : cwd;
+  branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
 } catch {
   process.exit(0); // not a git repo: nothing to protect
 }
