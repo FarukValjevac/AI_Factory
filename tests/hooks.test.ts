@@ -237,6 +237,34 @@ describe("guard-secrets", () => {
     (command) => expect(runHook("guard-secrets.mjs", { tool_input: { command } }).status).toBe(2),
   );
 
+  it.each([
+    'git commit -m "docs: explain .env.local" .env',
+    "git commit -F .env",
+    'gh pr create --title "x" --body-file .env',
+    'gh pr create --title "x" --body "$(cat .env)"',
+    'gh issue comment 3 --body "`cat .env`"',
+    'gh issue comment 3 --body "see .env" && cat .env',
+    'cat -b ".env"',
+    "cat .env > copy.txt",
+    "cat > a.md <<EOF\n$(cat .env)\nEOF",
+    "cat > a.sh <<'EOF'\ncat .env\nEOF\nsh a.sh",
+    "cat > a.sh <<'EOF'\ncat .env\nEOF\nchmod +x a.sh && ./a.sh",
+    "cat <<'EOF' | sh\ncat .env\nEOF",
+    "node - <<'EOF'\nreadFileSync('.env')\nEOF",
+    "cat .env - > b.txt <<'EOF'\nx\nEOF",
+  ])("still blocks %s", (command) =>
+    expect(runHook("guard-secrets.mjs", { tool_input: { command } }).status).toBe(2),
+  );
+
+  it.each([
+    'git commit -m "docs: copy .env.example to .env"',
+    'gh pr create --title "docs: the .env file" --body "Put it in `x`"'.replaceAll("`", "'"),
+    "gh issue comment 3 --body 'Set it in `.env`'",
+    "cat > docs/setup.md <<'EOF'\nCopy the example to .env first.\nEOF",
+  ])("lets a text name the file: %s", (command) =>
+    expect(runHook("guard-secrets.mjs", { tool_input: { command } }).status).toBe(0),
+  );
+
   it.each(["cp .env.example /tmp/x", "jq .key data.json", "npm test"])(
     "allows the shell command %s",
     (command) => expect(runHook("guard-secrets.mjs", { tool_input: { command } }).status).toBe(0),

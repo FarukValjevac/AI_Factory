@@ -11,6 +11,7 @@ export const EFFORT_RULES = [
   "- Long suites (end-to-end, full builds) run once per change, in CI when it covers them. Locally, helpers run the fast checks and only the end-to-end tests of the changed part.",
   "- The reviewer's model follows the depth: `<cli> depth <job>` prints it; pass it as `model`. The review file names the commit it looked at.",
   "- Nobody waits idle for CI: the implementer returns as soon as the pull request is open, the review starts after the gate, and you watch CI meanwhile. Red CI goes back to the implementer.",
+  "- Tell every helper its own scratch folder (one per helper, never shared) and the runtime version the project names (.nvmrc, engines).",
   "- Merge only with `<cli> merge <pr> --job <job> --task <task>`: it refuses and says what is missing. Fix that; never work around it. No merge card when decisions.yml or the request already answers it.",
 ].join("\n");
 
