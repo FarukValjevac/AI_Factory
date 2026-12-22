@@ -24,14 +24,15 @@ function repo(files: Record<string, string>): string {
 const root = repo({
   "package.json": JSON.stringify({ scripts: { check: "x", factory: "x", eval: "x" } }),
   "scripts/factory.ts": 'switch (c) { case "decide": break; case "coach": break; }',
-  "scripts/eval.ts": 'if (command === "run") 1; else if (command === "ablate") 2;',
+  "scripts/eval.ts": "const commands: Record<string, () => number> = {\n  run,\n  ablate: ablateCommand,\n};",
   "docs/real.md": "exists",
   "AGENTS.md": [
     "# AGENTS",
     "- Run `npm run check` before every pull request, never open one on red.",
-    "- Send cards with `npm run factory -- decide <card.json>` or `node factory/bin/factory.mjs coach`.",
+    "- Send cards with `npm run factory -- decide <card.json>` or `node factory/bin/factory.mjs coach`; `npm run eval -- ablate x`.",
     "- Old: `npm run factory -- triage` and `npm run lintall` and `node factory/bin/factory.mjs gone`.",
     "- See `docs/real.md`, `docs/gone.md#Section`, `.factory/jobs/<job>/`, `docs/decisions/` and `evals/results/<run>/`.",
+    '- Reply "Fixed: rounding in `src/money.ts:42`, test added".',
   ].join("\n"),
   "factory/golden-examples/review.md": "| blocker | `src/invoices/export.ts:31` | example project |",
   ".claude/agents/implementer.md": [
