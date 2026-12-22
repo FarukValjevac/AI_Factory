@@ -10,6 +10,8 @@ import { createRouter, type RouterOptions, routerFromEnv, RoutingError, spentTod
 import type { Routing } from "./routing.js";
 
 const routing: Routing = {
+  aliases: {},
+  tiers: {},
   capabilities: { coding: ["v/a", "v/b", "v/c", "v/a"] },
   tasks: { solo: ["v/c"], cheap: ["v/c", "v/a"] },
 };
@@ -212,6 +214,8 @@ describe("routerFromEnv", () => {
       task: "commit-message",
       product: "shop",
       messages: [{ role: "user", content: "hi" }],
+      maxTokens: 50,
+      temperature: 0,
     });
     expect(JSON.parse(readFileSync(log, "utf8"))).toMatchObject({
       provider: "fake",
@@ -219,6 +223,7 @@ describe("routerFromEnv", () => {
       capability: "docs",
       task: "commit-message",
       product: "shop",
+      settings: { maxTokens: 50, temperature: 0 },
     });
   });
 });

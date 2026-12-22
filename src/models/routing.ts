@@ -1,6 +1,7 @@
-// The routing policy (factory/routing.yml): an ordered model list per capability, and per named task. A project
-// overrides it with routing.yml in its factory home (never in the project's repository). Checked against the
-// registry: every model must exist and, in a capability's list, have that capability.
+// The routing policy (factory/routing.yml): an ordered model list per capability, and per named task. A list
+// names models by id, by alias, or by tier (a named group of models, e.g. cheap or strong), so a list can end in
+// "any strong model". A project overrides it with routing.yml in its factory home (never in the project's
+// repository). Checked against the registry and resolved to concrete model ids when loaded.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
@@ -9,10 +10,15 @@ import { CAPABILITIES, type Capability, loadRegistry, type Model } from "./regis
 
 const Chain = z.array(z.string()).min(1);
 const Usd = z.number().min(0);
+const Name = z.string().regex(/^[a-z][\w-]*$/, "a name is lower-case letters, digits, - and _");
 
 const RoutingSchema = z
   .object({
-    /** The models to try per capability, best first. */
+    /** Short names for model ids, e.g. `sonnet: anthropic/claude-sonnet-5.6`. */
+    aliases: z.record(Name, z.string()).default({}),
+    /** Named groups of models (ids or aliases), best first, e.g. `cheap: [haiku, mistral-flash]`. */
+    tiers: z.record(Name, Chain).default({}),
+    /** The models to try per capability, best first: ids, aliases or tiers. */
     capabilities: z.partialRecord(z.enum(CAPABILITIES), Chain).default({}),
     /** A named task (e.g. `commit-message`) with its own list; it beats the capability's list. */
     tasks: z.record(z.string(), Chain).default({}),
@@ -33,45 +39,91 @@ const RoutingSchema = z
   .strict();
 export type Routing = z.infer<typeof RoutingSchema>;
 
-/** Parses one routing file and checks it against the registry; throws with every problem. */
-export function parseRouting(text: string, models: Model[], file = "routing.yml"): Routing {
+function parseFile(text: string, file: string): Routing {
   const parsed = RoutingSchema.safeParse(parse(text) ?? {});
-  const problems = parsed.success
-    ? checkRouting(parsed.data, models)
-    : parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
-  if (problems.length) throw new Error(`${file}: ${problems.join("; ")}`);
-  return parsed.data!;
+  if (!parsed.success)
+    throw new Error(
+      `${file}: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
+    );
+  return parsed.data;
 }
 
-function checkRouting(r: Routing, models: Model[]): string[] {
+/**
+ * Checks a policy against the registry and resolves every list to concrete model ids, without duplicates.
+ * A tier inside a capability's list keeps only its models with that capability; an id or alias without it is an
+ * error. Throws with every problem.
+ */
+export function resolveRouting(r: Routing, models: Model[], file = "routing.yml"): Routing {
   const byId = new Map(models.map((m) => [m.id, m]));
   const problems: string[] = [];
-  for (const [cap, chain] of Object.entries(r.capabilities))
-    for (const id of chain) {
-      const m = byId.get(id);
-      if (!m) problems.push(`capabilities.${cap}: unknown model ${id}`);
-      else if (!m.capabilities.includes(cap as Capability))
-        problems.push(`capabilities.${cap}: ${id} does not have ${cap}`);
-    }
-  for (const [task, chain] of Object.entries(r.tasks))
-    for (const id of chain) if (!byId.has(id)) problems.push(`tasks.${task}: unknown model ${id}`);
+  const clash = Object.keys(r.aliases).filter((a) => a in r.tiers);
+  if (clash.length) problems.push(`${clash.join(", ")}: both an alias and a tier`);
+  for (const [a, id] of Object.entries(r.aliases))
+    if (!byId.has(id)) problems.push(`aliases.${a}: unknown model ${id}`);
+  /** An id or alias to its model id; undefined (with a problem) when unknown. */
+  const model = (where: string, name: string) => {
+    const id = r.aliases[name] ?? name;
+    if (byId.has(id)) return id;
+    problems.push(`${where}: unknown model ${name}`);
+    return undefined;
+  };
+  for (const [t, members] of Object.entries(r.tiers)) members.forEach((m) => model(`tiers.${t}`, m));
+  const resolve = (where: string, chain: string[], cap?: Capability) => {
+    const ids = chain.flatMap((entry) => {
+      const tier = r.tiers[entry];
+      if (tier) {
+        const ids = tier
+          .map((m) => r.aliases[m] ?? m)
+          .filter((id) => !cap || byId.get(id)?.capabilities.includes(cap));
+        if (!ids.length) problems.push(`${where}: tier ${entry} has no model with ${cap}`);
+        return ids;
+      }
+      const id = model(where, entry);
+      if (id && cap && !byId.get(id)!.capabilities.includes(cap)) {
+        problems.push(`${where}: ${entry} does not have ${cap}`);
+        return [];
+      }
+      return id ? [id] : [];
+    });
+    return [...new Set(ids)];
+  };
+  const capabilities = Object.fromEntries(
+    Object.entries(r.capabilities).map(([cap, chain]) => [
+      cap,
+      resolve(`capabilities.${cap}`, chain, cap as Capability),
+    ]),
+  );
+  const tasks = Object.fromEntries(
+    Object.entries(r.tasks).map(([t, chain]) => [t, resolve(`tasks.${t}`, chain)]),
+  );
   for (const id of Object.keys(r.budgets?.models ?? {}))
     if (!byId.has(id)) problems.push(`budgets.models: unknown model ${id}`);
-  return problems;
+  if (problems.length) throw new Error(`${file}: ${[...new Set(problems)].join("; ")}`);
+  return { ...r, capabilities, tasks };
+}
+
+/** Parses one routing file and resolves it against the registry; throws with every problem. */
+export function parseRouting(text: string, models: Model[], file = "routing.yml"): Routing {
+  return resolveRouting(parseFile(text, file), models, file);
 }
 
 /** The project's override file: routing.yml in its factory home. */
 export const routingOverride = (home: string) => join(home, "routing.yml");
 
-/** The factory policy with the project's overrides (from `home`, when given) laid over it, entry by entry. */
+/**
+ * The factory policy with the project's overrides (from `home`, when given) laid over it, entry by entry, then
+ * resolved: an override may use the factory's aliases and tiers.
+ */
 export function loadRouting(root: string, home?: string): Routing {
   const models = loadRegistry(root);
   const file = join(root, "factory", "routing.yml");
-  const base = parseRouting(readFileSync(file, "utf8"), models, file);
+  const base = parseFile(readFileSync(file, "utf8"), file);
   const over = home && routingOverride(home);
-  if (!over || !existsSync(over)) return base;
-  const o = parseRouting(readFileSync(over, "utf8"), models, over);
-  return {
+  if (!over || !existsSync(over)) return resolveRouting(base, models, file);
+  const o = parseFile(readFileSync(over, "utf8"), over);
+  const merged: Routing = {
+    aliases: { ...base.aliases, ...o.aliases },
+    tiers: { ...base.tiers, ...o.tiers },
     capabilities: { ...base.capabilities, ...o.capabilities },
     tasks: { ...base.tasks, ...o.tasks },
     free_only: o.free_only ?? base.free_only,
@@ -81,6 +133,7 @@ export function loadRouting(root: string, home?: string): Routing {
       models: { ...base.budgets?.models, ...o.budgets?.models },
     },
   };
+  return resolveRouting(merged, models, `${file} with ${over}`);
 }
 
 /** The ordered models for a call: the task's list when there is one, else the capability's. */

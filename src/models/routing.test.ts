@@ -42,6 +42,21 @@ describe("parseRouting", () => {
       /budgets\.models: unknown/,
     ],
     ["a negative budget", { budgets: { model_daily_usd: -1 } }, /budgets\.model_daily_usd/],
+    ["an alias to an unknown model", { aliases: { x: "vendor/nope" } }, /aliases\.x: unknown model/],
+    ["an unknown model in a tier", { tiers: { cheap: ["vendor/nope"] } }, /tiers\.cheap: unknown model/],
+    ["a tier inside a tier", { tiers: { a: [OPUS], b: ["a"] } }, /tiers\.b: unknown model a/],
+    ["a name used for an alias and a tier", { aliases: { a: OPUS }, tiers: { a: [OPUS] } }, /a: both/],
+    ["an alias name with a slash", { aliases: { "v/x": OPUS } }, /aliases/],
+    [
+      "a tier with no model for the capability",
+      { tiers: { t: [OPUS] }, capabilities: { speech: ["t"] } },
+      /tier t has no model with speech/,
+    ],
+    [
+      "an alias without the capability",
+      { aliases: { o: OPUS }, capabilities: { speech: ["o"] } },
+      /o does not have speech/,
+    ],
     ["an unknown field", { fallback: [] }, /fallback/],
   ])("rejects %s", (_why, routing, error) => {
     expect(() => parseRouting(stringify(routing), models)).toThrow(error);
@@ -86,7 +101,7 @@ describe("free-only and budgets", () => {
   });
 
   it("FACTORY_FREE_ONLY beats routing.yml", () => {
-    const r = { capabilities: {}, tasks: {}, free_only: true };
+    const r = { aliases: {}, tiers: {}, capabilities: {}, tasks: {}, free_only: true };
     expect(freeOnly(r, {})).toEqual({ on: true, from: "routing.yml" });
     expect(freeOnly(r, { FACTORY_FREE_ONLY: "0" })).toEqual({ on: false, from: "FACTORY_FREE_ONLY" });
     expect(freeOnly({ ...r, free_only: undefined }, { FACTORY_FREE_ONLY: "true" })).toEqual({
@@ -94,5 +109,43 @@ describe("free-only and budgets", () => {
       from: "FACTORY_FREE_ONLY",
     });
     expect(freeOnly({ ...r, free_only: undefined }, {}).on).toBe(false);
+  });
+});
+
+describe("tiers and aliases", () => {
+  const SONNET = "anthropic/claude-sonnet-5.6";
+  const GPT = "openai/gpt-6.2-sol";
+  const policy = {
+    aliases: { opus: OPUS, sonnet: SONNET, haiku: HAIKU },
+    tiers: { strong: ["opus", GPT], cheap: ["haiku", MISTRAL] },
+    capabilities: { coding: ["sonnet", "strong"], docs: ["cheap"] },
+    tasks: { notes: [MISTRAL, "cheap"] },
+  };
+
+  it("resolve to concrete models; a list can end in a tier, without duplicates", () => {
+    const r = parseRouting(stringify(policy), models);
+    expect(modelsFor(r, "coding")).toEqual([SONNET, OPUS, GPT]);
+    expect(modelsFor(r, "docs", "notes")).toEqual([MISTRAL, HAIKU]);
+  });
+
+  it("keep only a tier's models that have the capability", () => {
+    const r = parseRouting(stringify({ ...policy, capabilities: { tests: ["strong", "cheap"] } }), models);
+    expect(modelsFor(r, "tests")).toEqual([OPUS, GPT, HAIKU]); // mistral-5-flash has no tests
+  });
+
+  it("an unknown name in a list fails", () => {
+    const bad = { ...policy, capabilities: { planning: ["haiku-less", "strong"] } };
+    expect(() => parseRouting(stringify(bad), models)).toThrow(
+      /capabilities\.planning: unknown model haiku-less/,
+    );
+  });
+
+  it("an override can use the factory's aliases and tiers", () => {
+    const r = loadRouting(root, homeWith({ capabilities: { coding: ["sonnet", "free"] } }));
+    expect(modelsFor(r, "coding")).toEqual([
+      SONNET,
+      "z-ai/glm-5.3:free",
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
+    ]);
   });
 });
