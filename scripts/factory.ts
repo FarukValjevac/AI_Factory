@@ -76,29 +76,12 @@ import {
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { askOwner, askOwnerBatch, notifyOwner } from "../src/decisions/ask.js";
-import { escapeHtml } from "../src/decisions/card.js";
-import { transcribeVoice, transcriptMessage } from "../src/telegram/voice.js";
+
 import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
 import { classify, loadHomePolicy } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv, type TelegramConfig } from "../src/telegram/client.js";
-import {
-  ackInbox,
-  addToInbox,
-  classifyIncoming,
-  ensureSpool,
-  HELP_TEXT,
-  handOver,
-  hubAlive,
-  parseUsage,
-  spoolDir,
-  spoolGetUpdates,
-  spoolUpdate,
-  unacked,
-  usageAlerts,
-  usageSummary,
-  writeHeartbeat,
-} from "../src/telegram/hub.js";
+import { ackInbox, ensureSpool, hubAlive, spoolDir, spoolGetUpdates } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadSelfcheck, selfcheck, selfcheckFile } from "../src/selfcheck/selfcheck.js";
 import { checksSummary, runChecks, type CheckResult } from "../src/audit/checks.js";
@@ -120,21 +103,7 @@ import { changedFiles, holdoutDir, loadAcceptance, runAcceptance } from "../src/
 import { evidenceLines, finalAcceptance, mergeCard } from "../src/acceptance/final.js";
 import { criteriaOutcome, parseCriteria, readCriteriaReport } from "../src/jobs/criteria.js";
 import { protectedFolderWarning, WEEKLY_LABEL, weeklyCron, weeklyPlist } from "../src/schedule/weekly.js";
-import {
-  closeQuestion,
-  findingHtml,
-  freshFindings,
-  jobsText,
-  loadWatchState,
-  openQuestion,
-  readJobs,
-  saveWatchState,
-  wakeLine,
-  watch,
-  WATCH_EVERY_MS,
-  type OpenPull,
-  type WatchProject,
-} from "../src/watchdog/watchdog.js";
+import { closeQuestion, openQuestion, type WatchProject } from "../src/watchdog/watchdog.js";
 import { loadActivation } from "../src/config/activation.js";
 import {
   CAPABILITIES,
@@ -147,6 +116,7 @@ import { freeOnly, loadRouting } from "../src/models/routing.js";
 import { attachFile, mediaDir, saveImages } from "../src/models/media.js";
 import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js";
 import { haikuOnSubscription, shortenReport } from "../src/jobs/digest.js";
+import { runListen } from "../src/telegram/listen.js";
 import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
 import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
 import { currentPreview, startPreview, stopPreview } from "../src/preview/preview.js";
@@ -154,7 +124,7 @@ import { FACTORY_VERSION } from "../src/version.js";
 import { closesIssue, jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
 import { checksFor, planDepths } from "../src/jobs/depth.js";
 import { parseComposeLs } from "../src/jobs/hygiene.js";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
 import type { PermissionRequest } from "../src/decisions/permission.js";
@@ -919,189 +889,27 @@ switch (command) {
       console.error(`Another hub is running (heartbeat in ${dir}/hub.json).`);
       process.exit(1);
     }
-    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const say = (html: string) => tg.sendMessage(html).catch((e: Error) => console.error(e.message));
-    const readUsage = (): string | undefined => {
-      const r = spawnSync("claude", ["-p", "/usage", "--output-format", "json", "--no-session-persistence"], {
-        cwd: dir,
-        encoding: "utf8",
-        timeout: 120_000,
-      });
-      try {
-        return r.status === 0 ? (JSON.parse(r.stdout) as { result?: string }).result : undefined;
-      } catch {
-        return undefined;
-      }
-    };
-    const bin = cliPath();
-    // The watchdog's view of the register: every project with a home; collisions only where work goes on.
-    const watched = (): WatchProject[] => {
-      try {
-        return loadRegister(register()).map((p) => ({
-          name: p.name,
-          repo: p.repo,
-          home: join(homesBase(), p.name),
-          collisions: p.status === "in_progress" || p.status === "paused",
-        }));
-      } catch (e) {
-        console.error((e as Error).message);
-        return [];
-      }
-    };
-    const openPulls = (repo: string): OpenPull[] | undefined => {
-      const r = spawnSync(
-        "gh",
-        ["pr", "list", "-R", repo, "--state", "open", "--limit", "50", "--json", "number,baseRefName,files"],
-        { encoding: "utf8", timeout: 60_000 },
-      );
-      try {
-        return r.status === 0 ? (JSON.parse(r.stdout) as OpenPull[]) : undefined;
-      } catch {
-        return undefined;
-      }
-    };
-    // Collisions count only between pull requests into the default branch; it rarely changes, so it is read once.
-    const defaults = new Map<string, string>();
-    const defaultBranch = (repo: string): string | undefined => {
-      if (!defaults.has(repo)) {
-        const r = spawnSync(
-          "gh",
-          ["repo", "view", repo, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"],
-          {
-            encoding: "utf8",
-            timeout: 30_000,
-          },
-        );
-        if (r.status === 0 && r.stdout.trim()) defaults.set(repo, r.stdout.trim());
-      }
-      return defaults.get(repo);
-    };
-    const watchState = loadWatchState(dir);
-    let lastWatch = 0;
-    const alerted = new Set<string>();
-    const stalled = new Set<number>();
-    let usageFailed = false;
-    let lastUsage = 0;
-    let offset = 0;
-    // Transcripts waiting for the owner's tap, by voice message id; kept in memory, so a restart expires them.
-    const transcripts = new Map<number, string>();
-    console.log("HUB listening");
-    // A newer bundle (an update or rebuild) takes over from this hub, so merged fixes reach it without a manual restart.
-    const builtAt = existsSync(bin) ? statSync(bin).mtimeMs : undefined;
-    for (;;) {
-      if (builtAt !== undefined && existsSync(bin) && statSync(bin).mtimeMs !== builtAt) {
-        console.log("HUB restarting on the updated factory");
-        await handOver(dir, tg, offset, () =>
-          spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-            detached: true,
-            stdio: "inherit",
-          }).unref(),
-        );
-        process.exit(0);
-      }
-      const now = new Date();
-      writeHeartbeat(dir, now);
-      let batch;
-      try {
-        batch = await tg.getUpdates(offset, 25);
-      } catch (e) {
-        console.error((e as Error).message);
-        await sleep(5000);
-        continue;
-      }
-      offset = batch.nextOffset;
-      for (const u of batch.updates) {
-        spoolUpdate(dir, u);
-        const c = classifyIncoming(u);
-        if (c.kind === "prompt") {
-          const item = addToInbox(dir, c.text, new Date());
-          console.log(`PROMPT ${item.id} ${JSON.stringify(item.text)}`);
-          await say(`📥 Passed to Claude (prompt ${item.id}).`);
-        } else if (c.kind === "voice") {
-          try {
-            const text = await transcribeVoice(
-              tg,
-              (call) => routerFromEnv(factoryRoot()).chat(call),
-              c.fileId,
-            );
-            if (!text) throw new Error("empty transcript");
-            transcripts.set(c.messageId, text);
-            const m = transcriptMessage(c.messageId, text);
-            await tg.sendMessage(m.html, m.markup);
-          } catch (e) {
-            await say(
-              `Could not transcribe the voice message: ${escapeHtml((e as Error).message.slice(0, 300))}`,
-            );
-          }
-        } else if (c.kind === "voice-answer") {
-          const text = transcripts.get(c.voiceId);
-          transcripts.delete(c.voiceId);
-          if (c.messageId) await tg.clearButtons(c.messageId).catch(() => undefined);
-          if (text && c.send) {
-            const item = addToInbox(dir, text, new Date());
-            console.log(`PROMPT ${item.id} ${JSON.stringify(item.text)}`);
-            await tg
-              .answerCallback(c.callbackId, `Passed to Claude (prompt ${item.id})`)
-              .catch(() => undefined);
-          } else {
-            const why = text ? "Discarded" : "This transcript has expired: send the voice message again";
-            await tg.answerCallback(c.callbackId, why).catch(() => undefined);
-          }
-        } else if (c.kind === "command" && c.name === "help") {
-          await say(HELP_TEXT);
-        } else if (c.kind === "command" && c.name === "usage") {
-          const t = readUsage();
-          await say(
-            t
-              ? `<pre>${escapeHtml(usageSummary(t))}</pre>`
-              : "Could not read the usage: is Claude Code logged in?",
-          );
-        } else if (c.kind === "command" && c.name === "jobs") {
-          const now = new Date();
-          await say(
-            jobsText(
-              watched().flatMap((p) => readJobs(p.home, p.name, p.repo)),
-              now,
-            ),
-          );
-        } else if (c.kind === "command" && c.name === "status") {
-          const r = spawnSync(process.execPath, [bin, "status"], {
-            cwd: root,
-            encoding: "utf8",
-            timeout: 120_000,
-          });
-          await say(`<pre>${escapeHtml((r.stdout || r.stderr || "no projects").slice(0, 3500))}</pre>`);
-        }
-      }
-      for (const i of unacked(dir, new Date(), 5 * 60_000)) {
-        if (stalled.has(i.id)) continue;
-        stalled.add(i.id);
-        await say(
-          `⏳ Claude has not picked up your message (prompt ${i.id}) for 5 minutes: the session may have stopped or be busy. /usage shows whether the limit is the reason.`,
-        );
-      }
-      if (Date.now() - lastWatch > WATCH_EVERY_MS) {
-        lastWatch = Date.now();
+    await runListen({
+      tg,
+      dir,
+      root,
+      bin: cliPath(),
+      chat: (call) => routerFromEnv(factoryRoot()).chat(call),
+      projects: (): WatchProject[] => {
         try {
-          const found = watch(watched(), watchState, { now: new Date(), openPulls, defaultBranch });
-          for (const f of freshFindings(found, watchState)) {
-            if (f.wake) console.log(wakeLine(f));
-            if (f.telegram) await say(findingHtml(f));
-          }
-          saveWatchState(dir, watchState);
+          return loadRegister(register()).map((p) => ({
+            name: p.name,
+            repo: p.repo,
+            home: join(homesBase(), p.name),
+            collisions: p.status === "in_progress" || p.status === "paused",
+          }));
         } catch (e) {
-          console.error(`watchdog: ${(e as Error).message}`);
+          console.error((e as Error).message);
+          return [];
         }
-      }
-      if (Date.now() - lastUsage > 20 * 60_000) {
-        lastUsage = Date.now();
-        const t = readUsage();
-        if (!t && !usageFailed)
-          await say("⚠️ Could not read the Claude usage: Claude Code may not be running or logged in.");
-        usageFailed = !t;
-        for (const a of t ? usageAlerts(parseUsage(t), alerted) : []) await say(escapeHtml(a));
-      }
-    }
+      },
+    });
+    break;
   }
   case "inbox-ack": {
     const id = Number(args[0]);
