@@ -61,18 +61,7 @@ import {
   searchLibrary,
 } from "../src/agents/library.js";
 import { keepAwake } from "../src/power/keep-awake.js";
-import {
-  closeSync,
-  existsSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { askOwner, askOwnerBatch, notifyOwner } from "../src/decisions/ask.js";
@@ -100,8 +89,7 @@ import {
   renderReport,
 } from "../src/audit/report.js";
 import { changedFiles, holdoutDir, loadAcceptance, runAcceptance } from "../src/acceptance/acceptance.js";
-import { evidenceLines, finalAcceptance, mergeCard } from "../src/acceptance/final.js";
-import { criteriaOutcome, parseCriteria, readCriteriaReport } from "../src/jobs/criteria.js";
+
 import { protectedFolderWarning, WEEKLY_LABEL, weeklyCron, weeklyPlist } from "../src/schedule/weekly.js";
 import { closeQuestion, openQuestion, type WatchProject } from "../src/watchdog/watchdog.js";
 import { loadActivation } from "../src/config/activation.js";
@@ -115,15 +103,16 @@ import {
 import { freeOnly, loadRouting } from "../src/models/routing.js";
 import { attachFile, mediaDir, saveImages } from "../src/models/media.js";
 import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js";
-import { haikuOnSubscription, shortenReport } from "../src/jobs/digest.js";
+
 import { runListen } from "../src/telegram/listen.js";
+import { acceptJob, systemJobDeps, type Acceptance, type RunIssueContext } from "../src/jobs/run-issue.js";
 import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
 import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
 import { currentPreview, startPreview, stopPreview } from "../src/preview/preview.js";
 import { FACTORY_VERSION } from "../src/version.js";
-import { closesIssue, jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
+import { jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
 import { checksFor, planDepths } from "../src/jobs/depth.js";
-import { parseComposeLs } from "../src/jobs/hygiene.js";
+
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
@@ -559,191 +548,24 @@ switch (command) {
     const tgConfig = telegramConfigFromEnv();
     const tg = tgConfig ? tgClient(tgConfig) : undefined;
     const pending: Promise<unknown>[] = [];
+    const ctx: RunIssueContext = { root, home, repo: projectRepo(), gh, tg, pending };
     const result = runJob(
       { root, home, pluginDir: factoryRoot(), cli: cliPath(), agents, orchestrator: activation.orchestrator },
       { number: raw.number, title: raw.title, body: raw.body ?? "", url: raw.html_url },
       activation.budgets,
-      {
-        claude: (a, env, logFile, bin = "claude") => {
-          // stdout goes straight into the attempt log, so the watchdog sees the job's progress while it runs.
-          const fd = openSync(logFile, "w");
-          try {
-            spawnSync(bin, a, {
-              cwd: root,
-              env: { ...process.env, ...env },
-              stdio: ["ignore", fd, "inherit"],
-            });
-          } finally {
-            closeSync(fd);
-          }
-          return readFileSync(logFile, "utf8");
-        },
-        findPullRequest: (issue) => {
-          // Read-only: the job's final pull request, open or merged into the default branch (task pull requests
-          // into the job's own branch do not count).
-          const base = (JSON.parse(gh("repos/{owner}/{repo}")) as { default_branch: string }).default_branch;
-          const pulls = JSON.parse(
-            gh(`repos/{owner}/{repo}/pulls?state=all&base=${encodeURIComponent(base)}&per_page=100`),
-          ) as { html_url: string; body: string | null; state: string; merged_at: string | null }[];
-          return pulls.find((p) => (p.state === "open" || p.merged_at) && closesIssue(p.body, issue))
-            ?.html_url;
-        },
-        updateIssue: (issue, body, comment) => {
-          gh(`repos/{owner}/{repo}/issues/${issue}`, "-X", "PATCH", "-f", `body=${body}`);
-          if (comment) gh(`repos/{owner}/{repo}/issues/${issue}/comments`, "-f", `body=${comment}`);
-        },
-        notify: (event, text) => {
-          console.error(text);
-          if (tg && classify(loadHomePolicy(home), event).class !== "never")
-            pending.push(
-              // The end-of-job report is shortened by Haiku on the subscription; anything else goes as it is.
-              (event === "run_finished" || event === "budget_warning"
-                ? shortenReport(text, haikuOnSubscription)
-                : Promise.resolve(text)
-              ).then((t) => notifyOwner(tg, event, t, projectRepo())),
-            );
-        },
-        now: () => new Date(),
-        // Compose projects of job helpers in worktrees (lesson 45); docker absent or unreadable: no cleanup.
-        docker: {
-          list: () => {
-            const r = spawnSync("docker", ["compose", "ls", "-a", "--format", "json"], {
-              encoding: "utf8",
-              timeout: 30_000,
-            });
-            return r.status === 0 ? parseComposeLs(r.stdout) : undefined;
-          },
-          down: (name) => {
-            spawnSync("docker", ["compose", "-p", name, "down", "-v"], { stdio: "ignore", timeout: 180_000 });
-          },
-        },
-        realRoot: realpathSync(root),
-        // The main checkout's state after the run (lesson 46): read-only.
-        checkout: () => {
-          const git = (...a: string[]) => {
-            const r = spawnSync("git", a, { cwd: root, encoding: "utf8" });
-            if (r.status !== 0) throw new Error(r.stderr.trim());
-            return r.stdout;
-          };
-          const head = spawnSync("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], {
-            cwd: root,
-            encoding: "utf8",
-          });
-          const defaultBranch =
-            head.status === 0
-              ? head.stdout.trim().replace(/^origin\//, "")
-              : (JSON.parse(gh("repos/{owner}/{repo}")) as { default_branch: string }).default_branch;
-          return {
-            branch: git("rev-parse", "--abbrev-ref", "HEAD").trim(),
-            defaultBranch,
-            porcelain: git("status", "--porcelain"),
-          };
-        },
-      },
+      systemJobDeps(ctx),
       activation.jobs.extra_allowed_tools,
     );
     // Final acceptance (#254): check the job's pull request on a fresh copy and get the merge decided.
-    let acceptance: { passed: boolean; merged: boolean; evidence: string[]; decision?: string } | undefined;
+    let acceptance: Acceptance | undefined;
     const prNumber = Number(/\/pull\/(\d+)/.exec(result.pullRequest ?? "")?.[1]);
-    if (result.status === "done" && prNumber && !args.includes("--no-accept")) {
-      try {
-        const git = (...a: string[]) => {
-          const r = spawnSync("git", a, { cwd: root, encoding: "utf8" });
-          if (r.status !== 0) throw new Error(`git ${a[0]} failed: ${r.stderr.trim()}`);
-          return r.stdout.trim();
-        };
-        const defaultBranch = (JSON.parse(gh("repos/{owner}/{repo}")) as { default_branch: string })
-          .default_branch;
-        git("fetch", "-q", "origin", defaultBranch);
-        git("fetch", "-q", "origin", `pull/${prNumber}/head`);
-        const sha = git("rev-parse", "FETCH_HEAD");
-        const body = raw.body ?? "";
-        const crit = criteriaOutcome(body, readCriteriaReport(join(homePaths.jobs(home), String(n))));
-        const boxes = parseCriteria(body);
-        const holdout = holdoutDir(projectName(root, register()));
-        const report = finalAcceptance({
-          root,
-          sha,
-          base: `origin/${defaultBranch}`,
-          link: activation.jobs.final_link,
-          check: activation.jobs.final_check,
-          checkTimeoutSeconds: activation.jobs.final_check_timeout_seconds,
-          holdout: existsSync(join(holdout, "scenarios.yml"))
-            ? { dir: holdout, cfg: loadAcceptance(holdout) }
-            : undefined,
-          criteria: { ...crit, total: boxes.length, alreadyTicked: boxes.filter((b) => b.checked).length },
-          evidenceDir: join(homePaths.runs(home), `${n}-acceptance-${Date.now()}`),
-          criteriaFile: join(homePaths.jobs(home), String(n), "criteria.json"),
-        });
-        const evidence = evidenceLines(report);
-        const merge = () =>
-          spawnSync("gh", ["pr", "merge", String(prNumber), "--squash", "--delete-branch"], {
-            cwd: root,
-            encoding: "utf8",
-          }).status === 0;
-        const policy = classify(loadHomePolicy(home), "merge_to_main");
-        acceptance = {
-          passed: report.passed,
-          merged: false,
-          evidence: [...evidence, `Evidence: ${report.evidence}`],
-        };
-        if (policy.class === "ask") {
-          if (tg) {
-            const card = mergeCard(
-              { number: n, title: raw.title },
-              { number: prNumber, url: result.pullRequest as string },
-              report,
-              result.costUsd,
-            );
-            // While the card waits, the watchdog knows the run waits for the owner, not that it is stuck.
-            const question = openQuestion(home, card.title, new Date());
-            let answer;
-            try {
-              answer = await askOwner(tg, card, {
-                timeoutMinutes: policy.timeoutMinutes,
-                repo: projectRepo(),
-              });
-            } finally {
-              closeQuestion(question);
-            }
-            logDecision(home, card, answer, "telegram");
-            acceptance.decision = answer.status === "answered" ? answer.option : answer.status;
-            if (answer.status === "answered" && answer.index === 0) acceptance.merged = merge();
-          } else {
-            acceptance.decision = "no_telegram";
-          }
-        } else if (report.passed) {
-          // The owner's policy leaves merging to the factory: only a fully passed acceptance merges.
-          acceptance.merged = merge();
-          if (tg)
-            pending.push(
-              notifyOwner(
-                tg,
-                "run_finished",
-                `#${n} accepted and merged (#${prNumber}).\n${evidence.join("\n")}`,
-                projectRepo(),
-              ),
-            );
-        } else if (tg) {
-          pending.push(
-            notifyOwner(
-              tg,
-              "job_stopped",
-              `#${n}: not merged, acceptance failed (#${prNumber}).\n${evidence.join("\n")}`,
-              projectRepo(),
-            ),
-          );
-        }
-      } catch (e) {
-        acceptance = {
-          passed: false,
-          merged: false,
-          evidence: [`Acceptance could not run: ${(e as Error).message}`],
-        };
-        if (tg)
-          pending.push(notifyOwner(tg, "job_stopped", `#${n}: ${acceptance.evidence[0]}`, projectRepo()));
-      }
-    }
+    if (result.status === "done" && prNumber && !args.includes("--no-accept"))
+      acceptance = await acceptJob(
+        { ...ctx, holdout: holdoutDir(projectName(root, register())), activation },
+        raw,
+        result,
+        prNumber,
+      );
     if (tg && result.status !== "done" && result.status !== "paused") {
       const hint = result.costUsd === 0 ? " Cost $0: likely the Claude usage limit; send /usage." : "";
       pending.push(
