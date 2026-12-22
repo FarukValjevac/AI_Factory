@@ -70,15 +70,12 @@ if (merge && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
   let why;
   if ([repo, target].some((v) => v?.includes("$")))
     why = "write the pull request and repository out, without variables";
-  else
+  else {
+    const dir = cd ? resolve(cwd, cd[1].replace(/^["']|["']$/g, "")) : cwd;
+    const gh = (...a) =>
+      execFileSync("gh", a, { cwd: dir, encoding: "utf8", timeout: 30_000, stdio: "pipe" }).trim();
     try {
-      // Exit code 0: every check finished and none failed.
-      execFileSync("gh", args, {
-        cwd: cd ? resolve(cwd, cd[1].replace(/^["']|["']$/g, "")) : cwd,
-        encoding: "utf8",
-        timeout: 30_000,
-        stdio: "pipe",
-      });
+      gh(...args); // exit code 0: every check finished and none failed
     } catch (e) {
       why =
         e.status === 8
@@ -86,7 +83,28 @@ if (merge && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
           : String(e.stderr || "")
               .trim()
               .split("\n")[0] || "a check failed or could not be read";
+      // A run started by hand (release pull requests) is not listed there, only on the commit.
+      if (/^no checks reported/.test(why))
+        try {
+          const view = gh(
+            "pr",
+            "view",
+            ...args.slice(2),
+            "--json",
+            "headRefOid,url",
+            "-q",
+            '.url + " " + .headRefOid',
+          );
+          const [, name, sha] = /github\.com\/([^/]+\/[^/]+)\/pull\/\d+ (\w+)$/.exec(view) ?? [];
+          const runs = gh("api", `repos/${name}/commits/${sha}/check-runs`, "-q", ".check_runs[].conclusion");
+          const results = runs.split("\n");
+          if (results.includes("success") && results.every((r) => /^(success|neutral|skipped)$/.test(r)))
+            why = undefined;
+        } catch {
+          // Unknown stays blocked.
+        }
     }
+  }
   if (why) {
     process.stderr.write(
       `Blocked: no merge before every GitHub check is green (${why}). ` +
