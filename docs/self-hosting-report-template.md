@@ -20,7 +20,7 @@ and the recommendation are yours. Submit that folder as a pull request.
 ## Results
 
 Throughput is output tokens per second over the whole set, one request at a time. API cost per case prices the
-local run's own tokens at the reference's prices in `factory/models.yml`.
+local run's own tokens at the reference's prices (`--reference`).
 
 | Capability | Local score | API score | Avg latency | Output tok/s | Tokens/hour | GPU $/case | API $/case | Break-even load |
 | ---------- | ----------- | --------- | ----------- | ------------ | ----------- | ---------- | ---------- | --------------- |

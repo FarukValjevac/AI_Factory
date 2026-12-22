@@ -43,8 +43,11 @@ export interface BreakEven {
   breakEvenPerHour?: number;
 }
 
+/** The API model a local one is compared with. */
+export type Reference = Pick<Model, "id" | "price" | "evals">;
+
 /** The numbers of one set (docs/self-hosting-benchmark.md, Break-even): G is the GPU cost per hour in USD. */
-export function breakEven(run: CapRun, gpuUsdHour: number, reference?: Model): BreakEven {
+export function breakEven(run: CapRun, gpuUsdHour: number, reference?: Reference): BreakEven {
   const score = scoreModels(run.results)[0];
   const cases = run.results.length;
   const input = run.results.reduce((n, r) => n + (r.input ?? 0), 0);
@@ -70,7 +73,7 @@ export function breakEven(run: CapRun, gpuUsdHour: number, reference?: Model): B
 const usd = (n?: number) => (n === undefined ? "n/a" : `$${n < 0.01 ? n.toFixed(5) : n.toFixed(2)}`);
 
 /** One row of the report's results table. */
-export function reportRow(run: CapRun, gpuUsdHour: number, reference?: Model): string {
+export function reportRow(run: CapRun, gpuUsdHour: number, reference?: Reference): string {
   const b = breakEven(run, gpuUsdHour, reference);
   const api = reference?.evals[run.cap];
   const load =
@@ -101,7 +104,7 @@ export function fillReport(
   fields: Record<string, string>,
   runs: CapRun[],
   gpuUsdHour: number,
-  reference?: Model,
+  reference?: Reference,
 ): string {
   const all: Record<string, string> = {
     ...fields,

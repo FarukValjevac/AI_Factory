@@ -139,6 +139,10 @@ export function loadRouting(root: string, home?: string): Routing {
 /** The ordered models for a call: the task's list when there is one, else the capability's. */
 export function modelsFor(r: Routing, capability: Capability, task?: string): string[] {
   const chain = (task && r.tasks[task]) || r.capabilities[capability];
+  if (!chain && capability === "image_generation")
+    throw new Error(
+      "Image generation is off: it needs a paid model, and the factory only uses your coding agent's own models",
+    );
   if (!chain)
     throw new Error(`No models routed for ${task ? `task ${task} or ` : ""}capability ${capability}`);
   return chain;

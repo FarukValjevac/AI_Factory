@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import type { RunOptions } from "../evals/run.js";
 import type { Task } from "../evals/task.js";
 import type { CallUsage } from "../usage/stream.js";
-import type { ChatResult } from "../models/gateway.js";
+import type { ModelProvider } from "../models/gateway.js";
 
 export const EVAL_PROMPT = `EVAL RUN. The owner cannot be reached: no Telegram, no GitHub, no pushes, no network installs.
 Work in this local git repository. Create a branch for the task and commit your work there.
@@ -36,8 +36,8 @@ export interface Runtime {
   bin: string;
   /** This agent's model for each level. Absent: the agent has no fixed models (opencode takes any). */
   tiers?: Record<Tier, string>;
-  /** One question, one answer, on the agent's own login: no tools and no project. */
-  ask?(model: string, prompt: string): Promise<ChatResult>;
+  /** One question, one answer, on the agent's own login: no tools and no project. Gets the agent's model name. */
+  ask?: ModelProvider["chat"];
   args(task: Task, opts: RunOptions, work: string): string[];
   /** Extra environment for the run (guards, keys); may write files under the workdir's .factory/. */
   env?(work: string): Record<string, string>;

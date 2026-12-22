@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { TIERS } from "../runtimes/runtime.js";
 
 export const CAPABILITIES = [
   "planning",
@@ -32,8 +33,11 @@ const ModelSchema = z
   .object({
     /** The provider's model id, e.g. `anthropic/claude-sonnet-4.5`. */
     id: z.string().regex(/^[\w.~-]+\/[\w.:~/-]+$/, "id must be <vendor>/<model>"),
-    /** `local`: a model on the person's own OpenAI-compatible server (FACTORY_LOCAL_BASE_URL), id `local/<name>`. */
-    provider: z.enum(["openrouter", "local"]),
+    /**
+     * `local`: a model on the person's own OpenAI-compatible server (FACTORY_LOCAL_BASE_URL), id `local/<name>`.
+     * `host`: the project's coding agent, id `host/<level>` (host.ts).
+     */
+    provider: z.enum(["openrouter", "local", "host"]),
     capabilities: z.array(Capability).min(1),
     paid: z.boolean(),
     /** USD per million tokens; `request` is USD per call for models priced per request. */
@@ -89,8 +93,26 @@ export function parseRegistry(text: string, file = "models.yml"): Model[] {
 
 export function loadRegistry(root: string, env: NodeJS.ProcessEnv = process.env): Model[] {
   const file = join(root, "factory", "models.yml");
-  return [...parseRegistry(readFileSync(file, "utf8"), file), ...localModels(env)];
+  return [...HOST_MODELS, ...parseRegistry(readFileSync(file, "utf8"), file), ...localModels(env)];
 }
+
+/**
+ * The project's coding agent at each level. Not `paid`: it runs on the owner's subscription. The agent works in the
+ * project anyway, so it may see project data. Audio is missing: Claude Code takes none.
+ */
+const HOST_MODELS: Model[] = TIERS.map((tier) =>
+  ModelSchema.parse({
+    id: `host/${tier}`,
+    provider: "host",
+    capabilities: CAPABILITIES.filter((c) => c !== "speech" && c !== "image_generation"),
+    paid: false,
+    price: { input: 0, output: 0 },
+    context: 1_000_000,
+    privacy: "no_training",
+    source: "https://code.claude.com/docs/en/model-config",
+    data_terms: "https://code.claude.com/docs/en/data-usage",
+  }),
+);
 
 /**
  * The models on a local OpenAI-compatible server (Ollama, vLLM, LM Studio): FACTORY_LOCAL_BASE_URL, and the
@@ -128,7 +150,9 @@ export const withCapability = (models: Model[], cap?: Capability) =>
 /** One line per model, for `factory models`. */
 export function modelLine(m: Model): string {
   const price = !m.paid
-    ? "free"
+    ? m.provider === "host"
+      ? "on your agent's plan"
+      : "free"
     : m.price.request !== undefined
       ? `$${m.price.request} per request`
       : `$${m.price.input}/$${m.price.output} per M in/out`;

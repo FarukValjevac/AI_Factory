@@ -4,7 +4,7 @@ Where the AI Factory is going and in what order. What it can do today is in the 
 
 ## Vision
 
-Many products built in parallel by many agents, steered through one entry orchestrator. Each task goes to the model that does it best: coding, reviewing, planning, images, voice, summaries, translations. Models are paid or free per task, reached through [OpenRouter](https://openrouter.ai) today, and later include large open-weight models on servers of our own, once measurements show that owning them pays off.
+Many products built in parallel by many agents, steered through one entry orchestrator. Each task goes to the model that does it best: coding, reviewing, planning, images, voice, summaries, translations. The models are those of the coding agent the owner already pays for, plus free ones where nothing private is involved, and later include large open-weight models on servers of our own, once measurements show that owning them pays off.
 
 This is a direction, not a fixed target. A number such as 100 products with 50 agents is a useful picture of the scale the design has to allow, not a promise or a deadline.
 

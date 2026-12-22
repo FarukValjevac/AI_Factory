@@ -79,25 +79,40 @@ describe("factory delegate", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("The green button is cut off at the right edge.\n");
     const line = JSON.parse(readFileSync(r.log, "utf8").trim()) as Record<string, unknown>;
-    // The first model in routing.yml's image_understanding list (sonnet).
-    expect(line).toMatchObject({ capability: "image_understanding", model: "anthropic/claude-sonnet-5.6" });
+    // The first model in routing.yml's image_understanding list.
+    expect(line).toMatchObject({ capability: "image_understanding", model: "host/mid" });
   });
 
-  it("saves a generated image with its prompt, outside the project, and logs the call", () => {
-    const r = delegate(["image_generation"], "a flat green app icon");
-    expect(r.status).toBe(0);
-    const media = join(r.dir, ".local", "state", "ai-factory", "media");
-    const png = r.stdout.trim(); // the fake answers a PNG
-    expect(png.startsWith(media) && png.endsWith(".png")).toBe(true);
-    expect(readFileSync(png).subarray(1, 4).toString()).toBe("PNG");
-    expect(readFileSync(png.replace(/\.png$/, ".prompt.txt"), "utf8")).toBe("a flat green app icon");
-    expect(readdirSync(r.project)).toEqual([]);
-    const line = JSON.parse(readFileSync(r.log, "utf8").trim()) as Record<string, unknown>;
-    expect(line).toMatchObject({
-      capability: "image_generation",
-      model: "google/gemini-nano-banana-3",
-      costUsd: 0,
+  it("says why image generation and voice are off", () => {
+    const image = delegate(["image_generation"], "a flat green app icon");
+    expect(image.status).toBe(1);
+    expect(image.stderr).toContain("Image generation is off: it needs a paid model");
+    const voice = delegate(["speech"], "Transcribe this");
+    expect(voice.status).toBe(1);
+    expect(voice.stderr).toContain("FACTORY_VOICE=1");
+  });
+
+  it("runs on the coding agent without an OpenRouter key", () => {
+    const dir = mkdtempSync(join(tmpdir(), "delegate-host-"));
+    const event = {
+      type: "result",
+      result: "Two tests failed.",
+      usage: { input_tokens: 3 },
+      total_cost_usd: 0.001,
+    };
+    writeFileSync(
+      join(dir, "claude"),
+      `#!/bin/sh\ncat > "${join(dir, "stdin")}"\necho '{"type":"system"}'\necho '${JSON.stringify({ ...event, modelUsage: { "claude-stub": {} } })}'\n`,
+      { mode: 0o755 },
+    );
+    const r = spawnSync("node", [cli, "--project", dir, "delegate", "summaries"], {
+      input: "a build log",
+      encoding: "utf8",
+      env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir },
     });
+    expect(r.stderr).toMatch(/^delegate: claude-stub · 3 in/);
+    expect(r.stdout).toBe("Two tests failed.\n");
+    expect(readFileSync(join(dir, "stdin"), "utf8")).toContain("a build log");
   });
 
   it("rejects an unknown capability", () => {

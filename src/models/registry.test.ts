@@ -21,9 +21,10 @@ describe("factory/models.yml", () => {
     expect(() => loadRegistry(process.cwd())).not.toThrow();
   });
 
-  it("has at least two candidates for every capability", () => {
+  it("has a model for every capability except image generation, which is off", () => {
     const models = loadRegistry(process.cwd());
-    for (const cap of CAPABILITIES) expect(withCapability(models, cap).length, cap).toBeGreaterThanOrEqual(2);
+    const missing = CAPABILITIES.filter((cap) => !withCapability(models, cap).length);
+    expect(missing).toEqual(["image_generation"]);
   });
 });
 

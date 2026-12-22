@@ -1,6 +1,6 @@
 # Capabilities
 
-What a model can be asked to do. Every model in [factory/models.yml](../factory/models.yml) lists the capabilities it is a candidate for, and routing picks a model per capability. The list itself is `CAPABILITIES` in [src/models/registry.ts](../src/models/registry.ts); a test keeps this page in step with it.
+What a model can be asked to do. Every model in [factory/models.yml](../factory/models.yml) lists the capabilities it is a candidate for, and routing picks a model per capability: your coding agent for all text and image input, a paid model for `speech` when voice is switched on, and none for `image_generation`, which is off. The list itself is `CAPABILITIES` in [src/models/registry.ts](../src/models/registry.ts); a test keeps this page in step with it.
 
 Each capability has one example task and a note on what good output looks like, so an eval can score it.
 

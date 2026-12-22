@@ -98,7 +98,7 @@ import {
 } from "../src/models/registry.js";
 import { freeOnly, loadRouting } from "../src/models/routing.js";
 import { attachFile, mediaDir, saveImages } from "../src/models/media.js";
-import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js";
+import { routerFromEnv, RoutingError, spentToday, voiceOn } from "../src/models/router.js";
 
 import { runListen } from "../src/telegram/listen.js";
 import { runAudit } from "../src/audit/run.js";
@@ -910,7 +910,8 @@ switch (command) {
     const b = routing.budgets;
     console.log(
       `Model routing: free-only ${free.on ? "ON" : "off"} (${free.from})` +
-        ` · daily caps: $${b?.model_daily_usd ?? "none"} per paid model, $${b?.product_daily_usd ?? "none"} per product`,
+        ` · daily caps: $${b?.model_daily_usd ?? "none"} per paid model, $${b?.product_daily_usd ?? "none"} per product` +
+        ` · voice ${voiceOn() ? "on (paid)" : "off"}`,
     );
     const spent = Object.entries(spentToday(modelUsageLog()).models);
     console.log(

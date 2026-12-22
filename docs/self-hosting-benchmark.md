@@ -16,10 +16,10 @@ the day costs the same as one that is busy.
 
 ## Models
 
-Open-weight models that fit one GPU, picked per capability so each has a hosted counterpart in
-`factory/models.yml` to compare against:
+Open-weight models that fit one GPU, picked per capability so each has a hosted counterpart to
+compare against (pass its current price with `--reference <id>=<in>/<out>`):
 
-| Capability                         | Self-hosted candidate (examples)                                     | API reference in `factory/models.yml`                                                   |
+| Capability                         | Self-hosted candidate (examples)                                     | API reference                                                                           |
 | ---------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `summaries`, `translation`, `docs` | a Gemma or Qwen model in the 7–32B range                             | `anthropic/claude-haiku-5.5`, `mistralai/mistral-5-flash`                               |
 | `coding`, `tests` (agent tasks)    | the largest coding model the GPU holds (a Qwen coder, GLM, Devstral) | `anthropic/claude-sonnet-5.6`; the open model's own OpenRouter endpoint when one exists |
@@ -48,15 +48,15 @@ batches parallel requests); Ollama and LM Studio are fine for quality and single
 
 ## Metrics
 
-| Metric               | How                                                                                                        |
-| -------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Quality              | share of cases passed (the capability scorecard), and pass/fail of the agent tasks                         |
-| Latency              | milliseconds per case, average over the set (`ms` in `results.json`)                                       |
-| Throughput           | output tokens per second for the whole set: sum of output tokens / wall-clock time of the run              |
-| Tokens per hour      | (input + output tokens of the set) / wall-clock hours; with vLLM, also at 4 and 8 parallel requests        |
-| Cost per case on API | from the usage log, or (input × input price + output × output price) / 1 M with the prices in `models.yml` |
-| Cost per case on GPU | GPU cost per hour × wall-clock hours of the set / number of cases                                          |
-| Cache hit rate       | cached input tokens / input tokens, where the server reports them (vLLM prefix caching; Ollama does not)   |
+| Metric               | How                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------- |
+| Quality              | share of cases passed (the capability scorecard), and pass/fail of the agent tasks                       |
+| Latency              | milliseconds per case, average over the set (`ms` in `results.json`)                                     |
+| Throughput           | output tokens per second for the whole set: sum of output tokens / wall-clock time of the run            |
+| Tokens per hour      | (input + output tokens of the set) / wall-clock hours; with vLLM, also at 4 and 8 parallel requests      |
+| Cost per case on API | from the usage log, or (input × input price + output × output price) / 1 M with the reference's prices   |
+| Cost per case on GPU | GPU cost per hour × wall-clock hours of the set / number of cases                                        |
+| Cache hit rate       | cached input tokens / input tokens, where the server reports them (vLLM prefix caching; Ollama does not) |
 
 Run each set three times and report the median: the first run includes loading the model.
 
@@ -70,7 +70,7 @@ Run each set three times and report the median: the first run includes loading t
 
 ## Break-even
 
-With `G` the GPU cost per hour, `C` the API cost of one task (from `models.yml` prices and the task's tokens), and
+With `G` the GPU cost per hour, `C` the API cost of one task (from the reference's prices and the task's tokens), and
 `N` the tasks per hour the GPU can do at the measured throughput:
 
 - GPU cost per task at full load: `G / N`. Self-hosting is cheaper per task only if `G / N < C`.
