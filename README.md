@@ -89,7 +89,17 @@ Requires [Claude Code](https://code.claude.com) and the [GitHub CLI](https://cli
 /plugin install factory@ai-factory
 ```
 
-Then, in a project: `/factory:init` (its factory home, outside the repository), `/factory:kickoff` (the formalities, and an audit of existing code) and `/factory:start <request>`. To always have the newest version, switch auto-update on once: `/plugin`, **Marketplaces**, `ai-factory`, **Enable auto-update** (Claude Code leaves it off for plugins from GitHub). A project's settings follow new defaults by themselves; what you changed stays.
+Then everything runs from the Claude session, in the project's folder:
+
+| Command                    | What it does                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------- |
+| `/factory:init`            | Creates the project's settings, outside the repository. Once per project                          |
+| `/factory:kickoff`         | Asks what the project needs: users, stack, budget, what you want to approve. Audits existing code |
+| `/factory:start <request>` | Plans, builds and reviews what you describe, and opens a pull request                             |
+| `/factory:audit`           | Checks the project's health and lets you pick which findings become issues. Changes no code       |
+| `/factory:selfcheck`       | Plants known bugs in a throwaway copy to see whether your tests catch them. Changes no code       |
+
+To always have the newest version, switch auto-update on once: `/plugin`, **Marketplaces**, `ai-factory`, **Enable auto-update** (Claude Code leaves it off for plugins from GitHub). A project's settings follow new defaults by themselves; what you changed stays.
 
 **With Homebrew**, for the terminal and headless jobs (from the first release on):
 
