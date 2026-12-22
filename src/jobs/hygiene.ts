@@ -1,4 +1,5 @@
 // What a job leaves behind outside its pull request: compose projects of its helpers, and the main checkout's state.
+import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 
 /** One line of `docker compose ls -a --format json`. */
@@ -34,6 +35,20 @@ export function parseComposeLs(stdout: string): ComposeProject[] | undefined {
     return undefined;
   }
 }
+
+/** The real docker. */
+export const dockerCompose: DockerDeps = {
+  list: () => {
+    const r = spawnSync("docker", ["compose", "ls", "-a", "--format", "json"], {
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    return r.status === 0 ? parseComposeLs(r.stdout) : undefined;
+  },
+  down: (name) => {
+    spawnSync("docker", ["compose", "-p", name, "down", "-v"], { stdio: "ignore", timeout: 180_000 });
+  },
+};
 
 const inside = (dir: string, file: string) => {
   const r = relative(dir, file);
