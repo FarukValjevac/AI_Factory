@@ -26,6 +26,7 @@
 //                                             alerts, watchdog every 5 min (WAKE lines on stdout)
 //   npm run factory -- inbox-ack <id>         mark a Telegram prompt as picked up by the session
 //   npm run factory -- agents [list|search <words>|show <name>|add <agent.md>]  the agent library (never deletes)
+//   npm run factory -- models [--capability c] [--json]  the model registry (factory/models.yml)
 //   npm run factory -- projects [--json]      every registered project: status, milestone, jobs, cost, open work
 //   npm run factory -- projects add <owner/repo> [--name n] [--path p] [--status s] [--milestone m]
 //   npm run factory -- projects set <name> [--status s] [--milestone m]
@@ -102,6 +103,13 @@ import {
   type WatchProject,
 } from "../src/watchdog/watchdog.js";
 import { loadActivation } from "../src/config/activation.js";
+import {
+  CAPABILITIES,
+  type Capability,
+  loadRegistry,
+  modelLine,
+  withCapability,
+} from "../src/models/registry.js";
 import { closesIssue, jobExitCode, pauseMarker, runJob } from "../src/jobs/job.js";
 import { parseComposeLs } from "../src/jobs/hygiene.js";
 import { spawnSync } from "node:child_process";
@@ -926,6 +934,23 @@ switch (command) {
     }
     break;
   }
+  case "models": {
+    // The model registry (factory/models.yml): every model, or those with one capability.
+    const { values } = parseArgs({
+      args,
+      options: { capability: { type: "string" }, json: { type: "boolean", default: false } },
+    });
+    const cap = values.capability;
+    if (cap !== undefined && !(CAPABILITIES as readonly string[]).includes(cap)) {
+      console.error(`--capability must be one of ${CAPABILITIES.join(", ")}`);
+      process.exit(2);
+    }
+    const models = withCapability(loadRegistry(factoryRoot()), cap as Capability | undefined);
+    if (values.json) out({ models });
+    else if (!models.length) console.log("No models in factory/models.yml" + (cap ? ` for ${cap}` : ""));
+    else for (const m of models) console.log(modelLine(m));
+    break;
+  }
   case "projects": {
     const file = register();
     const [sub, ...rest] = args;
@@ -1173,7 +1198,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | kickoff-answer <id> <answer> | listen | inbox-ack <id> | projects [add|set]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | projects [add|set]",
     );
     process.exit(2);
 }

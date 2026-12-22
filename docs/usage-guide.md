@@ -167,6 +167,8 @@ Every agent the factory ever made is kept in the library and never deleted: revi
 - `npm run factory -- projects add <owner/repo> [--name n] [--path ../../app] [--status s] [--milestone m]` adds one (`--path` is relative to `factory/projects.yml`); `projects set <name> --status done --milestone "…"` updates it. Both keep the file's comments; commit the change.
 - `factory init` registers the project in this file (`FACTORY_REGISTER` points it elsewhere); the name it gets there is the name of its home.
 
+**Models:** [`factory/models.yml`](../factory/models.yml) is the registry of models the factory may use: capabilities, paid or free, price, context size, privacy class (`no_training` or `may_train`), source and data-use terms, eval scores. `npm run factory -- models` lists it, `--capability coding` only the models for one capability, `--json` for scripts. `npm run check` fails on an invalid entry. Models are reached through OpenRouter with `FACTORY_OPENROUTER_API_KEY` in `~/.config/ai-factory/.env`; every call's tokens and cost go to `~/.local/state/ai-factory/model-usage.jsonl`. Nothing routes work to these models yet ([#214](https://github.com/FarukValjevac/AI_Factory/issues/214)). ✅
+
 ## Developing the factory
 
 Requires Node.js ≥ 22.

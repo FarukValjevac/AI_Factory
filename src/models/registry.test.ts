@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { stringify } from "yaml";
+import { loadRegistry, modelLine, parseRegistry, withCapability } from "./registry.js";
+
+const entry = {
+  id: "vendor/model-a",
+  provider: "openrouter",
+  capabilities: ["coding", "review"],
+  paid: true,
+  price: { input: 3, output: 15 },
+  context: 200000,
+  privacy: "no_training",
+  source: "https://openrouter.ai/vendor/model-a",
+  data_terms: "https://example.com/privacy",
+};
+const registry = (...models: unknown[]) => stringify({ models });
+
+describe("factory/models.yml", () => {
+  it("is valid", () => {
+    expect(() => loadRegistry(process.cwd())).not.toThrow();
+  });
+});
+
+describe("parseRegistry", () => {
+  it("accepts a complete entry and defaults evals to none", () => {
+    const [m] = parseRegistry(registry(entry));
+    expect(m?.evals).toEqual({});
+    expect(modelLine(m!)).toBe("vendor/model-a · $3/$15 per M in/out · 200k · no_training · coding, review");
+  });
+
+  it.each([
+    ["an unknown capability", { capabilities: ["dancing"] }, /capabilities/],
+    ["no capability", { capabilities: [] }, /capabilities/],
+    ["an unknown privacy class", { privacy: "public" }, /privacy/],
+    ["a negative price", { price: { input: -1, output: 1 } }, /price/],
+    ["paid without a price", { price: { input: 0, output: 0 } }, /paid must be true/],
+    ["free with a price", { paid: false }, /paid must be true/],
+    ["a missing source", { source: undefined }, /source/],
+    ["data terms that are not a link", { data_terms: "ask them" }, /data_terms/],
+    ["an eval score above 1", { evals: { coding: 1.5 } }, /evals/],
+    ["an unknown field", { speed: "fast" }, /speed/],
+  ])("rejects %s", (_why, change, error) => {
+    expect(() => parseRegistry(registry({ ...entry, ...change }))).toThrow(error);
+  });
+
+  it("filters by capability", () => {
+    const models = parseRegistry(registry(entry, { ...entry, id: "vendor/b", capabilities: ["docs"] }));
+    expect(withCapability(models, "coding").map((m) => m.id)).toEqual(["vendor/model-a"]);
+    expect(withCapability(models)).toHaveLength(2);
+  });
+
+  it("rejects a model listed twice", () => {
+    expect(() => parseRegistry(registry(entry, entry))).toThrow(/listed twice/);
+  });
+});
