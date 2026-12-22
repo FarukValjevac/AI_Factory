@@ -1,0 +1,14 @@
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":6484,"cacheCreation":6365,"costUsd":0}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":12849,"cacheCreation":421,"costUsd":0}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":13270,"cacheCreation":386,"costUsd":0}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":8,"cacheRead":13656,"cacheCreation":3385,"costUsd":0}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":8,"cacheRead":17041,"cacheCreation":3230,"costUsd":0}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":7,"cacheRead":20271,"cacheCreation":5071,"costUsd":0}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":25342,"cacheCreation":1813,"costUsd":0}
+{"agent":"implementer","instance":"toolu_01JJ6zRD3p8WgeceB11Ni3mi","model":"claude-opus-5-6","effort":"medium","input":2,"output":16,"cacheRead":6704,"cacheCreation":12624,"costUsd":0}
+{"agent":"implementer","instance":"toolu_01JJ6zRD3p8WgeceB11Ni3mi","model":"claude-opus-5-6","effort":"medium","input":2,"output":16,"cacheRead":19328,"cacheCreation":2940,"costUsd":0}
+{"agent":"implementer","instance":"toolu_01JJ6zRD3p8WgeceB11Ni3mi","model":"claude-opus-5-6","effort":"medium","input":2,"output":8,"cacheRead":22268,"cacheCreation":3043,"costUsd":0}
+{"agent":"implementer","instance":"toolu_01JJ6zRD3p8WgeceB11Ni3mi","model":"claude-opus-5-6","effort":"medium","input":2,"output":3,"cacheRead":25311,"cacheCreation":1406,"costUsd":0}
+{"agent":"implementer","instance":"toolu_01JJ6zRD3p8WgeceB11Ni3mi","model":"claude-opus-5-6","effort":"medium","input":2,"output":16,"cacheRead":26717,"cacheCreation":713,"costUsd":0}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":27155,"cacheCreation":1584,"costUsd":0}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":427,"cacheRead":28739,"cacheCreation":1966,"costUsd":0}

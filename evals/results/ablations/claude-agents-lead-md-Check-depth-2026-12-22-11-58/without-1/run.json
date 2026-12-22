@@ -1,0 +1,14 @@
+{
+  "name": "ablations/claude-agents-lead-md-Check-depth-2026-12-22-11-58/without-1",
+  "model": "agent default",
+  "exclude": [],
+  "removeSections": [
+    ".claude/agents/lead.md#Check depth"
+  ],
+  "trialRole": null,
+  "roles": null,
+  "prefixes": [
+    "r",
+    "s"
+  ]
+}

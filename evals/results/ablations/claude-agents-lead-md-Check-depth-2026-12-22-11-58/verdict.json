@@ -1,0 +1,18 @@
+{
+  "piece": ".claude/agents/lead.md#Check depth",
+  "verdict": "delete",
+  "baseline": {
+    "runs": [
+      1
+    ],
+    "mean": 1,
+    "spread": 0
+  },
+  "without": {
+    "runs": [
+      1
+    ],
+    "mean": 1,
+    "spread": 0
+  }
+}

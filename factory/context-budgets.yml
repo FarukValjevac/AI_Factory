@@ -8,7 +8,7 @@ budgets:
   - files: CLAUDE.md
     max_tokens: 200
   - files: .claude/agents/*.md
-    max_tokens: 1100
+    max_tokens: 1000
   - files: .claude/skills/*/SKILL.md
     max_tokens: 3000
   - files: factory/golden-examples/*.md
