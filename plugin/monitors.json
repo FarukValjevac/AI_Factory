@@ -1,0 +1,7 @@
+[
+  {
+    "name": "telegram",
+    "command": "exec node \"${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs\" session-listen",
+    "description": "Messages the owner sends to this session over Telegram"
+  }
+]
