@@ -21,4 +21,6 @@ The `Depth` column of the task table in `plan.md` (template: [factory/templates/
 
 The final acceptance of a job (tests on a fresh copy, hidden scenarios its change touches, acceptance criteria) still runs for every job: it costs no model tokens and is the last gate before a merge.
 
+Every job's prompt carries these rules in short form (`EFFORT_RULES` in [src/jobs/depth.ts](../src/jobs/depth.ts)): keep the two in step.
+
 The Lead fills in the depth when it plans and starts no reviewer for a light task. Measured on the eval set: rename tasks about 25% cheaper, no escaped defects ([#272](https://github.com/FarukValjevac/AI_Factory/issues/272)).

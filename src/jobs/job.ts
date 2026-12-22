@@ -24,6 +24,7 @@ import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
 import { guardFingerprint, pinGuards } from "./pin.js";
 import { isAlive, RUN_MARKER, type RunMarker } from "../watchdog/watchdog.js";
 import { ciRule } from "../audit/ci.js";
+import { EFFORT_RULES } from "./depth.js";
 import { checkoutWarning, cleanupCompose, type CheckoutState, type DockerDeps } from "./hygiene.js";
 import { RUNTIMES } from "../runtimes/index.js";
 import { withLead, type RuntimeName } from "../runtimes/runtime.js";
@@ -217,6 +218,7 @@ export function jobPrompt(
       ? [`Library agents active in this project (call them by these names): ${libraryAgents.join(", ")}.`]
       : []),
     ...(ci ? [ci] : []),
+    EFFORT_RULES,
     TURN_RULE,
     ...(home && parseCriteria(issue.body).some((c) => !c.checked)
       ? [criteriaRule(join(homePaths.jobs(home), String(issue.number)))]
