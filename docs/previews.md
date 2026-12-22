@@ -11,7 +11,7 @@ factory home (never in the project):
 
 ```yaml
 preview:
-  start: docker compose up -d && npm run build && npm start # runs in the project folder until stopped
+  start: docker compose up --build # runs in the project folder until stopped
   url: http://localhost:3000
   stop: docker compose down # optional clean-up after the start command is stopped
 ```
