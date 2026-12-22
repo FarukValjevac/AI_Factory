@@ -29,7 +29,7 @@
 //   npm run factory -- models [--capability c] [--json]  the model registry (factory/models.yml)
 //   npm run factory -- depth <job> [--json]   per task of the job's plan.md: its check depth and the checks to
 //                                             run and to skip (docs/check-depth.md)
-//   npm run factory -- delegate <capability> [--input file|-] [--out file] [--task t] [--product p] [--project-data]
+//   npm run factory -- delegate <capability> [--input file|-] [--out file] [--task t] [--product p] [--project-data] [--session id]
 //                                             one task to the model routed for it (factory/routing.yml): the
 //                                             answer to stdout or --out, the model and cost to stderr
 //   npm run factory -- status                 model routing (free-only switch, today's spend against the caps),
@@ -119,7 +119,8 @@ import {
 } from "../src/models/registry.js";
 import { freeOnly, loadRouting } from "../src/models/routing.js";
 import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js";
-import { modelUsageLog } from "../src/models/gateway.js";
+import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
+import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
 import { closesIssue, jobExitCode, pauseMarker, runJob } from "../src/jobs/job.js";
 import { checksFor, planDepths } from "../src/jobs/depth.js";
 import { parseComposeLs } from "../src/jobs/hygiene.js";
@@ -1003,30 +1004,48 @@ switch (command) {
         task: { type: "string" },
         product: { type: "string" },
         "project-data": { type: "boolean", default: false },
+        session: { type: "string" },
       },
     });
     const cap = positionals[0];
     if (!cap || !(CAPABILITIES as readonly string[]).includes(cap)) {
       console.error(
-        "usage: factory delegate <capability> [--input file|-] [--out file] [--task t] [--product p] [--project-data]" +
+        "usage: factory delegate <capability> [--input file|-] [--out file] [--task t] [--product p] [--project-data] [--session id]" +
           `\n  capabilities: ${CAPABILITIES.join(", ")}`,
       );
       process.exit(2);
     }
     const input = readFileSync(!values.input || values.input === "-" ? 0 : values.input, "utf8");
     try {
-      const r = await routerFromEnv(factoryRoot(), home).chat({
-        capability: cap as Capability,
-        task: values.task,
-        product: values.product,
-        projectData: values["project-data"],
-        messages: [{ role: "user", content: input }],
-      });
+      const router = routerFromEnv(factoryRoot(), home);
+      const call = { task: values.task, product: values.product, projectData: values["project-data"] };
+      const dir = sessionsDir();
+      const session = values.session ? openSession(dir, values.session) : undefined;
+      const messages: ChatMessage[] = [...(session?.messages ?? []), { role: "user", content: input }];
+      const r = await router.chat({ ...call, capability: cap as Capability, messages });
       if (values.out) writeFileSync(values.out, r.text);
       else process.stdout.write(r.text.endsWith("\n") ? r.text : r.text + "\n");
       console.error(
         `delegate: ${r.model} · ${r.input} in, ${r.output} out, ${r.cacheRead} cached · $${r.costUsd.toFixed(4)}`,
       );
+      if (session) {
+        const summarize = async (m: ChatMessage[]) =>
+          (
+            await router.chat({
+              ...call,
+              capability: "summaries",
+              task: "session-summary",
+              messages: [{ role: "user", content: summaryPrompt(m) }],
+            })
+          ).text;
+        const next = { ...session, messages: [...messages, { role: "assistant" as const, content: r.text }] };
+        // A failed summary keeps the long session: it is shortened on the next call.
+        const kept = await compact(next, summarize).catch((e: Error) => {
+          console.error(`delegate: session not summarised: ${e.message}`);
+          return next;
+        });
+        saveSession(dir, kept);
+      }
     } catch (e) {
       console.error(e instanceof RoutingError ? e.message : `delegate failed: ${(e as Error).message}`);
       process.exit(1);

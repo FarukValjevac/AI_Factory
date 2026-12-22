@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,13 +7,13 @@ import { describe, expect, it } from "vitest";
 // `factory delegate` end to end, through the committed bundle, with the fake provider and a throwaway HOME.
 const cli = resolve("factory/bin/factory.mjs");
 
-function delegate(args: string[], stdin = "") {
-  const dir = mkdtempSync(join(tmpdir(), "delegate-"));
+function delegate(args: string[], stdin = "", dir = mkdtempSync(join(tmpdir(), "delegate-"))) {
+  const project = mkdtempSync(join(tmpdir(), "delegate-project-"));
   const rules = join(dir, "rules.yml");
   writeFileSync(rules, '- match: "build log"\n  reply: "Two tests failed in the parser."\n');
   const log = join(dir, "usage.jsonl");
-  const r = spawnSync("node", [cli, "--project", dir, "delegate", ...args], {
-    cwd: dir,
+  const r = spawnSync("node", [cli, "--project", project, "delegate", ...args], {
+    cwd: project,
     input: stdin,
     encoding: "utf8",
     env: {
@@ -24,7 +24,7 @@ function delegate(args: string[], stdin = "") {
       FACTORY_MODEL_USAGE_LOG: log,
     },
   });
-  return { ...r, dir, log };
+  return { ...r, dir, log, project };
 }
 
 describe("factory delegate", () => {
@@ -51,6 +51,22 @@ describe("factory delegate", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("");
     expect(readFileSync(out, "utf8")).toBe("Two tests failed in the parser.");
+  });
+
+  it("keeps a --session in the state folder, never in the project", () => {
+    const first = delegate(["summaries", "--session", "job-7"], "first build log");
+    const second = delegate(["summaries", "--session", "job-7"], "second build log", first.dir);
+    expect(second.status).toBe(0);
+    const file = join(first.dir, ".local", "state", "ai-factory", "sessions", "job-7.json");
+    const s = JSON.parse(readFileSync(file, "utf8")) as { messages: { content: string }[] };
+    expect(s.messages.map((m) => m.content)).toEqual([
+      "first build log",
+      "Two tests failed in the parser.",
+      "second build log",
+      "Two tests failed in the parser.",
+    ]);
+    expect(readdirSync(first.project)).toEqual([]);
+    expect(readdirSync(second.project)).toEqual([]);
   });
 
   it("rejects an unknown capability", () => {
