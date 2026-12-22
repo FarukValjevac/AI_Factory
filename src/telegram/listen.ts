@@ -14,6 +14,8 @@ import {
   HELP_TEXT,
   parseUsage,
   spoolUpdate,
+  loadSaid,
+  saveSaid,
   unacked,
   usageAlerts,
   usageSummary,
@@ -96,8 +98,7 @@ export async function runListen(deps: ListenDeps): Promise<never> {
   };
   const watchState = loadWatchState(dir);
   let lastWatch = 0;
-  const alerted = new Set<string>();
-  const stalled = new Set<number>();
+  const said = loadSaid(dir);
   let usageFailed = false;
   let lastUsage = 0;
   let offset = 0;
@@ -192,8 +193,9 @@ export async function runListen(deps: ListenDeps): Promise<never> {
       }
     }
     for (const i of unacked(dir, new Date(), 5 * 60_000)) {
-      if (stalled.has(i.id)) continue;
-      stalled.add(i.id);
+      if (said.has(`prompt:${i.id}`)) continue;
+      said.add(`prompt:${i.id}`);
+      saveSaid(dir, said);
       await say(
         `⏳ Claude has not picked up your message (prompt ${i.id}) for 5 minutes: the session may have stopped or be busy. /usage shows whether the limit is the reason.`,
       );
@@ -217,7 +219,9 @@ export async function runListen(deps: ListenDeps): Promise<never> {
       if (!t && !usageFailed)
         await say("⚠️ Could not read the Claude usage: Claude Code may not be running or logged in.");
       usageFailed = !t;
-      for (const a of t ? usageAlerts(parseUsage(t), alerted) : []) await say(escapeHtml(a));
+      const alerts = t ? usageAlerts(parseUsage(t), said) : [];
+      saveSaid(dir, said);
+      for (const a of alerts) await say(escapeHtml(a));
     }
   }
 }
