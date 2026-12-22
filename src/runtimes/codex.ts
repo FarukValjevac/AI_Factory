@@ -69,4 +69,25 @@ export const codex: Runtime = {
   ],
   env: (work) => ({ PATH: `${gitGuard(work)}:${process.env.PATH ?? ""}` }),
   parse: (stdout, _work, opts) => parseCodexOutput(stdout, opts.model),
+  // A job pushes branches and opens pull requests, so the network stays on; the git guard keeps pushes off main.
+  job: ({ prompt, root, home, dir, model }) => ({
+    args: [
+      "exec",
+      "--json",
+      "--ephemeral",
+      "--sandbox",
+      "workspace-write",
+      "-c",
+      'approval_policy="never"',
+      "-c",
+      "sandbox_workspace_write.network_access=true",
+      "-C",
+      root,
+      "--add-dir",
+      home,
+      ...(model ? ["--model", model] : []),
+      prompt,
+    ],
+    env: { PATH: `${gitGuard(dir)}:${process.env.PATH ?? ""}` },
+  }),
 };

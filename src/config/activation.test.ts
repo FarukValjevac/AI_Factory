@@ -29,6 +29,15 @@ describe("ActivationSchema", () => {
     expect(ActivationSchema.safeParse(bad).success).toBe(false);
   });
 
+  it("defaults the orchestrator to claude and needs a model for opencode", () => {
+    expect(ActivationSchema.parse(raw()).orchestrator).toEqual({ name: "claude" });
+    const with_ = (orchestrator: object) => ActivationSchema.safeParse({ ...raw(), orchestrator });
+    expect(with_({ name: "codex" }).success).toBe(true);
+    expect(with_({ name: "opencode" }).success).toBe(false);
+    expect(with_({ name: "opencode", model: "openrouter/qwen/qwen3-coder" }).success).toBe(true);
+    expect(with_({ name: "kimi" }).success).toBe(false);
+  });
+
   it("rejects a job with more implementers than the cap", () => {
     const cfg = raw();
     cfg.job_types.feature.max_implementers = 9;

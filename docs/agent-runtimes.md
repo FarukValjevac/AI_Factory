@@ -114,8 +114,8 @@ builds the command, adds its guards to the environment and maps the runtime's ou
 | Key           | the Codex login                                                                | `FACTORY_OPENROUTER_API_KEY`, passed as `OPENROUTER_API_KEY`               |
 
 Missing compared with Claude Code: subagents for the factory roles, the budget cap (only the 45-minute timeout
-bounds a run), the PermissionRequest bridge to Telegram, the edit hooks (format, typecheck, secrets, holdout), and
-use by jobs (`run-issue` still starts Claude Code). The `git` guard is a shell shim in `.factory/guard/` of the
+bounds a run), the PermissionRequest bridge to Telegram and the edit hooks (format, typecheck, secrets, holdout). Jobs
+(`run-issue`) use them when the project's home `activation.yml` sets `orchestrator` (see the usage guide). The `git` guard is a shell shim in `.factory/guard/` of the
 workdir, which the agent could rewrite; Codex's sandbox (no network) is the real wall, OpenCode has none, so the
 OpenRouter key is visible to its shell commands. Use OpenCode only on eval tasks and throwaway copies.
 

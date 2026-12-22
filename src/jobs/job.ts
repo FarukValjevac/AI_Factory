@@ -8,13 +8,15 @@ import {
   unmetComment,
 } from "./criteria.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { home as homePaths } from "../projects/home.js";
 import { findCacheBreaks, parseStream, type CallUsage } from "../usage/stream.js";
 import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
 import { guardFingerprint, pinGuards } from "./pin.js";
 import { RUN_MARKER, type RunMarker } from "../watchdog/watchdog.js";
 import { checkoutWarning, cleanupCompose, type CheckoutState, type DockerDeps } from "./hygiene.js";
+import { RUNTIMES } from "../runtimes/index.js";
+import { withLead, type RuntimeName } from "../runtimes/runtime.js";
 
 export interface Budgets {
   job_max_usd: number;
@@ -52,10 +54,10 @@ export interface LedgerEntry {
 
 export interface JobDeps {
   /**
-   * Runs claude with these args in the repo; returns stdout. `logFile` is where the attempt's log goes: a runner
-   * that writes stdout there as it comes lets the watchdog follow the job live.
+   * Runs the orchestrator (`bin`, claude when absent) with these args in the repo; returns stdout. `logFile` is
+   * where the attempt's log goes: a runner that writes stdout there as it comes lets the watchdog follow the job live.
    */
-  claude: (args: string[], env: Record<string, string>, logFile: string) => string;
+  claude: (args: string[], env: Record<string, string>, logFile: string, bin?: string) => string;
   /**
    * The job's final pull request: open or merged into the default branch, its body closing this issue. Read-only;
    * may throw when GitHub cannot be read.
@@ -89,6 +91,8 @@ export interface JobPlace {
   cli?: string;
   /** The project's active library agents: a file with the --agents object, and their names. */
   agents?: { file: string; names: string[] };
+  /** The project's orchestrator (activation.yml `orchestrator`); Claude Code when absent. */
+  orchestrator?: { name: RuntimeName; model?: string };
 }
 
 /** How long a Bash call may wait for the owner: the decision policy timeout (4 h) plus a minute. */
@@ -203,6 +207,12 @@ export function jobPrompt(
 /** The project's own Lead (.claude/agents/lead.md), else the plugin's, which Claude Code names factory:lead. */
 export function leadAgent(root: string): string {
   return existsSync(join(root, ".claude", "agents", "lead.md")) ? "lead" : "factory:lead";
+}
+
+/** The Lead's file for an orchestrator without Claude Code's --agent: the project's own, else the factory's. */
+export function leadFile(root: string, pluginDir?: string): string {
+  const own = join(root, ".claude", "agents", "lead.md");
+  return existsSync(own) || !pluginDir ? own : join(pluginDir, ".claude", "agents", "lead.md");
 }
 
 export function buildJobArgs(
@@ -321,6 +331,8 @@ export function runJob(
 
   // Compose projects before the run: those that appear during it in a helper's worktree are removed after it.
   const composeBefore = safe(() => deps.docker?.list());
+  const name = place.orchestrator?.name ?? "claude";
+  const runtime = name === "claude" ? undefined : RUNTIMES[name];
   let composeRemoved: string[] = [];
 
   try {
@@ -339,36 +351,60 @@ export function runJob(
       rmSync(pauseMarker(home), { force: true });
       writeFileSync(join(dir, RUN_MARKER), JSON.stringify({ ...marker, attempt: attempts }) + "\n");
       const logFile = join(dir, `attempt-${attempts}.jsonl`);
-      const stdout = deps.claude(
-        buildJobArgs(
-          issue,
-          day,
-          cap,
-          leadAgent(root),
-          extraTools,
-          existsSync(join(root, "skills")),
-          {
-            home,
-            pluginDir: place.pluginDir,
-            cli: pinned.env.FACTORY_CLI ?? place.cli,
-            agents: place.agents,
-          },
-          incomplete !== undefined,
+      const env = {
+        FACTORY_HEADLESS: "1",
+        FACTORY_HOME: home,
+        // The Clerk sends decision cards through Bash and a card waits up to the policy timeout (4 h);
+        // without this, Bash cuts the wait off after 2 minutes. The job's budget and the runner's timeout still bound it.
+        BASH_DEFAULT_TIMEOUT_MS: String(DECISION_WAIT_MS),
+        BASH_MAX_TIMEOUT_MS: String(DECISION_WAIT_MS),
+        ...pinned.env,
+      };
+      const cli = pinned.env.FACTORY_CLI ?? place.cli;
+      const skills = existsSync(join(root, "skills"));
+      const lead = leadFile(root, place.pluginDir);
+      const run = runtime?.job?.({
+        prompt: withLead(
+          lead,
+          [],
+          jobPrompt(issue, day, skills, home, cli, incomplete !== undefined, place.agents?.names),
+          dirname(lead),
         ),
-        {
-          FACTORY_HEADLESS: "1",
-          FACTORY_HOME: home,
-          // The Clerk sends decision cards through Bash and a card waits up to the policy timeout (4 h);
-          // without this, Bash cuts the wait off after 2 minutes. The job's budget and the runner's timeout still bound it.
-          BASH_DEFAULT_TIMEOUT_MS: String(DECISION_WAIT_MS),
-          BASH_MAX_TIMEOUT_MS: String(DECISION_WAIT_MS),
-          ...pinned.env,
-        },
-        logFile,
-      );
+        root,
+        home,
+        dir,
+        model: place.orchestrator?.model,
+        bash: [...JOB_ALLOWED_TOOLS, ...extraTools, ...CLI_COMMANDS.map((c) => `Bash(node ${cli} ${c} *)`)]
+          .map((t) => t.match(/^Bash\((.+)\)$/)?.[1])
+          .filter((b): b is string => b !== undefined),
+      });
+      const stdout = run
+        ? deps.claude(run.args, { ...env, ...run.env }, logFile, runtime?.bin)
+        : deps.claude(
+            buildJobArgs(
+              issue,
+              day,
+              cap,
+              leadAgent(root),
+              extraTools,
+              skills,
+              {
+                home,
+                pluginDir: place.pluginDir,
+                cli,
+                agents: place.agents,
+              },
+              incomplete !== undefined,
+            ),
+            env,
+            logFile,
+          );
       writeFileSync(logFile, stdout);
-      const usage = parseClaudeOutput(stdout);
-      calls.push(...parseStream(stdout).calls);
+      const parsed = run
+        ? runtime!.parse(stdout, root, { factoryRoot: root, model: place.orchestrator?.model })
+        : { usage: parseClaudeOutput(stdout), calls: parseStream(stdout).calls };
+      const usage = parsed.usage;
+      calls.push(...parsed.calls);
       cost += usage.costUsd;
       summary = usage.summary;
       const outcome = classifyRun(usage, existsSync(pauseMarker(home)));

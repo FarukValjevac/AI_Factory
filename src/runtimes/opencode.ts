@@ -83,23 +83,42 @@ export const opencode: Runtime = {
     if (!opts.model) throw new Error("the opencode runtime needs --model openrouter/<vendor>/<model>");
     return ["run", "--format", "json", "--model", opts.model, inlinePrompt(task, work)];
   },
-  env: (work) => {
-    const key = secret(
-      "FACTORY_OPENROUTER_API_KEY",
-      process.env,
-      join(homedir(), ".config", "ai-factory", ".env"),
-    );
-    if (!key)
-      throw new Error("No OpenRouter key: set FACTORY_OPENROUTER_API_KEY in ~/.config/ai-factory/.env");
-    // Under .factory/, which the scored diff leaves out.
-    const config = join(work, ".factory", "opencode.json");
-    mkdirSync(join(work, ".factory"), { recursive: true });
-    writeFileSync(config, JSON.stringify(OPENCODE_CONFIG, null, 2));
-    return {
-      OPENROUTER_API_KEY: key,
-      OPENCODE_CONFIG: config,
-      PATH: `${gitGuard(work)}:${process.env.PATH ?? ""}`,
-    };
-  },
+  env: (work) => opencodeEnv(work, OPENCODE_CONFIG),
   parse: (stdout, _work, opts) => parseOpencodeOutput(stdout, opts.model),
+  job: ({ prompt, dir, model, bash }) => {
+    if (!model)
+      throw new Error("the opencode orchestrator needs orchestrator.model: openrouter/<vendor>/<model>");
+    // The job's allow-list as bash rules. The job notes live in the home, outside the checkout.
+    // shortcut: any outside folder may be edited (OpenCode has no sandbox anyway); limit it to the home once the
+    // pattern form of external_directory is confirmed on the installed version.
+    const config = {
+      ...OPENCODE_CONFIG,
+      permission: {
+        edit: "allow",
+        webfetch: "deny",
+        external_directory: "allow",
+        bash: { "*": "deny", ...Object.fromEntries(bash.map((b) => [b, "allow"])) },
+      },
+    };
+    return { args: ["run", "--format", "json", "--model", model, prompt], env: opencodeEnv(dir, config) };
+  },
 };
+
+/** The OpenRouter key, the config and the git guard, both under `base`/.factory/ (which the scored diff leaves out). */
+function opencodeEnv(base: string, config: object): Record<string, string> {
+  const dir = join(base, ".factory");
+  const key = secret(
+    "FACTORY_OPENROUTER_API_KEY",
+    process.env,
+    join(homedir(), ".config", "ai-factory", ".env"),
+  );
+  if (!key) throw new Error("No OpenRouter key: set FACTORY_OPENROUTER_API_KEY in ~/.config/ai-factory/.env");
+  const file = join(dir, "opencode.json");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, JSON.stringify(config, null, 2));
+  return {
+    OPENROUTER_API_KEY: key,
+    OPENCODE_CONFIG: file,
+    PATH: `${gitGuard(base)}:${process.env.PATH ?? ""}`,
+  };
+}

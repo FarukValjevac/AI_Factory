@@ -146,11 +146,21 @@ scenarios:
 
 After a job, `npm run factory -- acceptance --project <path> [--ref <branch>] [--base main] [--all]` copies the committed result to a temp folder, adds the scenarios whose `touches` match the files the change touched, runs them and prints only a verdict per scenario (`id`, `why`, passed). The full output stays in the holdout's `runs/` as evidence. Exit 0 when all pass or none applies, 9 when one fails, 2 on a setup error. No model calls. Known gap until jobs run in containers ([#259](https://github.com/FarukValjevac/AI_Factory/issues/259)): a script a job writes and runs could still read the folder.
 
-**Another orchestrator** 🚧: `--runtime codex|opencode` (or `FACTORY_RUNTIME`) runs the eval tasks with another coding agent instead of Claude Code; Claude Code stays the default. `codex` uses your Codex login (`codex exec --json`, sandboxed: writes only in the task's copy, no network). `opencode` runs any OpenRouter model with your `FACTORY_OPENROUTER_API_KEY` and needs `--model openrouter/<vendor>/<model>`; its cost comes from OpenCode's own report. Both get the Lead's instructions in the prompt, without subagents, and a `git` guard that refuses force pushes and pushes to `main`. Jobs (`run-issue`) still use Claude Code. Contract and gaps: [orchestrator-contract.md](orchestrator-contract.md), [agent-runtimes.md](agent-runtimes.md).
+**Another orchestrator** 🚧: `--runtime codex|opencode` (or `FACTORY_RUNTIME`) runs the eval tasks with another coding agent instead of Claude Code; Claude Code stays the default. `codex` uses your Codex login (`codex exec --json`, sandboxed: writes only in the task's copy, no network). `opencode` runs any OpenRouter model with your `FACTORY_OPENROUTER_API_KEY` and needs `--model openrouter/<vendor>/<model>`; its cost comes from OpenCode's own report. Both get the Lead's instructions in the prompt, without subagents, and a `git` guard that refuses force pushes and pushes to `main`. Contract and gaps: [orchestrator-contract.md](orchestrator-contract.md), [agent-runtimes.md](agent-runtimes.md).
 
 ```sh
 npm run eval -- run r01 --runtime opencode --model openrouter/qwen/qwen3-coder --name opencode-proto-v1
 ```
+
+**A project's jobs on another orchestrator** ✅: set `orchestrator` in the project's home `activation.yml` and `run-issue` starts that agent instead of Claude Code. Unset means `claude`, with Claude Code's behaviour unchanged.
+
+```yaml
+orchestrator:
+  name: codex # claude (default) | codex | opencode
+  # model: openrouter/qwen/qwen3-coder  # required for opencode, optional for codex
+```
+
+The job gets the Lead's instructions in its prompt (no subagents), the job's allow-list as the agent's rules, and the `git` guard in the run folder of the home (never in the project). `codex` runs in its `workspace-write` sandbox with the network on (it pushes and opens the pull request) and may also write the job notes in the home. What it lacks next to Claude Code: no budget cap during the run (the cost is counted after each attempt, and Codex reports none on a plan), no approval bridge to Telegram and no edit hooks. `opencode` has no sandbox at all and its shell commands can read the OpenRouter key: keep it to throwaway projects.
 
 ### Evals from real project history (local only)
 

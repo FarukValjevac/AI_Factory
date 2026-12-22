@@ -33,6 +33,22 @@ export interface Runtime {
   /** Extra environment for the run (guards, keys); may write files under the workdir's .factory/. */
   env?(work: string): Record<string, string>;
   parse(stdout: string, work: string, opts: RunOptions): { usage: RunUsage; calls: CallUsage[] };
+  /** A headless job (run-issue) in the project checkout. Absent for claude, whose jobs use buildJobArgs. */
+  job?(o: JobRun): { args: string[]; env: Record<string, string> };
+}
+
+export interface JobRun {
+  /** The full prompt: the Lead's instructions and the job. */
+  prompt: string;
+  /** The project checkout. */
+  root: string;
+  /** The factory home, which the job writes its notes to. */
+  home: string;
+  /** The attempt's run folder in the home: guards and config go here, never into the project. */
+  dir: string;
+  model?: string;
+  /** Allowed shell command patterns (the job's `Bash(...)` rules without the wrapper). */
+  bash: string[];
 }
 
 export const RUNTIME_NAMES = ["claude", "codex", "opencode"] as const;
@@ -79,18 +95,22 @@ export function jsonLines(stdout: string): Record<string, unknown>[] {
  * role's steps itself, following that role's file.
  */
 export function inlinePrompt(task: Task, work: string): string {
-  const lead = join(work, ".claude", "agents", "lead.md");
+  return withLead(join(work, ".claude", "agents", "lead.md"), [EVAL_PROMPT], `Task:\n${task.prompt}`);
+}
+
+/** `head`, then the Lead's instructions from `lead` (when the file exists), then `tail`. Role files are in `roles`. */
+export function withLead(lead: string, head: string[], tail: string, roles = ".claude/agents"): string {
   const role = existsSync(lead) ? readFileSync(lead, "utf8").replace(/^---\n[\s\S]*?\n---\n/, "") : "";
   return [
-    EVAL_PROMPT,
+    ...head,
     ...(role
       ? [
           "You are the factory's Lead. Your instructions follow. You cannot start subagents: where they say to hand work " +
-            "to a role, do that role's steps yourself, following .claude/agents/<role>.md.",
+            `to a role, do that role's steps yourself, following ${roles}/<role>.md.`,
           role.trim(),
         ]
       : []),
-    `Task:\n${task.prompt}`,
+    tail,
   ].join("\n\n");
 }
 
