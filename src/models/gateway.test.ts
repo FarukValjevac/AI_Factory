@@ -64,6 +64,35 @@ describe("openAICompatible", () => {
     expect(seen.body).toMatchObject({ model: "vendor/model-a", max_tokens: 5, usage: { include: true } });
   });
 
+  it("sends attachments as parts of the last user message and returns generated images", async () => {
+    let body: Record<string, unknown> = {};
+    const image = "data:image/png;base64,AA==";
+    const baseUrl = await fake((b) => {
+      body = b;
+      return [
+        200,
+        { ...completion, choices: [{ message: { content: "ok", images: [{ image_url: { url: image } }] } }] },
+      ];
+    });
+    const p = openAICompatible({ name: "t", baseUrl, apiKey: KEY });
+    const audio = { type: "input_audio" as const, input_audio: { data: "AA==", format: "ogg" } };
+    const r = await p.chat({
+      model: "m",
+      messages: [
+        { role: "system", content: "be brief" },
+        { role: "user", content: "what is this?" },
+      ],
+      attachments: [audio],
+      modalities: ["image", "text"],
+    });
+    expect(body.modalities).toEqual(["image", "text"]);
+    expect(body.messages).toEqual([
+      { role: "system", content: "be brief" },
+      { role: "user", content: [{ type: "text", text: "what is this?" }, audio] },
+    ]);
+    expect(r.images).toEqual([image]);
+  });
+
   it("never puts the key in an error, even when the server echoes it", async () => {
     const baseUrl = await fake((_b, req) => [
       401,

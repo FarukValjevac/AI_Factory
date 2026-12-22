@@ -192,6 +192,14 @@ describe("privacy", () => {
     expect(calls).toEqual(["v/a", "v/a"]);
   });
 
+  it("keeps attachments from may_train models: the filter cannot read them", async () => {
+    const { router } = setup({});
+    const attachments = [{ type: "image_url" as const, image_url: { url: "data:image/png;base64,AA==" } }];
+    const r = await router.chat({ ...ask, task: "cheap", attachments });
+    expect(r.model).toBe("v/a");
+    expect(r.text).toContain("[image_url image/png]");
+  });
+
   it("stops when only may_train models are left, without calling them", async () => {
     const { router, calls } = setup({ "v/a": "error" });
     const secret = { role: "user" as const, content: "token=" + "x".repeat(20) };

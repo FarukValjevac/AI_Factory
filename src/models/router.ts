@@ -4,6 +4,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+  type Attachment,
   type ChatMessage,
   type ChatResult,
   type ModelProvider,
@@ -23,6 +24,9 @@ export interface RouteCall {
   /** The messages carry project data: never sent to a may_train model, whatever the filter finds. */
   projectData?: boolean;
   messages: ChatMessage[];
+  /** Images or audio with the last user message: the text filter cannot read them, so no may_train model gets them. */
+  attachments?: Attachment[];
+  modalities?: ("image" | "text")[];
   maxTokens?: number;
   temperature?: number;
 }
@@ -135,7 +139,9 @@ export function createRouter(o: RouterOptions) {
       let failures = 0;
       const withheld = call.projectData
         ? "project data"
-        : sensitive(call.messages.map((m) => m.content).join("\n"));
+        : call.attachments?.length
+          ? "an attachment"
+          : sensitive(call.messages.map((m) => m.content).join("\n"));
       for (const [i, model] of chain.entries()) {
         const skipped = skip(model, call, spent, withheld);
         if (skipped) {
@@ -149,6 +155,8 @@ export function createRouter(o: RouterOptions) {
             o.provider.chat({
               model,
               messages: call.messages,
+              attachments: call.attachments,
+              modalities: call.modalities,
               maxTokens: call.maxTokens,
               temperature: call.temperature,
               tags: { capability: call.capability, task: call.task, product: call.product },
