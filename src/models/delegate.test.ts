@@ -10,7 +10,11 @@ const cli = resolve("factory/bin/factory.mjs");
 function delegate(args: string[], stdin = "", dir = mkdtempSync(join(tmpdir(), "delegate-"))) {
   const project = mkdtempSync(join(tmpdir(), "delegate-project-"));
   const rules = join(dir, "rules.yml");
-  writeFileSync(rules, '- match: "build log"\n  reply: "Two tests failed in the parser."\n');
+  writeFileSync(
+    rules,
+    '- match: "build log"\n  reply: "Two tests failed in the parser."\n' +
+      '- match: "Review this UI \\\\[image_url image/png\\\\]"\n  reply: "The green button is cut off at the right edge."\n',
+  );
   const log = join(dir, "usage.jsonl");
   const r = spawnSync("node", [cli, "--project", project, "delegate", ...args], {
     cwd: project,
@@ -67,6 +71,16 @@ describe("factory delegate", () => {
     ]);
     expect(readdirSync(first.project)).toEqual([]);
     expect(readdirSync(second.project)).toEqual([]);
+  });
+
+  it("sends a screenshot to the vision model routed for image_understanding", () => {
+    const shot = resolve("src/models/__fixtures__/screenshot.png");
+    const r = delegate(["image_understanding", "--image", shot], "Review this UI");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("The green button is cut off at the right edge.\n");
+    const line = JSON.parse(readFileSync(r.log, "utf8").trim()) as Record<string, unknown>;
+    // The first model in routing.yml's image_understanding list (sonnet).
+    expect(line).toMatchObject({ capability: "image_understanding", model: "anthropic/claude-sonnet-5.6" });
   });
 
   it("rejects an unknown capability", () => {

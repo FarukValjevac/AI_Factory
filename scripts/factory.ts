@@ -36,7 +36,7 @@
 //   npm run factory -- models [--capability c] [--json]  the model registry (factory/models.yml)
 //   npm run factory -- depth <job> [--json]   per task of the job's plan.md: its check depth and the checks to
 //                                             run and to skip (docs/check-depth.md)
-//   npm run factory -- delegate <capability> [--input file|-] [--out file] [--task t] [--product p] [--project-data] [--session id]
+//   npm run factory -- delegate <capability> [--input file|-] [--image file]... [--out file] [--task t] [--product p] [--project-data] [--session id]
 //                                             one task to the model routed for it (factory/routing.yml): the
 //                                             answer to stdout or --out, the model and cost to stderr
 //   npm run factory -- status                 model routing (free-only switch, today's spend against the caps),
@@ -140,6 +140,7 @@ import {
   withCapability,
 } from "../src/models/registry.js";
 import { freeOnly, loadRouting } from "../src/models/routing.js";
+import { attachFile } from "../src/models/media.js";
 import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js";
 import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
 import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
@@ -1054,6 +1055,7 @@ switch (command) {
       allowPositionals: true,
       options: {
         input: { type: "string" },
+        image: { type: "string", multiple: true },
         out: { type: "string" },
         task: { type: "string" },
         product: { type: "string" },
@@ -1064,7 +1066,7 @@ switch (command) {
     const cap = positionals[0];
     if (!cap || !(CAPABILITIES as readonly string[]).includes(cap)) {
       console.error(
-        "usage: factory delegate <capability> [--input file|-] [--out file] [--task t] [--product p] [--project-data] [--session id]" +
+        "usage: factory delegate <capability> [--input file|-] [--image file]... [--out file] [--task t] [--product p] [--project-data] [--session id]" +
           `\n  capabilities: ${CAPABILITIES.join(", ")}`,
       );
       process.exit(2);
@@ -1076,7 +1078,8 @@ switch (command) {
       const dir = sessionsDir();
       const session = values.session ? openSession(dir, values.session) : undefined;
       const messages: ChatMessage[] = [...(session?.messages ?? []), { role: "user", content: input }];
-      const r = await router.chat({ ...call, capability: cap as Capability, messages });
+      const attachments = (values.image ?? []).map((f) => attachFile(f));
+      const r = await router.chat({ ...call, capability: cap as Capability, messages, attachments });
       if (values.out) writeFileSync(values.out, r.text);
       else process.stdout.write(r.text.endsWith("\n") ? r.text : r.text + "\n");
       console.error(
@@ -1463,7 +1466,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--out f] | projects [add|set]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--out f] | projects [add|set]",
     );
     process.exit(2);
 }

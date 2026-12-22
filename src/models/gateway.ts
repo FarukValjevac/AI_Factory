@@ -14,12 +14,21 @@ export interface ChatMessage {
   content: string;
 }
 
+/** A non-text part of the last user message, in the OpenAI-compatible shape (attachFile in media.ts builds one). */
+export type Attachment =
+  | { type: "image_url"; image_url: { url: string } }
+  | { type: "input_audio"; input_audio: { data: string; format: string } };
+
 export interface ChatRequest {
   /** The provider's model id, e.g. `anthropic/claude-sonnet-4.5` on OpenRouter. */
   model: string;
   messages: ChatMessage[];
   maxTokens?: number;
   temperature?: number;
+  /** Images or audio sent with the last user message. */
+  attachments?: Attachment[];
+  /** Output kinds asked for; ["image", "text"] for image generation. Text only when left out. */
+  modalities?: ("image" | "text")[];
   /** Written to the usage log with the call, never sent to the model (e.g. capability, task, product). */
   tags?: Record<string, string | undefined>;
 }
@@ -32,6 +41,8 @@ export interface ChatResult {
   output: number;
   cacheRead: number;
   costUsd: number;
+  /** Generated images as data URLs, when modalities asked for them. */
+  images?: string[];
 }
 
 /** What every provider implements. */

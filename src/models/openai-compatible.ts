@@ -1,5 +1,5 @@
 // A minimal client for OpenAI-compatible chat completion APIs (OpenRouter and others), over fetch.
-import type { ChatResult, ModelProvider } from "./gateway.js";
+import type { ChatRequest, ChatResult, ModelProvider } from "./gateway.js";
 
 export interface OpenAICompatibleConfig {
   name: string;
@@ -13,7 +13,7 @@ export interface OpenAICompatibleConfig {
 
 interface Completion {
   model?: string;
-  choices?: { message?: { content?: string | null } }[];
+  choices?: { message?: { content?: string | null; images?: { image_url?: { url?: string } }[] } }[];
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
@@ -24,6 +24,15 @@ interface Completion {
 }
 
 export class ModelError extends Error {}
+
+/** The messages as sent: attachments become content parts of the last user message, after its text. */
+export function wireMessages(req: ChatRequest): unknown[] {
+  if (!req.attachments?.length) return req.messages;
+  const last = req.messages.findLastIndex((m) => m.role === "user");
+  return req.messages.map((m, i) =>
+    i === last ? { ...m, content: [{ type: "text", text: m.content }, ...req.attachments!] } : m,
+  );
+}
 
 export function openAICompatible(cfg: OpenAICompatibleConfig): ModelProvider {
   // Never let the key reach an error message or a log, even when a server echoes it back.
@@ -39,7 +48,8 @@ export function openAICompatible(cfg: OpenAICompatibleConfig): ModelProvider {
           body: JSON.stringify({
             ...cfg.extraBody,
             model: req.model,
-            messages: req.messages,
+            messages: wireMessages(req),
+            ...(req.modalities ? { modalities: req.modalities } : {}),
             ...(req.maxTokens !== undefined ? { max_tokens: req.maxTokens } : {}),
             ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
           }),
@@ -60,13 +70,16 @@ export function openAICompatible(cfg: OpenAICompatibleConfig): ModelProvider {
         throw new ModelError(redact(`${cfg.name} ${req.model}: HTTP ${res.status}: ${why}`));
       }
       const u = json.usage ?? {};
+      const message = json.choices?.[0]?.message;
+      const images = (message?.images ?? []).flatMap((i) => (i.image_url?.url ? [i.image_url.url] : []));
       const result: ChatResult = {
-        text: json.choices?.[0]?.message?.content ?? "",
+        text: message?.content ?? "",
         model: json.model ?? req.model,
         input: u.prompt_tokens ?? 0,
         output: u.completion_tokens ?? 0,
         cacheRead: u.prompt_tokens_details?.cached_tokens ?? 0,
         costUsd: u.cost ?? 0,
+        ...(images.length ? { images } : {}),
       };
       return result;
     },
