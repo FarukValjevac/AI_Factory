@@ -4,6 +4,7 @@
 //   npm run factory -- init                   create and fill the project's home, register the project
 //   npm run factory -- migrate-out            move factory/, .factory/ and the decision log out of the project
 //   npm run factory -- home                   print the project's home
+//   npm run factory -- preview [--stop]       start (on the owner's approval) or stop a local preview of the app
 //   npm run factory -- decide <card.json>     send a decision card, wait, log it, print the result as JSON
 //   npm run factory -- log-decision <card.json> '<result json>'   log an answer given in the session
 //   npm run factory -- notify <event> <text>  send an FYI (or skip if the policy says never)
@@ -73,7 +74,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
 import { escapeHtml } from "../src/decisions/card.js";
 import { transcribeVoice, transcriptMessage } from "../src/telegram/voice.js";
@@ -146,6 +147,7 @@ import { attachFile, mediaDir, saveImages } from "../src/models/media.js";
 import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js";
 import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
 import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
+import { currentPreview, startPreview, stopPreview } from "../src/preview/preview.js";
 import { closesIssue, jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
 import { checksFor, planDepths } from "../src/jobs/depth.js";
 import { parseComposeLs } from "../src/jobs/hygiene.js";
@@ -1535,6 +1537,43 @@ switch (command) {
         warning,
       });
     }
+    break;
+  }
+  case "preview": {
+    // A local preview of the built app (docs/previews.md): starting it is a deploy, so the owner approves it first.
+    requireHome();
+    const cfg = loadActivation(home, "activation.yml").preview;
+    if (!cfg) {
+      console.error(
+        `No preview configured: add preview: { start, url, stop } to ${homePaths.activation(home)}`,
+      );
+      process.exit(2);
+    }
+    if (args.includes("--stop")) {
+      out({ stopped: stopPreview(root, home, cfg) });
+      break;
+    }
+    const running = currentPreview(home);
+    if (running) {
+      out({ status: "running", url: running.url });
+      break;
+    }
+    const card = CardSchema.parse({
+      event: "deploy",
+      title: `Start a local preview of ${basename(root)}?`,
+      context: `Runs \`${cfg.start}\` in the project folder on this machine and serves ${cfg.url} until you stop it (preview --stop).`,
+      options: [{ label: "Start it" }, { label: "Not now" }],
+      recommended: 0,
+    });
+    const c = classify(loadHomePolicy(home), card.event);
+    const result = await askOwner(client(), card, { timeoutMinutes: c.timeoutMinutes, repo: projectRepo() });
+    logDecision(home, card, result, "telegram");
+    if (result.status !== "answered" || result.index !== 0) {
+      out({ status: "not_started", answer: result.status === "answered" ? result.option : result.status });
+      process.exit(5);
+    }
+    const state = startPreview(root, home, cfg);
+    out({ status: "started", url: state.url, log: state.log });
     break;
   }
   case "db": {

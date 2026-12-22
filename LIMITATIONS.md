@@ -17,7 +17,7 @@ What the AI Factory cannot do yet, stated plainly. Each limit links the issue or
 ## Environment
 
 - **Guards are isolated only in containers.** Jobs started with `worker` run in a container with their guards read-only. A job started directly with `run-issue`, and the weekly Coach and Gardener, still run as the same user as their guards, so a script they write could change them.
-- **Local only, no deployment.** Built apps run and are tested locally; nothing is deployed. Work: [#255](https://github.com/FarukValjevac/AI_Factory/issues/255).
+- **Previews are local.** `preview` runs a built app on the factory's own machine after the owner approves; there is no hosted backend yet, so a preview is reachable only from that machine and its network ([docs/previews.md](docs/previews.md)).
 - **No dashboard yet.** Jobs, decisions and costs of every project are in one database (`db summary`), but there is no dashboard on top of it, and the files in each home remain what the jobs read.
 - **Tied to Claude Code and a Claude subscription.** The orchestrator and every role run in Claude Code, on the owner's subscription, so the plan's session and weekly usage limits cap how much work gets done. Other models are not wired in yet. Work: gateway [#209](https://github.com/FarukValjevac/AI_Factory/issues/209), routing [#214](https://github.com/FarukValjevac/AI_Factory/issues/214), swappable orchestrator [#232](https://github.com/FarukValjevac/AI_Factory/issues/232).
 
