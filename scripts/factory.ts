@@ -140,7 +140,7 @@ import {
   withCapability,
 } from "../src/models/registry.js";
 import { freeOnly, loadRouting } from "../src/models/routing.js";
-import { attachFile } from "../src/models/media.js";
+import { attachFile, mediaDir, saveImages } from "../src/models/media.js";
 import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js";
 import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
 import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
@@ -1079,8 +1079,22 @@ switch (command) {
       const session = values.session ? openSession(dir, values.session) : undefined;
       const messages: ChatMessage[] = [...(session?.messages ?? []), { role: "user", content: input }];
       const attachments = (values.image ?? []).map((f) => attachFile(f));
-      const r = await router.chat({ ...call, capability: cap as Capability, messages, attachments });
-      if (values.out) writeFileSync(values.out, r.text);
+      const image = cap === "image_generation";
+      const modalities = image ? (["image", "text"] as ("image" | "text")[]) : undefined;
+      const r = await router.chat({
+        ...call,
+        capability: cap as Capability,
+        messages,
+        attachments,
+        modalities,
+      });
+      if (image) {
+        // Images are files with their prompt: in --out, else in the state folder, never in the project by default.
+        if (!r.images?.length) throw new Error(`${r.model} returned no image: ${r.text.slice(0, 200)}`);
+        const out = values.out ?? join(mediaDir(), `${new Date().toISOString().replace(/[:.]/g, "-")}.png`);
+        for (const f of saveImages(r.images, out, input)) console.log(f);
+        if (r.text.trim()) console.error(r.text.trim());
+      } else if (values.out) writeFileSync(values.out, r.text);
       else process.stdout.write(r.text.endsWith("\n") ? r.text : r.text + "\n");
       console.error(
         `delegate: ${r.model} · ${r.input} in, ${r.output} out, ${r.cacheRead} cached · $${r.costUsd.toFixed(4)}`,
