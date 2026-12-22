@@ -10,6 +10,11 @@
 //   npm run eval -- trial <role> [task-prefix...] [--reps 3] [--baseline run1,run2] [--dry-run]
 //       run with and without a role on trial (factory/activation.yml `trials`), verdict keep / drop,
 //       and a decision card for the owner. --dry-run skips the model (wiring check, no usage)
+//   npm run eval -- capability <capability> --models a,b [--judge <model>] [--max-usd 0.3]
+//       run evals/capabilities/<capability>/ through the model gateway on each model, graded without a model
+import { judgeWith, loadCases, runCases } from "../src/evals/capability.js";
+import { providerFromEnv } from "../src/models/gateway.js";
+import { CAPABILITIES, type Capability } from "../src/models/registry.js";
 import { keepAwake } from "../src/power/keep-awake.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -444,13 +449,42 @@ function harvest(argv: string[]): number {
   return 0;
 }
 
-const commands: Record<string, (argv: string[]) => number> = {
+async function capabilityCommand(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      models: { type: "string" },
+      judge: { type: "string" },
+      "max-usd": { type: "string", default: "0.3" },
+    },
+  });
+  const cap = positionals[0] as Capability;
+  if (!CAPABILITIES.includes(cap) || !values.models) {
+    console.error("usage: eval capability <capability> --models a,b [--judge <model>] [--max-usd 0.3]");
+    return 2;
+  }
+  const provider = providerFromEnv();
+  const judge = values.judge ? judgeWith(provider, values.judge) : undefined;
+  const maxUsd = Number(values["max-usd"]);
+  const models = values.models.split(",");
+  const { results, stopped } = await runCases(loadCases(evalsRoot, cap), models, provider, { judge, maxUsd });
+  for (const r of results)
+    console.log(
+      `${r.pass ? "pass" : "FAIL"} ${r.model} ${r.id} $${r.costUsd.toFixed(5)} ${r.ms} ms ${r.fails.join("; ")}`,
+    );
+  if (stopped) console.log(`Stopped at the spend cap of $${maxUsd}: the remaining cases did not run.`);
+  return 0;
+}
+
+const commands: Record<string, (argv: string[]) => number | Promise<number>> = {
   validate,
   harvest,
   run,
   score: scoreCommand,
   ablate: ablateCommand,
   trial: trialCommand,
+  capability: capabilityCommand,
 };
 const handler = command ? commands[command] : undefined;
 if (!handler) {
@@ -458,7 +492,7 @@ if (!handler) {
   process.exit(2);
 }
 try {
-  process.exit(handler(rest));
+  process.exit(await handler(rest));
 } catch (e) {
   console.error(`Stopped: ${(e as Error).message}`);
   process.exit(1);
