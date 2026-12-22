@@ -72,7 +72,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, hostname, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { askOwner, notifyOwner } from "../src/decisions/ask.js";
 import { escapeHtml } from "../src/decisions/card.js";
@@ -168,6 +168,8 @@ import {
 import { backupState, importHome, openState, summary } from "../src/state/db.js";
 import { enqueue, listQueue } from "../src/queue/queue.js";
 import { simulationReport } from "../src/queue/simulate.js";
+import { localBackend } from "../src/workers/backend.js";
+import { workOne } from "../src/workers/worker.js";
 import { loadQuestions, openQuestions, recordAnswer, runKickoff } from "../src/kickoff/kickoff.js";
 import {
   addProject,
@@ -1567,6 +1569,24 @@ switch (command) {
     }
     break;
   }
+  case "worker": {
+    // Runs queued jobs in containers, one at a time: `--once` runs at most one, `--image <tag>` picks the image.
+    const flag = (f: string) => (args.includes(f) ? args[args.indexOf(f) + 1] : undefined);
+    const backend = localBackend();
+    const name = `${hostname()}-${process.pid}`;
+    for (;;) {
+      const db = openState(stateDb());
+      const r = workOne(db, backend, name, (p) => join(homesBase(), p), flag("--image"));
+      db.close();
+      if (r) {
+        out({ id: r.job.id, project: r.job.project, issue: r.job.issue, status: r.status, exit: r.exitCode });
+        syncState();
+      }
+      if (args.includes("--once")) break;
+      if (!r) await new Promise((res) => setTimeout(res, 30_000));
+    }
+    break;
+  }
   case "telegram-whoami": {
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;
     if (!token) {
@@ -1587,7 +1607,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag]",
     );
     process.exit(2);
 }

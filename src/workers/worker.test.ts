@@ -1,0 +1,91 @@
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { enqueue, listQueue } from "../queue/queue.js";
+import { openState } from "../state/db.js";
+import { localBackend, runArgs } from "./backend.js";
+import { jobSpec, workOne } from "./worker.js";
+
+// A stub docker on PATH: records each call's arguments, `wait` prints $STUB_EXIT, `run` fails when $STUB_RUN_FAIL.
+let dir: string;
+const path = process.env.PATH;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "worker-"));
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(
+    join(dir, "bin", "docker"),
+    [
+      "#!/bin/sh",
+      `printf '%s\\n' "$*" >> "${join(dir, "calls")}"`,
+      'if [ "$1" = run ] && [ -n "$STUB_RUN_FAIL" ]; then echo "no such image" >&2; exit 1; fi',
+      'if [ "$1" = wait ]; then echo "${STUB_EXIT:-0}"; fi',
+      'if [ "$1" = logs ]; then echo "job log"; fi',
+      "exit 0",
+    ].join("\n"),
+  );
+  chmodSync(join(dir, "bin", "docker"), 0o755);
+  process.env.PATH = `${join(dir, "bin")}:${path}`;
+});
+afterEach(() => {
+  process.env.PATH = path;
+  delete process.env.STUB_EXIT;
+  delete process.env.STUB_RUN_FAIL;
+});
+
+const calls = () => readFileSync(join(dir, "calls"), "utf8").trim().split("\n");
+
+function setup() {
+  const db = openState(":memory:");
+  const home = join(dir, "home");
+  mkdirSync(join(home, "runs"), { recursive: true });
+  enqueue(db, { project: "app", repo: "me/app", issue: 7 }, new Date());
+  return { db, home };
+}
+
+describe("local Docker worker", () => {
+  it("runs the job in a container, records its cost, and removes the container and its volume", () => {
+    const { db, home } = setup();
+    writeFileSync(
+      join(home, "runs", "ledger.jsonl"),
+      JSON.stringify({ day: "2026-01-01", issue: 7, costUsd: 2.5, status: "done" }) + "\n",
+    );
+    const r = workOne(db, localBackend(), "w1", () => home);
+    expect(r?.status).toBe("done");
+    expect(readFileSync(join(home, "runs", "container-1.log"), "utf8")).toBe("job log\n");
+    const c = calls();
+    expect(c[0]).toMatch(/^run --detach --name factory-job-1 /);
+    expect(c[0]).toContain(`--mount type=bind,source=${home},target=/home/node/factory-home`);
+    expect(c[0]).toContain("--env GH_TOKEN --env");
+    expect(c[0]).toMatch(/ai-factory-runner factory-job me\/app 7$/);
+    expect(c.slice(1)).toEqual([
+      "wait factory-job-1",
+      "logs factory-job-1",
+      "rm --force --volumes factory-job-1",
+      "volume rm --force factory-job-1-work",
+    ]);
+    expect(db.prepare("SELECT status, cost_usd FROM jobs").get()).toEqual({ status: "done", cost_usd: 2.5 });
+    expect(workOne(db, localBackend(), "w1", () => home)).toBeUndefined();
+  });
+
+  it("cleans up and marks the job failed when the container cannot start or exits non-zero", () => {
+    const { db, home } = setup();
+    process.env.STUB_RUN_FAIL = "1";
+    expect(workOne(db, localBackend(), "w1", () => home)?.status).toBe("failed");
+    expect(calls().slice(-2)).toEqual([
+      "rm --force --volumes factory-job-1",
+      "volume rm --force factory-job-1-work",
+    ]);
+    delete process.env.STUB_RUN_FAIL;
+    process.env.STUB_EXIT = "4";
+    enqueue(db, { project: "app", repo: "me/app", issue: 8 }, new Date());
+    expect(workOne(db, localBackend(), "w1", () => home)).toMatchObject({ status: "failed", exitCode: 4 });
+    expect(listQueue(db)).toEqual([]);
+  });
+
+  it("passes secrets by name only and refuses mount paths docker would misread", () => {
+    const spec = jobSpec({ id: 1, project: "a", repo: "me/a", issue: 1, priority: 0, enqueued_at: "" }, "/h");
+    expect(runArgs(spec).filter((a) => a.startsWith("GH_TOKEN"))).toEqual(["GH_TOKEN"]);
+    expect(() => runArgs({ ...spec, mounts: [{ source: "/a,b", target: "/x" }] })).toThrow(/mount path/);
+  });
+});
