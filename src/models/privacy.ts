@@ -3,7 +3,8 @@
 // a paid call, a miss leaks data.
 // shortcut: pattern-based, no entropy check; add a real secret scanner's rules if a key type gets through.
 
-const SECRETS = [
+/** Well-known key formats: specific enough to scan a whole repository with (src/audit/checks.ts). */
+export const KEY_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/, // OpenAI, Anthropic, OpenRouter, Stripe style
   /\bgh[pousr]_[A-Za-z0-9]{30,}/,
@@ -13,6 +14,10 @@ const SECRETS = [
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
   /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/, // Telegram bot token
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./, // JWT
+];
+
+const SECRETS = [
+  ...KEY_PATTERNS,
   /(?:api[_-]?key|secret|token|passw(?:or)?d)["']?\s*[:=]\s*["']?[^\s"']{8,}/i,
 ];
 

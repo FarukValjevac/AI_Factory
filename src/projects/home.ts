@@ -110,6 +110,7 @@ export const home = {
   runs: (h: string) => join(h, "runs"),
   state: (h: string) => join(h, "state"),
   decisionLog: (h: string) => join(h, "decision-log"),
+  audit: (h: string) => join(h, "audit"),
 };
 
 /** Is `path` inside `dir` (or `dir` itself)? */
