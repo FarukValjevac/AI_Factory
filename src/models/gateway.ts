@@ -51,7 +51,7 @@ export function withUsageLog(provider: ModelProvider, file: string, agent = "gat
     name: provider.name,
     async chat(req) {
       const r = await provider.chat(req);
-      const line: CallUsage & { at: string; provider: string } = {
+      const line: CallUsage & { at: string; provider: string; settings: object } = {
         ...req.tags,
         at: new Date().toISOString(),
         provider: provider.name,
@@ -63,6 +63,8 @@ export function withUsageLog(provider: ModelProvider, file: string, agent = "gat
         cacheRead: r.cacheRead,
         cacheCreation: 0,
         costUsd: r.costUsd,
+        // The settings the call used, so runs stay comparable.
+        settings: { maxTokens: req.maxTokens, temperature: req.temperature },
       };
       mkdirSync(dirname(file), { recursive: true });
       appendFileSync(file, JSON.stringify(line) + "\n", { mode: 0o600 });

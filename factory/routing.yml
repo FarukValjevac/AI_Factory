@@ -1,9 +1,14 @@
 # The routing policy: per capability, the models to try, best first. Checked against factory/models.yml by
 # src/models/routing.test.ts (npm run check). Capabilities: docs/capabilities.md.
-#   capabilities: { <capability>: [<model id>, ...] }   every model must have that capability
-#   tasks: { <task>: [<model id>, ...] }                a named task's own list; beats its capability's list
+#   aliases: { <name>: <model id> }                    short names for models
+#   tiers: { <name>: [<model id or alias>, ...] }      named groups of models, best first
+#   capabilities: { <capability>: [<entry>, ...] }     an entry is a model id, an alias or a tier; an id or alias
+#                                                      must have the capability, a tier keeps the models that do
+#   tasks: { <task>: [<entry>, ...] }                  a named task's own list; beats its capability's list
+# Lists resolve to concrete models when loaded, without duplicates, so a list can end in "any free model".
 # A project overrides any entry with routing.yml in its factory home (~/.local/share/ai-factory/projects/<name>/),
-# never in the project's repository. Precedence: project task, factory task, project capability, factory capability.
+# never in the project's repository, and may use the aliases and tiers below. Precedence: project task, factory
+# task, project capability, factory capability.
 #   free_only: true | false                            only free models; FACTORY_FREE_ONLY=1 or 0 overrides it
 #   budgets:                                           daily USD caps (UTC day), from the model usage log; a
 #     model_daily_usd: <usd>                           capped model is skipped, not called. Free models are never
@@ -14,42 +19,33 @@ free_only: false
 budgets:
   model_daily_usd: 5
   product_daily_usd: 10
+aliases:
+  opus: anthropic/claude-opus-5.6
+  sonnet: anthropic/claude-sonnet-5.6
+  haiku: anthropic/claude-haiku-5.5
+  gpt: openai/gpt-6.2-sol
+  gemini: google/gemini-4-hydrogen
+  mistral-flash: mistralai/mistral-5-flash
+tiers:
+  strong: [opus, gpt]
+  mid: [sonnet, gpt]
+  cheap: [haiku, mistral-flash, gemini]
+  free:
+    - z-ai/glm-5.3:free
+    - nvidia/nemotron-3-ultra-550b-a55b:free
+    - nvidia/nemotron-3.5-super-vl:free
+    - nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
+    - google/gemma-4-31b-it:free
 capabilities:
-  planning: [anthropic/claude-opus-5.6, openai/gpt-6.2-sol, anthropic/claude-sonnet-5.6, z-ai/glm-5.3:free]
-  coding: [anthropic/claude-sonnet-5.6, openai/gpt-6.2-sol, anthropic/claude-opus-5.6, z-ai/glm-5.3:free]
-  review:
-    [
-      anthropic/claude-opus-5.6,
-      openai/gpt-6.2-sol,
-      anthropic/claude-sonnet-5.6,
-      nvidia/nemotron-3-ultra-550b-a55b:free,
-    ]
-  tests: [anthropic/claude-sonnet-5.6, openai/gpt-6.2-sol, anthropic/claude-haiku-5.5, z-ai/glm-5.3:free]
-  docs:
-    [
-      anthropic/claude-haiku-5.5,
-      mistralai/mistral-5-flash,
-      anthropic/claude-sonnet-5.6,
-      google/gemma-4-31b-it:free,
-    ]
-  summaries:
-    [
-      anthropic/claude-haiku-5.5,
-      mistralai/mistral-5-flash,
-      google/gemini-4-hydrogen,
-      google/gemma-4-31b-it:free,
-    ]
-  translation:
-    [
-      mistralai/mistral-5-flash,
-      anthropic/claude-haiku-5.5,
-      google/gemini-4-hydrogen,
-      google/gemma-4-31b-it:free,
-    ]
-  image_understanding:
-    [anthropic/claude-sonnet-5.6, google/gemini-4-hydrogen, nvidia/nemotron-3.5-super-vl:free]
+  planning: [strong, sonnet, free]
+  coding: [sonnet, gpt, opus, free]
+  review: [strong, sonnet, free]
+  tests: [sonnet, gpt, haiku, free]
+  docs: [cheap, sonnet, free]
+  summaries: [cheap, free]
+  translation: [mistral-flash, haiku, gemini, free]
+  image_understanding: [sonnet, gemini, free]
   image_generation: [google/gemini-nano-banana-3, openai/gpt-5.4-image-2]
-  speech:
-    [google/gemini-4-hydrogen, qwen/qwen3.8-omni-flash, nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free]
+  speech: [gemini, qwen/qwen3.8-omni-flash, free]
 tasks:
-  commit-message: [anthropic/claude-haiku-5.5, mistralai/mistral-5-flash]
+  commit-message: [cheap]
