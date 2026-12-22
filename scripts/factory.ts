@@ -518,15 +518,15 @@ switch (command) {
     const tg = tgConfig ? tgClient(tgConfig) : undefined;
     const pending: Promise<unknown>[] = [];
     const result = runJob(
-      { root, home, pluginDir: factoryRoot(), cli: cliPath(), agents },
+      { root, home, pluginDir: factoryRoot(), cli: cliPath(), agents, orchestrator: activation.orchestrator },
       { number: raw.number, title: raw.title, body: raw.body ?? "", url: raw.html_url },
       activation.budgets,
       {
-        claude: (a, env, logFile) => {
+        claude: (a, env, logFile, bin = "claude") => {
           // stdout goes straight into the attempt log, so the watchdog sees the job's progress while it runs.
           const fd = openSync(logFile, "w");
           try {
-            spawnSync("claude", a, {
+            spawnSync(bin, a, {
               cwd: root,
               env: { ...process.env, ...env },
               stdio: ["ignore", fd, "inherit"],

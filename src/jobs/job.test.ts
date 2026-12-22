@@ -383,6 +383,53 @@ describe("runJob", () => {
     expect(existsSync(join(dirname(seen[0]!.logFile), RUN_MARKER))).toBe(false); // gone when the job ends
     expect(readFileSync(seen[1]!.logFile, "utf8")).toContain('"type":"result"');
   });
+
+  it("starts the project's orchestrator through its adapter, with the Lead inlined and guards in the home", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const plugin = join(root, "factory");
+    mkdirSync(join(plugin, ".claude", "agents"), { recursive: true });
+    writeFileSync(
+      join(plugin, ".claude", "agents", "lead.md"),
+      "---\nname: lead\n---\nPlan, then delegate.\n",
+    );
+    const seen: { bin?: string; args: string[]; env: Record<string, string> }[] = [];
+    const codexDone = [
+      { type: "item.completed", item: { type: "agent_message", text: "Opened the pull request." } },
+      { type: "turn.completed", usage: { input_tokens: 100, cached_input_tokens: 40, output_tokens: 10 } },
+    ]
+      .map((e) => JSON.stringify(e))
+      .join("\n");
+    const d = {
+      ...deps([]),
+      claude: (args: string[], env: Record<string, string>, _log: string, bin?: string) => {
+        seen.push({ bin, args, env });
+        return codexDone;
+      },
+    };
+    const place = { ...at(root), pluginDir: plugin, orchestrator: { name: "codex" as const } };
+    const r = runJob(place, issue, budgets, d, ["Bash(npm install *)"]);
+    expect(r).toMatchObject({ status: "done", attempts: 1, summary: "Opened the pull request." });
+    const run = seen[0]!;
+    expect(run.bin).toBe("codex");
+    expect(run.args.slice(0, 2)).toEqual(["exec", "--json"]);
+    expect(run.args).toEqual(expect.arrayContaining(["-C", root, "--add-dir", join(root, "home")]));
+    const prompt = run.args.at(-1)!;
+    expect(prompt).toContain("Plan, then delegate.");
+    expect(prompt).toContain(`following ${join(plugin, ".claude", "agents")}/<role>.md`);
+    expect(prompt).toContain("Closes #42");
+    expect(prompt).not.toContain("EVAL RUN");
+    expect(run.env.FACTORY_HEADLESS).toBe("1");
+    // The git guard goes into the run folder in the home, never into the project checkout.
+    expect(run.env.PATH!.split(":")[0]).toContain(join(root, "home"));
+    expect(existsSync(join(root, ".factory"))).toBe(false);
+    // Claude stays the default: no bin, Claude's arguments.
+    const c: (string | undefined)[] = [];
+    runJob(at(mkdtempSync(join(tmpdir(), "job-"))), issue, budgets, {
+      ...deps([result({ subtype: "success", is_error: false, result: "Done." })]),
+      claude: (args, _e, _l, bin) => (c.push(bin, args[0]), result({ subtype: "success", is_error: false })),
+    });
+    expect(c).toEqual([undefined, "-p"]);
+  });
 });
 
 describe("acceptance criteria (#208)", () => {

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { RUNTIME_NAMES } from "../runtimes/runtime.js";
 
 const Level = z.enum(["L1", "L2", "L3"]);
 const BUILT_IN_ROLES = new Set(["Explore", "Plan", "general-purpose"]);
@@ -61,6 +62,13 @@ export const ActivationSchema = z
         final_link: z.array(z.string().min(1)).default(["node_modules"]),
       })
       .default({ extra_allowed_tools: [], final_check_timeout_seconds: 1800, final_link: ["node_modules"] }),
+    /** The coding agent that runs this project's jobs (src/runtimes/); Claude Code when unset. */
+    orchestrator: z
+      .object({ name: z.enum(RUNTIME_NAMES), model: z.string().min(1).optional() })
+      .refine((o) => o.name !== "opencode" || o.model, {
+        message: "opencode needs model: openrouter/<vendor>/<model>",
+      })
+      .default({ name: "claude" }),
     job_types: z.record(
       z.string(),
       z.object({
