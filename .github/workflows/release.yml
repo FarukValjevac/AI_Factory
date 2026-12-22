@@ -1,8 +1,13 @@
 name: Release
-# Starts when the maintainer publishes the draft release that release-please created with its tag. A tag created
-# with GITHUB_TOKEN starts no workflow, so the trigger is the release, not the tag push. Fallback: run it by hand on
-# a tag (Actions, "Run workflow", use workflow from: the tag).
+# Verifies a published release and updates the Homebrew formula. release-please.yml calls it right after it
+# publishes a release (a release made with GITHUB_TOKEN starts no workflow by itself). A release published by hand
+# starts it too. Fallback: run it by hand on a tag (Actions, "Run workflow", use workflow from: the tag).
 on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
   release:
     types: [published]
   workflow_dispatch:
@@ -14,13 +19,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag || github.ref_name }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Tag matches package.json, the plugin and the CLI
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           version=$(jq -r .version package.json)
           test "$TAG" = "v$version" || { echo "::error::Tag $TAG does not match version $version"; exit 1; }
@@ -33,10 +39,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag || github.ref_name }}
           persist-credentials: false
       - name: Write Formula/ai-factory.rb in the tap
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
           REPO: ${{ github.repository }}
           PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
         run: |
@@ -68,7 +75,7 @@ jobs:
           exit 1
       - name: brew installs the new version
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           brew install FarukValjevac/tap/ai-factory
