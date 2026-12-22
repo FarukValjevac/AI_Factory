@@ -1,6 +1,6 @@
 name: Release pull request
 # Keeps one "chore: release x.y.z" pull request up to date with the merged feat: and fix: commits. Merging it
-# creates a draft GitHub release with its tag; publishing the draft starts release.yml (Homebrew).
+# publishes the GitHub release with its tag, and the publish job below runs release.yml (checks, Homebrew).
 on:
   push:
     branches: [main]
@@ -12,8 +12,11 @@ concurrency:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     permissions:
-      contents: write # the release branch and the draft release
+      contents: write # the release branch and the release
       pull-requests: write # the release pull request
       issues: write # its autorelease labels
       actions: write # starts CI on the release pull request below
@@ -32,3 +35,11 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ steps.release.outputs.pr }}
         run: gh workflow run ci.yml -R "$REPO" --ref "$(jq -r '.headBranchName' <<<"$PR")"
+
+  publish:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit

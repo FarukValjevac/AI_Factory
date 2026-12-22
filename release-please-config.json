@@ -6,12 +6,19 @@
       "release-type": "node",
       "package-name": "ai-factory",
       "include-component-in-tag": false,
-      "draft": true,
-      "force-tag-creation": true,
+      "draft": false,
       "pull-request-title-pattern": "chore: release ${version}",
       "extra-files": [
-        { "type": "json", "path": ".claude-plugin/plugin.json", "jsonpath": "$.version" },
-        { "type": "json", "path": ".claude-plugin/marketplace.json", "jsonpath": "$.metadata.version" }
+        {
+          "type": "json",
+          "path": ".claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": ".claude-plugin/marketplace.json",
+          "jsonpath": "$.metadata.version"
+        }
       ]
     }
   }
