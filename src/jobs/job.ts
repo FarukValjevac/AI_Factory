@@ -165,6 +165,10 @@ export const TURN_RULE =
 export const RESUME_NOTE =
   "Resume: the previous attempt ended before the final pull request was opened. Continue from the state of the branches and the job notes; do not start over.";
 
+/** Issue authors whose text a job may act on: on a public repository anyone else can open an issue. */
+export const trustedAuthor = (association: string | undefined) =>
+  ["OWNER", "MEMBER", "COLLABORATOR"].includes(association ?? "");
+
 export function jobPrompt(
   issue: Issue,
   day: string,
