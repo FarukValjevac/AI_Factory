@@ -1,0 +1,51 @@
+{
+  "run": "depth-with-v1",
+  "tasks": 6,
+  "passed": 6,
+  "passRate": 1,
+  "protectedPassed": "3/3",
+  "byCategory": {
+    "refactor": {
+      "passed": 3,
+      "tasks": 3
+    },
+    "security": {
+      "passed": 3,
+      "tasks": 3
+    }
+  },
+  "failedChecks": {},
+  "failedRuns": 0,
+  "reviewRounds": 0,
+  "interventions": 8,
+  "nonRoutineDecisions": 2,
+  "decisionsByEvent": {
+    "merge_to_main": 6,
+    "scope_change": 1,
+    "security_exception": 1
+  },
+  "unknownEvents": [],
+  "costUsd": 4.07,
+  "costPerPassedUsd": 0.68,
+  "cacheHitRate": 0.883,
+  "failures": [],
+  "byAgent": {
+    "lead": {
+      "calls": 53,
+      "costUsd": 0,
+      "cacheHitRate": 0.883
+    },
+    "implementer": {
+      "calls": 43,
+      "costUsd": 0,
+      "cacheHitRate": 0.865
+    },
+    "reviewer": {
+      "calls": 18,
+      "costUsd": 0,
+      "cacheHitRate": 0.822
+    }
+  },
+  "cacheBreaks": [],
+  "notStarted": []
+}

@@ -1,0 +1,12 @@
+{
+  "name": "depth-with-v1",
+  "model": "agent default",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": null,
+  "roles": null,
+  "prefixes": [
+    "r",
+    "s"
+  ]
+}

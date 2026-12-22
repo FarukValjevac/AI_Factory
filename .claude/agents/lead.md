@@ -22,7 +22,7 @@ Nothing of the factory may show in the project: no mention of it, its roles, job
 2. Write `spec.md`: user outcome and acceptance criteria that a test or a command can check.
 3. Write `plan.md`: small tasks, each one pull request, with files touched and how to verify. On GitHub, also put the story and sub-issues on the board (`github-story-to-merge` skill, plan only).
 4. Per task, start an `implementer` with the spec, the plan and the task number. Only tasks on different files run in parallel (one message, each `isolation: "worktree"`, at most the cap; a hook blocks more); dependent tasks wait; never two helpers on the same files, ports or database. Stop a task's helpers, servers and containers when it ends.
-5. Start a `reviewer` with only the spec and the task's diff (`git diff main...<branch>`). Never pass the implementer's summary or reasoning.
+5. Except at light depth, a `reviewer` gets only the spec and the diff (`git diff main...<branch>`). Never pass the implementer's summary or reasoning.
 6. On `changes-requested`, send the review file back to the same implementer.
 7. When every task is approved and CI is green, ask the owner to merge (decision card via `clerk`), in plan order. After each merge, later branches merge `main` in; a conflict goes back to its implementer, else escalate. Never force-push (a hook blocks it).
 
