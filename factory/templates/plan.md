@@ -2,9 +2,9 @@
 
 Spec: `spec.md`
 
-| #   | Task                        | Files   | Verify            | Status |
-| --- | --------------------------- | ------- | ----------------- | ------ |
-| 1   | <one concern, < ~300 lines> | <paths> | <test or command> | todo   |
+| #   | Task                        | Files   | Verify            | Depth                   | Status |
+| --- | --------------------------- | ------- | ----------------- | ----------------------- | ------ |
+| 1   | <one concern, < ~300 lines> | <paths> | <test or command> | <light, normal or deep> | todo   |
 
 ## Order and dependencies
 

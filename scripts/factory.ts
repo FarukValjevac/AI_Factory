@@ -27,6 +27,8 @@
 //   npm run factory -- inbox-ack <id>         mark a Telegram prompt as picked up by the session
 //   npm run factory -- agents [list|search <words>|show <name>|add <agent.md>]  the agent library (never deletes)
 //   npm run factory -- models [--capability c] [--json]  the model registry (factory/models.yml)
+//   npm run factory -- depth <job> [--json]   per task of the job's plan.md: its check depth and the checks to
+//                                             run and to skip (docs/check-depth.md)
 //   npm run factory -- status                 model routing (free-only switch, today's spend against the caps),
 //                                             then the projects
 //   npm run factory -- projects [--json]      every registered project: status, milestone, jobs, cost, open work
@@ -116,6 +118,7 @@ import { freeOnly, loadRouting } from "../src/models/routing.js";
 import { spentToday } from "../src/models/router.js";
 import { modelUsageLog } from "../src/models/gateway.js";
 import { closesIssue, jobExitCode, pauseMarker, runJob } from "../src/jobs/job.js";
+import { checksFor, planDepths } from "../src/jobs/depth.js";
 import { parseComposeLs } from "../src/jobs/hygiene.js";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -954,6 +957,36 @@ switch (command) {
     if (values.json) out({ models });
     else if (!models.length) console.log("No models in factory/models.yml" + (cap ? ` for ${cap}` : ""));
     else for (const m of models) console.log(modelLine(m));
+    break;
+  }
+  case "depth": {
+    // The check depth per task of a job's plan (docs/check-depth.md): which checks to run and which to skip.
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { json: { type: "boolean", default: false } },
+    });
+    const job = positionals[0];
+    if (!job || !/^[\w.-]+$/.test(job)) {
+      console.error(
+        "usage: factory depth <job> [--json]   (the job's folder under jobs/ in the home, e.g. 42)",
+      );
+      process.exit(2);
+    }
+    const plan = join(homePaths.jobs(home), job, "plan.md");
+    if (!existsSync(plan)) {
+      console.error(`No plan: ${plan}`);
+      process.exit(2);
+    }
+    const tasks = planDepths(readFileSync(plan, "utf8")).map((t) => ({ ...t, ...checksFor(t.depth) }));
+    if (values.json) out({ plan, tasks });
+    else if (!tasks.length) console.log(`No task table in ${plan}`);
+    else
+      for (const t of tasks)
+        console.log(
+          `Task ${t.task} · ${t.depth}${t.recorded ? "" : " (no depth recorded)"} · run: ${t.run.join(", ")}` +
+            (t.skip.length ? ` · skip: ${t.skip.join(", ")}` : ""),
+        );
     break;
   }
   case "status": {
