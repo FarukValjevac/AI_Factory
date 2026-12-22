@@ -65,6 +65,7 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -160,8 +161,11 @@ import {
   isInside,
   projectName,
   projectRoot,
+  readRegisterEntries,
   remoteRepo,
+  stateDb,
 } from "../src/projects/home.js";
+import { backupState, importHome, openState, summary } from "../src/state/db.js";
 import { loadQuestions, openQuestions, recordAnswer, runKickoff } from "../src/kickoff/kickoff.js";
 import {
   addProject,
@@ -341,6 +345,23 @@ function auditPending(): boolean {
 function runAuditNow(): number {
   const self = [...process.execArgv, process.argv[1]!, "--project", root, "audit"];
   return spawnSync(process.execPath, self, { stdio: "inherit" }).status ?? 1;
+}
+
+/** Imports every factory home's ledger and decision log into the state database (idempotent); returns the counts. */
+function syncState(): { jobs: number; decisions: number } {
+  const db = openState(stateDb());
+  const repos = new Map(readRegisterEntries(register()).map((e) => [e.name, e.repo]));
+  const total = { jobs: 0, decisions: 0 };
+  const base = homesBase();
+  for (const name of existsSync(base) ? readdirSync(base) : []) {
+    const h = join(base, name);
+    if (!statSync(h).isDirectory()) continue;
+    const n = importHome(db, name, repos.get(name) ?? name, h);
+    total.jobs += n.jobs;
+    total.decisions += n.decisions;
+  }
+  db.close();
+  return total;
 }
 
 keepAwake(command);
@@ -683,6 +704,11 @@ switch (command) {
       );
     }
     await Promise.allSettled(pending);
+    try {
+      syncState();
+    } catch (e) {
+      console.error(`warning: state database not updated: ${(e as Error).message}`);
+    }
     out({ ...result, ...(acceptance ? { acceptance } : {}) });
     process.exit(jobExitCode(result.status));
     break;
@@ -1494,6 +1520,20 @@ switch (command) {
     }
     break;
   }
+  case "db": {
+    // The state database: `migrate` imports the homes' files, `summary` is the cross-project view, `backup <file>`.
+    const action = args[0] ?? "summary";
+    if (action === "migrate") out({ db: stateDb(), imported: syncState() });
+    else if (action === "summary") out(summary(openState(stateDb())));
+    else if (action === "backup" && args[1]) {
+      backupState(openState(stateDb()), resolve(args[1]));
+      out({ status: "backed_up", to: resolve(args[1]) });
+    } else {
+      console.error("usage: factory db migrate | summary | backup <file>");
+      process.exit(2);
+    }
+    break;
+  }
   case "telegram-whoami": {
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;
     if (!token) {
@@ -1514,7 +1554,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file>",
     );
     process.exit(2);
 }
