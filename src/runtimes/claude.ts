@@ -6,6 +6,7 @@ import { parseStream } from "../usage/stream.js";
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EVAL_PROMPT, type Runtime, type RunUsage } from "./runtime.js";
+import { claudeCliProvider } from "../models/claude-cli.js";
 
 export const DEFAULT_ALLOWED_TOOLS = [
   "Read",
@@ -125,6 +126,9 @@ export function agentEfforts(work: string): Record<string, string> {
 
 export const claude: Runtime = {
   bin: "claude",
+  // Aliases, so each level follows the newest model of its family.
+  tiers: { strong: "opus", mid: "sonnet", cheap: "haiku" },
+  ask: (model, prompt) => claudeCliProvider().chat({ model, messages: [{ role: "user", content: prompt }] }),
   args: (task, opts) => buildClaudeArgs(task, opts),
   parse: (stdout, work) => ({
     usage: parseClaudeOutput(stdout),

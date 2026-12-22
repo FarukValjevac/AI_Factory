@@ -170,6 +170,16 @@ orchestrator:
   # model: openrouter/qwen/qwen3-coder  # required for opencode, optional for codex
 ```
 
+`factory init` writes this setting for you: it sees which coding agent it runs in (Claude Code or Codex) and puts that agent into a home that names none. A setting that is already there stays. OpenCode is always set by hand, because it needs a model.
+
+**Levels instead of model names** ✅: `levels` in `activation.yml` may say `strong`, `mid` or `cheap` instead of a model. The project's agent fills them in: on Claude Code that is `opus`, `sonnet` and `haiku`. Model names (`opus`, `fable` …) still work. An agent without fixed models (OpenCode) stops the job with a message that asks for a model name.
+
+```yaml
+levels:
+  L3: { model: strong, effort: high }
+  L1: { model: cheap, effort: low }
+```
+
 The job gets the Lead's instructions in its prompt (no subagents), the job's allow-list as the agent's rules, and the `git` guard in the run folder of the home (never in the project). `codex` runs in its `workspace-write` sandbox with the network on (it pushes and opens the pull request) and may also write the job notes in the home. What it lacks next to Claude Code: no budget cap during the run (the cost is counted after each attempt, and Codex reports none on a plan), no approval bridge to Telegram and no edit hooks. `opencode` has no sandbox at all and its shell commands can read the OpenRouter key: keep it to throwaway projects.
 
 ### Evals from real project history (local only)

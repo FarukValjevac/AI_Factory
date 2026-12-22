@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
-import { RUNTIME_NAMES } from "../runtimes/runtime.js";
+import { RUNTIME_NAMES, TIERS } from "../runtimes/runtime.js";
 
 const Level = z.enum(["L1", "L2", "L3"]);
 const BUILT_IN_ROLES = new Set(["Explore", "Plan", "general-purpose"]);
@@ -27,7 +27,7 @@ export const ActivationSchema = z
     levels: z.record(
       Level,
       z.object({
-        model: z.enum(["opus", "sonnet", "haiku", "fable"]),
+        model: z.enum(["opus", "sonnet", "haiku", "fable", ...TIERS]),
         effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
       }),
     ),

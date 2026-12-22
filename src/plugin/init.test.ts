@@ -11,10 +11,12 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { loadActivation } from "../config/activation.js";
 import {
   factorySource,
   INIT_ITEMS,
   initProject as init,
+  setAgent,
   linkSkills,
   migrateOut,
   repoFromRemote,
@@ -180,5 +182,17 @@ describe("linkSkills", () => {
     mkdirSync(join(target, ".claude", "skills"), { recursive: true });
     expect(linkSkills(target)).toMatch(/^not linked: .*ln -s \.\.\/skills \.claude\/skills/);
     expect(existsSync(join(target, "skills"))).toBe(false);
+  });
+});
+
+describe("setAgent", () => {
+  it("writes the detected agent once and keeps a setting that is already there", () => {
+    const target = mkdtempSync(join(tmpdir(), "init-"));
+    initProject(source, target);
+    const home = `${target}-home`;
+    expect(setAgent(home)).toMatch(/^not detected/);
+    expect(setAgent(home, "codex")).toBe("set to codex");
+    expect(loadActivation(home, "activation.yml").orchestrator).toEqual({ name: "codex" });
+    expect(setAgent(home, "claude")).toBe("kept");
   });
 });

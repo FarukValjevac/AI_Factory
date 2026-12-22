@@ -15,6 +15,13 @@ describe("factory/activation.yml", () => {
     expect(roles).toContainEqual({ role: "reviewer", level: "L3", model: "opus", effort: "high" });
   });
 
+  it("accepts a level written as strong, mid or cheap", () => {
+    const levels = { ...raw().levels, L1: { model: "cheap", effort: "low" } };
+    expect(ActivationSchema.safeParse({ ...raw(), levels }).success).toBe(true);
+    const bad = { ...raw().levels, L1: { model: "tiny", effort: "low" } };
+    expect(ActivationSchema.safeParse({ ...raw(), levels: bad }).success).toBe(false);
+  });
+
   it("rejects unknown job types", () => {
     expect(() => rolesFor(loadActivation(process.cwd()), "nope")).toThrow(/unknown job type/);
   });
