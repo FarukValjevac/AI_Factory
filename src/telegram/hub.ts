@@ -161,6 +161,19 @@ export function unacked(dir: string, now: Date, maxAgeMs: number): InboxItem[] {
   return readInbox(dir).filter((i) => !acked.has(i.id) && now.getTime() - Date.parse(i.at) > maxAgeMs);
 }
 
+/**
+ * What the owner was already told once: unanswered prompts and usage alerts. Kept in the spool folder, because the hub
+ * restarts itself on every factory update and would repeat them.
+ */
+export function loadSaid(dir: string): Set<string> {
+  const f = file(dir, "said.json");
+  return new Set(existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as string[]) : []);
+}
+
+export function saveSaid(dir: string, said: Set<string>): void {
+  writeFileSync(file(dir, "said.json"), JSON.stringify([...said]), { mode: 0o600 });
+}
+
 export interface UsageLevel {
   label: string;
   percent: number;

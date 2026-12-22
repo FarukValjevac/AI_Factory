@@ -13,6 +13,8 @@ import {
   spoolGetUpdates,
   spoolUpdate,
   unacked,
+  loadSaid,
+  saveSaid,
   usageAlerts,
   usageSummary,
   writeHeartbeat,
@@ -145,5 +147,16 @@ describe("usage", () => {
     expect(usageAlerts(parseUsage(USAGE), sent)).toEqual([]);
     const full = USAGE.replace("92% used", "100% used");
     expect(usageAlerts(parseUsage(full), sent)).toEqual([expect.stringMatching(/^⛔ Current session/)]);
+  });
+
+  it("is not repeated after the hub restarts", () => {
+    const d = dir();
+    const said = loadSaid(d);
+    expect(usageAlerts(parseUsage(USAGE), said)).toHaveLength(2);
+    said.add("prompt:7");
+    saveSaid(d, said);
+    const restarted = loadSaid(d);
+    expect(usageAlerts(parseUsage(USAGE), restarted)).toEqual([]);
+    expect(restarted.has("prompt:7")).toBe(true);
   });
 });
