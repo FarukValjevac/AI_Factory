@@ -29,6 +29,9 @@
 //   npm run factory -- models [--capability c] [--json]  the model registry (factory/models.yml)
 //   npm run factory -- depth <job> [--json]   per task of the job's plan.md: its check depth and the checks to
 //                                             run and to skip (docs/check-depth.md)
+//   npm run factory -- delegate <capability> [--input file|-] [--out file] [--task t] [--product p] [--project-data]
+//                                             one task to the model routed for it (factory/routing.yml): the
+//                                             answer to stdout or --out, the model and cost to stderr
 //   npm run factory -- status                 model routing (free-only switch, today's spend against the caps),
 //                                             then the projects
 //   npm run factory -- projects [--json]      every registered project: status, milestone, jobs, cost, open work
@@ -115,7 +118,7 @@ import {
   withCapability,
 } from "../src/models/registry.js";
 import { freeOnly, loadRouting } from "../src/models/routing.js";
-import { spentToday } from "../src/models/router.js";
+import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js";
 import { modelUsageLog } from "../src/models/gateway.js";
 import { closesIssue, jobExitCode, pauseMarker, runJob } from "../src/jobs/job.js";
 import { checksFor, planDepths } from "../src/jobs/depth.js";
@@ -989,6 +992,47 @@ switch (command) {
         );
     break;
   }
+  case "delegate": {
+    // One task to the model routed for its capability (or --task); the input from --input, else stdin.
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        input: { type: "string" },
+        out: { type: "string" },
+        task: { type: "string" },
+        product: { type: "string" },
+        "project-data": { type: "boolean", default: false },
+      },
+    });
+    const cap = positionals[0];
+    if (!cap || !(CAPABILITIES as readonly string[]).includes(cap)) {
+      console.error(
+        "usage: factory delegate <capability> [--input file|-] [--out file] [--task t] [--product p] [--project-data]" +
+          `\n  capabilities: ${CAPABILITIES.join(", ")}`,
+      );
+      process.exit(2);
+    }
+    const input = readFileSync(!values.input || values.input === "-" ? 0 : values.input, "utf8");
+    try {
+      const r = await routerFromEnv(factoryRoot(), home).chat({
+        capability: cap as Capability,
+        task: values.task,
+        product: values.product,
+        projectData: values["project-data"],
+        messages: [{ role: "user", content: input }],
+      });
+      if (values.out) writeFileSync(values.out, r.text);
+      else process.stdout.write(r.text.endsWith("\n") ? r.text : r.text + "\n");
+      console.error(
+        `delegate: ${r.model} · ${r.input} in, ${r.output} out, ${r.cacheRead} cached · $${r.costUsd.toFixed(4)}`,
+      );
+    } catch (e) {
+      console.error(e instanceof RoutingError ? e.message : `delegate failed: ${(e as Error).message}`);
+      process.exit(1);
+    }
+    break;
+  }
   case "status": {
     const routing = loadRouting(factoryRoot());
     const free = freeOnly(routing);
@@ -1252,7 +1296,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | projects [add|set]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--out f] | projects [add|set]",
     );
     process.exit(2);
 }
