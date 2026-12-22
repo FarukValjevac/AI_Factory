@@ -36,7 +36,7 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Decision cards**  | Options, a recommendation, often a diagram or a screenshot per option. No answer pauses the work.                                                                                               |
 | **Decision policy** | Per project, hand kinds of decisions to the factory; deploys, data deletion and security exceptions always ask you. Several open cards arrive as one message. [More](docs/decision-policies.md) |
-| **Telegram hub**    | `/usage`, `/status` and `/jobs`; any other message goes to the running session as a prompt. Voice notes work too.                                                                               |
+| **Telegram hub**    | `/usage`, `/status` and `/jobs`; any other message goes to your newest open session as a prompt. Every session listens by itself. Voice notes work too.                                         |
 | **Watchdog**        | Reports stuck, dead and looping jobs, a job near its cap, cache breaks, unanswered cards and conflicting pull requests.                                                                         |
 
 ### Models and cost
@@ -118,7 +118,7 @@ npm ci && npm run check                    # format, lint, typecheck, tests, con
 npm run factory -- --project <path> init   # every ai-factory command works as npm run factory -- <command>
 ```
 
-Telegram is optional but recommended: [docs/telegram.md](docs/telegram.md) (about 10 minutes). Everything else: [docs/usage-guide.md](docs/usage-guide.md).
+Telegram is optional but recommended, set up once for all projects and sessions: [docs/telegram.md](docs/telegram.md) (about 10 minutes). Everything else: [docs/usage-guide.md](docs/usage-guide.md).
 
 ## Documents
 

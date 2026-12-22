@@ -32,6 +32,8 @@
 //   npm run factory -- kickoff-answer <id> <answer>  record one kickoff answer given in the session
 //   npm run factory -- listen                 Telegram hub: owner messages → prompts (stdout), /usage, /status, /jobs,
 //                                             alerts, watchdog every 5 min (WAKE lines on stdout)
+//   npm run factory -- session-listen         started by the plugin with every session: hands it the owner's Telegram
+//                                             prompts while it is the newest one open, and starts the hub if none runs
 //   npm run factory -- inbox-ack <id>         mark a Telegram prompt as picked up by the session
 //   npm run factory -- agents [list|search <words>|show <name>|add <agent.md>]  the agent library (never deletes)
 //   npm run factory -- models [--capability c] [--json]  the model registry (factory/models.yml)
@@ -61,7 +63,17 @@ import {
   searchLibrary,
 } from "../src/agents/library.js";
 import { keepAwake } from "../src/power/keep-awake.js";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { askOwner, askOwnerBatch, notifyOwner } from "../src/decisions/ask.js";
@@ -70,6 +82,7 @@ import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
 import { classify, loadHomePolicy } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv, type TelegramConfig } from "../src/telegram/client.js";
+import { runSession } from "../src/telegram/session.js";
 import { ackInbox, ensureSpool, hubAlive, spoolDir, spoolGetUpdates } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadSelfcheck, selfcheck } from "../src/selfcheck/selfcheck.js";
@@ -112,7 +125,7 @@ import { FACTORY_VERSION } from "../src/version.js";
 import { jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
 import { checksFor, planDepths } from "../src/jobs/depth.js";
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
 import type { PermissionRequest } from "../src/decisions/permission.js";
@@ -740,6 +753,28 @@ switch (command) {
     });
     break;
   }
+  case "session-listen": {
+    // Quiet where there is nothing to listen to: no factory project, no Telegram, a headless run.
+    if (process.env.FACTORY_HEADLESS || !existsSync(homePaths.activation(home)) || !telegramConfigFromEnv())
+      break;
+    const dir = spoolDir();
+    ensureSpool(dir);
+    await runSession({
+      dir,
+      project: projectName(root, register()),
+      bin: cliPath(),
+      reply: `answer the owner with: node "${cliPath()}" notify run_finished "<text>"`,
+      startHub: () => {
+        const log = openSync(join(dir, "hub.log"), "a", 0o600);
+        spawn(process.execPath, [cliPath(), "--project", root, "listen"], {
+          detached: true,
+          stdio: ["ignore", log, log],
+        }).unref();
+        closeSync(log);
+      },
+    });
+    break;
+  }
   case "inbox-ack": {
     const id = Number(args[0]);
     if (!Number.isInteger(id) || id <= 0) {
@@ -1327,7 +1362,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
     );
     process.exit(2);
 }

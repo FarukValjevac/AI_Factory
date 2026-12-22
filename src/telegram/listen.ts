@@ -21,6 +21,8 @@ import {
   writeHeartbeat,
 } from "./hub.js";
 import { claudePlanUsage } from "../runtimes/claude.js";
+import { currentSession, newerBin } from "./session.js";
+import { FACTORY_VERSION } from "../version.js";
 import { parseUsage } from "../usage/plan.js";
 import { transcribeVoice, transcriptMessage } from "./voice.js";
 import {
@@ -97,10 +99,12 @@ export async function runListen(deps: ListenDeps): Promise<never> {
   // A newer bundle (an update or rebuild) takes over from this hub, so merged fixes reach it without a manual restart.
   const builtAt = existsSync(bin) ? statSync(bin).mtimeMs : undefined;
   for (;;) {
-    if (builtAt !== undefined && existsSync(bin) && statSync(bin).mtimeMs !== builtAt) {
+    const newer = newerBin(currentSession(dir), FACTORY_VERSION);
+    const next = newer && existsSync(newer) ? newer : undefined;
+    if (next || (builtAt !== undefined && existsSync(bin) && statSync(bin).mtimeMs !== builtAt)) {
       console.log("HUB restarting on the updated factory");
       await handOver(dir, tg, offset, () =>
-        spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
+        spawn(process.execPath, [...process.execArgv, next ?? process.argv[1]!, ...process.argv.slice(2)], {
           detached: true,
           stdio: "inherit",
         }).unref(),
@@ -124,7 +128,12 @@ export async function runListen(deps: ListenDeps): Promise<never> {
       if (c.kind === "prompt") {
         const item = addToInbox(dir, c.text, new Date());
         console.log(`PROMPT ${item.id} ${JSON.stringify(item.text)}`);
-        await say(`📥 Passed to Claude (prompt ${item.id}).`);
+        const to = currentSession(dir)?.project;
+        await say(
+          to
+            ? `📥 Passed to Claude in <b>${escapeHtml(to)}</b> (prompt ${item.id}).`
+            : `📥 Saved (prompt ${item.id}). No Claude session is listening; the next one you open gets it.`,
+        );
       } else if (c.kind === "voice" && !voiceOn()) {
         await say(
           "🎙 Voice is off, please type. (<code>FACTORY_VOICE=1</code> in ~/.config/ai-factory/.env turns it on.)",

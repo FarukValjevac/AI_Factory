@@ -5,6 +5,7 @@ import { loadActivation } from "../src/config/activation.js";
 const plugin = JSON.parse(readFileSync(".claude-plugin/plugin.json", "utf8")) as {
   agents: string[];
   hooks: string;
+  experimental: { monitors: string };
 };
 const settings = JSON.parse(readFileSync(".claude/settings.json", "utf8")) as {
   hooks: Record<string, unknown>;
@@ -20,6 +21,13 @@ describe("plugin manifest", () => {
         .filter((f) => !onTrial.includes(f))
         .sort(),
     );
+  });
+
+  it("listens to Telegram in every session", () => {
+    const monitors = JSON.parse(readFileSync(plugin.experimental.monitors, "utf8")) as { command: string }[];
+    expect(monitors.map((m) => m.command)).toEqual([
+      'exec node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" session-listen',
+    ]);
   });
 
   it("ships the same hooks as this repo, pointed at the plugin root", () => {

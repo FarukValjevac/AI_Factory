@@ -13,5 +13,6 @@
   ],
   "skills": "./.claude/skills/",
   "commands": "./plugin/commands/",
-  "hooks": "./plugin/hooks.json"
+  "hooks": "./plugin/hooks.json",
+  "experimental": { "monitors": "./plugin/monitors.json" }
 }
