@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.14.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.13.0...v0.14.0) (2026-12-22)
+
+
+### Features
+
+* job reports are shortened by the project's own agent, with a slim prompt ([#431](https://github.com/FarukValjevac/AI_Factory/issues/431)) ([7744575](https://github.com/FarukValjevac/AI_Factory/commit/77445759b382df2e958d887487d55e2bcbd7558c))
+* no job starts while the subscription's limit is nearly used up ([#435](https://github.com/FarukValjevac/AI_Factory/issues/435)) ([2aa93e0](https://github.com/FarukValjevac/AI_Factory/commit/2aa93e0a3f3a2e8b063499dfb62f6b9de98109f0))
+* no paid models besides your coding agent's; OpenRouter optional, voice opt-in ([#433](https://github.com/FarukValjevac/AI_Factory/issues/433)) ([649916b](https://github.com/FarukValjevac/AI_Factory/commit/649916becd07c442f826a70757cc3bcc5418a939))
+* the coding agent fills the levels strong, mid and cheap, and init sets it ([#429](https://github.com/FarukValjevac/AI_Factory/issues/429)) ([da0f2f9](https://github.com/FarukValjevac/AI_Factory/commit/da0f2f960cdfc69c25363c229354198198b60cdd))
+
+
+### Bug Fixes
+
+* remind the owner once per prompt, also after the hub restarts ([#434](https://github.com/FarukValjevac/AI_Factory/issues/434)) ([20a5a2f](https://github.com/FarukValjevac/AI_Factory/commit/20a5a2fda95d40e7d3f87a4d5a89cf565daa8942))
+
 ## [0.13.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.12.0...v0.13.0) (2026-12-22)
 
 
