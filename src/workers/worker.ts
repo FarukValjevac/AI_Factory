@@ -1,10 +1,11 @@
 // A worker: takes the next job from the queue, runs it in a container on its backend, records the outcome.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { home as homePaths } from "../projects/home.js";
 import { claimNext, finishJob, type QueuedJob } from "../queue/queue.js";
 import { readLedger } from "../jobs/job.js";
+import { PINNED_DIR, pinGuards } from "../jobs/pin.js";
 import { runInContainer, type Backend, type JobSpec } from "./backend.js";
 
 /** Default image tag (docker/runner, `docker build -t ai-factory-runner -f docker/runner/Dockerfile .`). */
@@ -22,13 +23,39 @@ export const JOB_SECRETS = [
 /** Where the project's factory home is mounted inside the container. */
 export const CONTAINER_HOME = "/home/node/factory-home";
 
-/** The container for one queued job: clones the repository into /work and runs the issue headless. */
-export function jobSpec(job: QueuedJob, homeThere: string, image = RUNNER_IMAGE): JobSpec {
+/** Where the job's pinned guards are mounted, read-only (FACTORY_GUARDS in src/jobs/pin.ts). */
+export const CONTAINER_GUARDS = "/guards";
+
+/** Policy files of the home, mounted read-only over the (writable) home: a job cannot loosen them for later jobs. */
+export const POLICY_FILES = ["decisions.yml", "activation.yml"];
+
+/**
+ * The container for one queued job: clones the repository into /work and runs the issue headless. Its guards are
+ * read-only: the pinned hooks and policy at /guards, the home's policy files, and the factory in the image.
+ */
+export function jobSpec(
+  job: QueuedJob,
+  there: { home: string; guards: string; policy: string[] },
+  image = RUNNER_IMAGE,
+): JobSpec {
   return {
     name: `factory-job-${job.id}`,
     image,
-    env: [...JOB_SECRETS, `FACTORY_HOME=${CONTAINER_HOME}`, "FACTORY_HEADLESS=1"],
-    mounts: [{ source: homeThere, target: CONTAINER_HOME }],
+    env: [
+      ...JOB_SECRETS,
+      `FACTORY_HOME=${CONTAINER_HOME}`,
+      `FACTORY_GUARDS=${CONTAINER_GUARDS}`,
+      "FACTORY_HEADLESS=1",
+    ],
+    mounts: [
+      { source: there.home, target: CONTAINER_HOME },
+      { source: there.guards, target: CONTAINER_GUARDS, readOnly: true },
+      ...there.policy.map((f) => ({
+        source: join(there.home, f),
+        target: `${CONTAINER_HOME}/${f}`,
+        readOnly: true,
+      })),
+    ],
     command: ["factory-job", job.repo, String(job.issue)],
   };
 }
@@ -39,30 +66,49 @@ export interface WorkResult {
   exitCode: number;
 }
 
+export interface WorkOptions {
+  /** This worker's name, recorded on the job. */
+  worker: string;
+  /** A project's factory home on this machine. */
+  homeOf: (project: string) => string;
+  /** The factory checkout whose hooks are pinned for each job. */
+  factoryRoot: string;
+  /** Where each job's guards are pinned: outside every home, which the job can write. */
+  guardsBase: string;
+  image?: string;
+  now?: () => Date;
+}
+
 /**
- * Runs the next job that may start, if any. `homeOf` gives a project's factory home on this machine; it is shared
- * with the backend before the job and fetched back after, then the job's last ledger entry gives its cost.
+ * Runs the next job that may start, if any. The home is shared with the backend before the job and fetched back
+ * after; the job's last ledger entry gives its cost. The guards pinned for the job are removed after it.
  */
-export function workOne(
-  db: DatabaseSync,
-  backend: Backend,
-  worker: string,
-  homeOf: (project: string) => string,
-  image?: string,
-  now: () => Date = () => new Date(),
-): WorkResult | undefined {
-  const job = claimNext(db, worker, now());
+export function workOne(db: DatabaseSync, backend: Backend, o: WorkOptions): WorkResult | undefined {
+  const now = o.now ?? (() => new Date());
+  const job = claimNext(db, o.worker, now());
   if (!job) return undefined;
-  const home = homeOf(job.project);
+  const home = o.homeOf(job.project);
+  const guardsDir = join(o.guardsBase, `factory-job-${job.id}`);
   let exitCode = 1;
   try {
-    const r = runInContainer(backend, jobSpec(job, backend.share(home), image));
+    pinGuards(o.factoryRoot, guardsDir, { home }, {});
+    const spec = jobSpec(
+      job,
+      {
+        home: backend.share(home),
+        guards: backend.share(join(guardsDir, PINNED_DIR)),
+        policy: POLICY_FILES.filter((f) => existsSync(join(home, f))),
+      },
+      o.image,
+    );
+    const r = runInContainer(backend, spec);
     exitCode = r.exitCode;
     mkdirSync(homePaths.runs(home), { recursive: true });
     writeFileSync(join(homePaths.runs(home), `container-${job.id}.log`), r.logs);
   } catch (e) {
     console.error(`job ${job.id} (#${job.issue}): ${(e as Error).message}`);
   } finally {
+    rmSync(guardsDir, { recursive: true, force: true });
     try {
       backend.fetch(home);
     } catch (e) {

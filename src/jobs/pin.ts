@@ -32,29 +32,37 @@ export function guardFingerprint(root: string): string {
   return h.digest("hex");
 }
 
-/** Copies what the guards run and read into runDir/pinned-guards and returns the environment that uses the copies. */
-export function pinGuards(root: string, runDir: string, from: { home: string; cli?: string }): PinnedGuards {
+/** The environment that points the hooks, the bridge and the roles at a folder of pinned guards. */
+function guardEnv(pinned: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  if (existsSync(join(pinned, "hooks"))) env.FACTORY_PINNED_HOOKS = join(pinned, "hooks");
+  if (existsSync(join(pinned, "bin", "factory.mjs"))) env.FACTORY_CLI = join(pinned, "bin", "factory.mjs");
+  if (["decisions.yml", "activation.yml"].some((f) => existsSync(join(pinned, f))))
+    env.FACTORY_POLICY_ROOT = pinned;
+  return env;
+}
+
+/**
+ * Copies what the guards run and read into runDir/pinned-guards and returns the environment that uses the copies.
+ * In a container (FACTORY_GUARDS set) the worker has already pinned them on a read-only mount: that is used as it
+ * is, so the job cannot change its guards even with a script of its own (#259).
+ */
+export function pinGuards(
+  root: string,
+  runDir: string,
+  from: { home: string; cli?: string },
+  processEnv: NodeJS.ProcessEnv = process.env,
+): PinnedGuards {
+  if (processEnv.FACTORY_GUARDS)
+    return { env: guardEnv(processEnv.FACTORY_GUARDS), fingerprint: guardFingerprint(root) };
   const pinned = join(runDir, PINNED_DIR);
   mkdirSync(pinned, { recursive: true });
-  const env: Record<string, string> = {};
-
   const hooks = join(root, ".claude", "hooks");
-  if (existsSync(hooks)) {
-    cpSync(hooks, join(pinned, "hooks"), { recursive: true });
-    env.FACTORY_PINNED_HOOKS = join(pinned, "hooks");
-  }
-  const cli = from.cli;
-  if (cli && existsSync(cli)) {
-    cpSync(cli, join(pinned, "bin", "factory.mjs"));
-    env.FACTORY_CLI = join(pinned, "bin", "factory.mjs");
-  }
-  let policy = false;
+  if (existsSync(hooks)) cpSync(hooks, join(pinned, "hooks"), { recursive: true });
+  if (from.cli && existsSync(from.cli)) cpSync(from.cli, join(pinned, "bin", "factory.mjs"));
   for (const f of ["decisions.yml", "activation.yml"]) {
     const p = join(from.home, f);
-    if (!existsSync(p)) continue;
-    cpSync(p, join(pinned, f));
-    policy = true;
+    if (existsSync(p)) cpSync(p, join(pinned, f));
   }
-  if (policy) env.FACTORY_POLICY_ROOT = pinned;
-  return { env, fingerprint: guardFingerprint(root) };
+  return { env: guardEnv(pinned), fingerprint: guardFingerprint(root) };
 }

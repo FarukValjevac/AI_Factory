@@ -163,3 +163,16 @@ describe("runJob with pinned guards", () => {
     expect(r.summary).toContain("not retried");
   });
 });
+
+describe("pinGuards in a container", () => {
+  it("uses the read-only guards the worker pinned and copies nothing the job could change", () => {
+    const root = repoWithGuard();
+    const guards = mkdtempSync(join(tmpdir(), "guards-"));
+    mkdirSync(join(guards, "hooks"));
+    writeFileSync(join(guards, "decisions.yml"), "policy: v1\n");
+    const run = mkdtempSync(join(tmpdir(), "run-"));
+    const p = pinGuards(root, run, from(root), { FACTORY_GUARDS: guards });
+    expect(p.env).toEqual({ FACTORY_PINNED_HOOKS: join(guards, "hooks"), FACTORY_POLICY_ROOT: guards });
+    expect(existsSync(join(run, "pinned-guards"))).toBe(false);
+  });
+});
