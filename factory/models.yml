@@ -1,0 +1,15 @@
+# The model registry: every model the factory may use. Checked by src/models/registry.test.ts (npm run check);
+# `factory models [--capability <c>]` lists it.
+# Each entry:
+#   id: <vendor>/<model>          the provider's model id
+#   provider: openrouter
+#   capabilities: [...]           planning, coding, review, tests, docs, summaries, translation,
+#                                 image_understanding, image_generation, speech
+#   paid: true | false            true exactly when a price is above 0
+#   price: { input, output }      USD per million tokens (optional image_output per million, request per call)
+#   context: <tokens>
+#   privacy: no_training | may_train   may_train models never receive code, secrets or project data
+#   source: <url>                 where price, context and capabilities come from
+#   data_terms: <url>             the data-use terms behind the privacy class
+#   evals: { <capability>: 0..1 } scores from a scorecard; empty until measured
+models: []

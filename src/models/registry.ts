@@ -1,0 +1,94 @@
+// The model registry (factory/models.yml): every model the factory may use, with its capabilities, price, context
+// size and privacy class. Each entry cites its source; numbers are never invented.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse } from "yaml";
+import { z } from "zod";
+
+export const CAPABILITIES = [
+  "planning",
+  "coding",
+  "review",
+  "tests",
+  "docs",
+  "summaries",
+  "translation",
+  "image_understanding",
+  "image_generation",
+  "speech",
+] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+
+/**
+ * no_training: the provider does not train on API inputs. may_train: inputs may be logged or used for training
+ * (most free endpoints); such a model never receives code, secrets or project data.
+ */
+export const PRIVACY_CLASSES = ["no_training", "may_train"] as const;
+
+const Usd = z.number().min(0);
+const Capability = z.enum(CAPABILITIES);
+
+const ModelSchema = z
+  .object({
+    /** The provider's model id, e.g. `anthropic/claude-sonnet-4.5`. */
+    id: z.string().regex(/^[\w.~-]+\/[\w.:~-]+$/, "id must be <vendor>/<model>"),
+    provider: z.enum(["openrouter"]),
+    capabilities: z.array(Capability).min(1),
+    paid: z.boolean(),
+    /** USD per million tokens; `request` is USD per call for models priced per request. */
+    price: z
+      .object({ input: Usd, output: Usd, image_output: Usd.optional(), request: Usd.optional() })
+      .strict(),
+    /** Context size in tokens. */
+    context: z.number().int().positive(),
+    privacy: z.enum(PRIVACY_CLASSES),
+    /** Where the price, context and capabilities come from. */
+    source: z.url(),
+    /** The data-use terms that set the privacy class. */
+    data_terms: z.url(),
+    /** Eval score per capability, 0..1, from a scorecard. */
+    evals: z.partialRecord(Capability, z.number().min(0).max(1)).default({}),
+    notes: z.string().optional(),
+  })
+  .strict()
+  .refine((m) => m.paid === Object.values(m.price).some((p) => p > 0), {
+    message: "paid must be true exactly when a price is above 0",
+  });
+export type Model = z.infer<typeof ModelSchema>;
+
+export const RegistrySchema = z
+  .object({ models: z.array(ModelSchema) })
+  .strict()
+  .superRefine((r, ctx) => {
+    const ids = r.models.map((m) => m.id);
+    const dup = ids.find((id, i) => ids.indexOf(id) !== i);
+    if (dup) ctx.addIssue({ code: "custom", message: `model ${dup} is listed twice` });
+  });
+
+export function parseRegistry(text: string, file = "models.yml"): Model[] {
+  const parsed = RegistrySchema.safeParse(parse(text) ?? {});
+  if (!parsed.success)
+    throw new Error(
+      `${file}: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
+    );
+  return parsed.data.models;
+}
+
+export function loadRegistry(root: string): Model[] {
+  const file = join(root, "factory", "models.yml");
+  return parseRegistry(readFileSync(file, "utf8"), file);
+}
+
+/** The models that can do `cap`; all of them without one. */
+export const withCapability = (models: Model[], cap?: Capability) =>
+  cap ? models.filter((m) => m.capabilities.includes(cap)) : models;
+
+/** One line per model, for `factory models`. */
+export function modelLine(m: Model): string {
+  const price = !m.paid
+    ? "free"
+    : m.price.request !== undefined
+      ? `$${m.price.request} per request`
+      : `$${m.price.input}/$${m.price.output} per M in/out`;
+  return `${m.id} · ${price} · ${Math.round(m.context / 1000)}k · ${m.privacy} · ${m.capabilities.join(", ")}`;
+}
