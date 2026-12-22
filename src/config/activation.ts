@@ -62,6 +62,16 @@ export const ActivationSchema = z
         final_link: z.array(z.string().min(1)).default(["node_modules"]),
       })
       .default({ extra_allowed_tools: [], final_check_timeout_seconds: 1800, final_link: ["node_modules"] }),
+    /** A local preview of the built app (`factory preview`, docs/previews.md), started only on the owner's approval. */
+    preview: z
+      .object({
+        /** Runs in the project checkout until stopped, e.g. `docker compose up -d && npm run build && npm start`. */
+        start: z.string().min(1),
+        url: z.string().url(),
+        /** Cleans up after the start command's process is stopped, e.g. `docker compose down`. */
+        stop: z.string().min(1).optional(),
+      })
+      .optional(),
     /** The coding agent that runs this project's jobs (src/runtimes/); Claude Code when unset. */
     orchestrator: z
       .object({ name: z.enum(RUNTIME_NAMES), model: z.string().min(1).optional() })
