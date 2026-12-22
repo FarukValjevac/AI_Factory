@@ -45,6 +45,20 @@ export function checkFindings(checks: CheckResult[]): Finding[] {
   });
 }
 
+/** Who can read the project's issues; `unknown` is treated like public. */
+export type Visibility = "public" | "private" | "unknown";
+
+/** A weakness an attacker could use: it does not go into issues everyone can read unless the owner chooses that. */
+export const isSecurity = (f: Finding) => /security/i.test(f.area) || /vulnerab/i.test(f.title);
+
+const mark = (f: Finding) => (isSecurity(f) ? "🔒 " : "");
+
+function visibilityNote(findings: Ranked[], visibility: Visibility): string {
+  if (visibility === "private" || !findings.some(isSecurity)) return "";
+  const who = visibility === "public" ? "Everyone can read this repository's issues" : "Issues may be public";
+  return `${who}: 🔒 findings are kept back.`;
+}
+
 const IMPACT = { high: 3, medium: 2, low: 1 };
 const EFFORT = { small: 1, medium: 2, large: 3 };
 const score = (f: Finding) => IMPACT[f.impact] / EFFORT[f.effort];
@@ -61,16 +75,23 @@ export function rank(checks: Finding[], reviewed: Finding[]): Ranked[] {
 }
 
 /** The report for the owner, grouped by area, in the factory home. */
-export function renderReport(findings: Ranked[], meta: { commit: string; budget?: string }): string {
+export function renderReport(
+  findings: Ranked[],
+  meta: { commit: string; budget?: string; visibility: Visibility },
+): string {
+  const note = visibilityNote(findings, meta.visibility);
   const areas = [...new Set(findings.map((f) => f.area))];
   return [
     `# Audit report`,
     "",
     `Commit ${meta.commit}. ${findings.length} finding(s), ranked by impact against effort.${meta.budget ? ` Review: ${meta.budget}.` : ""}`,
+    `Repository: ${meta.visibility}.${note ? ` ${note}` : ""}`,
     "",
     "## Ranked",
     "",
-    ...findings.map((f) => `${f.n}. ${f.title} (${f.area}; impact ${f.impact}, effort ${f.effort})`),
+    ...findings.map(
+      (f) => `${f.n}. ${mark(f)}${f.title} (${f.area}; impact ${f.impact}, effort ${f.effort})`,
+    ),
     "",
     ...areas.flatMap((a) => [
       `## ${a}`,
@@ -93,14 +114,17 @@ const TOP = 3;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** A short card: the top findings, and options for the top ones, all or none; Discuss takes numbers. */
-export function pickCard(findings: Ranked[]): Card {
+export function pickCard(findings: Ranked[], visibility: Visibility): Card {
+  const note = visibilityNote(findings, visibility);
   const top = Math.min(TOP, findings.length);
-  const lines = findings.slice(0, 5).map((f) => `${f.n}. ${clip(f.title, 60)} (${f.impact}/${f.effort})`);
+  const lines = findings
+    .slice(0, 5)
+    .map((f) => `${f.n}. ${mark(f)}${clip(f.title, 40)} (${f.impact}/${f.effort})`);
   return {
     event: AUDIT_EVENT,
     title: `Audit: ${findings.length} finding(s). Which become issues?`,
     context: clip(
-      `${lines.join("\n")}\nFull report in the home. Discuss: reply with numbers, e.g. 1 4 7.`,
+      `${note ? `${note}\n` : ""}${lines.join("\n")}\nFull report in the home. Discuss: reply with numbers, e.g. 1 4 7.`,
       400,
     ),
     options: [
@@ -149,14 +173,22 @@ export function issueText(f: Finding): { title: string; body: string } {
   return { title: f.title, body };
 }
 
-/** Creates one issue per picked finding; returns their URLs. */
+/** An issue created from a finding. */
+export interface CreatedIssue {
+  n: number;
+  title: string;
+  url: string;
+}
+
+/** Creates one issue per picked finding. */
 export function createIssues(
   findings: Ranked[],
   picked: number[],
   gh: (title: string, body: string) => string,
-): string[] {
-  const texts = findings.filter((f) => picked.includes(f.n)).map(issueText); // check all before creating any
-  return texts.map((t) => gh(t.title, t.body));
+): CreatedIssue[] {
+  // check all before creating any
+  const texts = findings.filter((f) => picked.includes(f.n)).map((f) => ({ n: f.n, ...issueText(f) }));
+  return texts.map((t) => ({ n: t.n, title: t.title, url: gh(t.title, t.body) }));
 }
 
 export const readFindings = (dir: string) =>
@@ -165,7 +197,9 @@ export const readFindings = (dir: string) =>
 export interface PickResult {
   status: "picked" | "paused" | "no_findings";
   picked: number[];
-  issues: string[];
+  issues: CreatedIssue[];
+  /** Picked security findings that did not become issues, because others could read them. */
+  withheld: { n: number; title: string }[];
 }
 
 /** Asks the owner which findings of the audit in `dir` become issues, creates them, records the pick there. */
@@ -175,28 +209,43 @@ export async function pickFindings(
     ask: (card: Card) => Promise<DecisionResult>;
     log: (card: Card, r: DecisionResult) => void;
     createIssue: (title: string, body: string) => string;
+    visibility: Visibility;
   },
 ): Promise<PickResult> {
   const findings = readFindings(dir);
-  if (!findings.length) return record(dir, { status: "no_findings", picked: [], issues: [] });
-  const card = pickCard(findings);
+  if (!findings.length) return record(dir, { status: "no_findings", picked: [], issues: [], withheld: [] });
+  const card = pickCard(findings, deps.visibility);
   const r = await deps.ask(card);
   deps.log(card, r);
   const picked = pickedNumbers(r, findings);
-  if (!picked) return { status: "paused", picked: [], issues: [] };
-  return applyPick(dir, picked, deps.createIssue);
+  if (!picked) return { status: "paused", picked: [], issues: [], withheld: [] };
+  return applyPick(dir, picked, deps.createIssue, { visibility: deps.visibility });
 }
 
-/** Creates the issues for `picked` and records them in picks.json (the audit is then done). */
+/**
+ * Creates the issues for `picked` and records them in picks.json (the audit is then done). Security findings are
+ * withheld unless the repository is private or the owner chose to publish them; a later pick adds to the record.
+ */
 export function applyPick(
   dir: string,
   picked: number[],
   createIssue: (t: string, b: string) => string,
+  opts: { visibility: Visibility; publishSecurity?: boolean },
 ): PickResult {
+  const findings = readFindings(dir);
+  const before = isPicked(dir)
+    ? (JSON.parse(readFileSync(join(dir, "picks.json"), "utf8")) as Partial<PickResult>)
+    : {};
+  // Audits from before kept only the links.
+  const created = (before.issues ?? []).filter((i) => typeof i === "object");
+  const open = findings.filter((f) => picked.includes(f.n) && !created.some((i) => i.n === f.n));
+  const secret = (f: Finding) => isSecurity(f) && opts.visibility !== "private" && !opts.publishSecurity;
+  const go = open.filter((f) => !secret(f)).map((f) => f.n);
   return record(dir, {
     status: "picked",
-    picked,
-    issues: createIssues(readFindings(dir), picked, createIssue),
+    picked: [...new Set([...(before.picked ?? []), ...picked])],
+    issues: [...created, ...createIssues(findings, go, createIssue)],
+    withheld: open.filter(secret).map((f) => ({ n: f.n, title: f.title })),
   });
 }
 

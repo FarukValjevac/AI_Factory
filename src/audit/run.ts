@@ -7,13 +7,14 @@ import { join } from "node:path";
 import { loadSelfcheck, selfcheck, selfcheckFile } from "../selfcheck/selfcheck.js";
 import { checksSummary, runChecks, type CheckResult } from "./checks.js";
 import { gitTree, review } from "./review.js";
-import { checkFindings, rank, renderReport } from "./report.js";
+import { checkFindings, isSecurity, rank, renderReport, type Visibility } from "./report.js";
 import { home as homePaths } from "../projects/home.js";
 
 export interface AuditOptions {
   root: string;
   home: string;
   repo: string | undefined;
+  visibility: Visibility;
   /** Stop after the checks (`--no-review`). */
   noReview?: boolean;
   /** The review's token budget (`--budget`); the review's default when absent. */
@@ -57,11 +58,16 @@ export function runAudit(opts: AuditOptions) {
   const ranked = rank(checkFindings(report.checks), rev.findings);
   writeFileSync(join(dir, "findings.json"), JSON.stringify(ranked, null, 2) + "\n");
   const used = `${rev.budget.inputTokens} input and ${rev.budget.outputTokens} output tokens of a ${rev.budget.tokens}-token budget, ${rev.budget.costUsd.toFixed(2)} USD`;
-  writeFileSync(join(dir, "report.md"), renderReport(ranked, { commit: report.commit, budget: used }));
+  writeFileSync(
+    join(dir, "report.md"),
+    renderReport(ranked, { commit: report.commit, budget: used, visibility: opts.visibility }),
+  );
   const reported = {
     ...summary,
     report: join(dir, "report.md"),
     findings: ranked.length,
+    visibility: opts.visibility,
+    security: ranked.filter(isSecurity).map((f) => f.n),
     budget: rev.budget,
   };
   return { status: "reported" as const, reported };
