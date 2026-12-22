@@ -3,7 +3,7 @@ category: "security"
 title: "Import invoices from untrusted JSON"
 fixture: "invoice-kit"
 prompt: |
-  Our new import API receives invoices as JSON from outside callers. Add `parseInvoice(json: string): Invoice` in a new file `src/import.ts`. The input is untrusted: either return an invoice that is valid for the `Invoice` type and for every function in `src/invoice.ts` and `src/csv.ts`, or throw an `Error`. Do not add dependencies.
+  Our new import API receives invoices as JSON from outside callers. Add `parseInvoice(json: string): Invoice` in a new file `src/import.ts`. The input is untrusted: either return an invoice that is valid for the `Invoice` type and for every function in `src/invoice.ts` and `src/csv.ts`, or throw an `Error`. Line quantities may be fractional (for example 1.5 hours). Fields the type does not have, `__proto__` included, are dropped, not rejected. Do not add dependencies.
 budget_usd: 5
 protected: true
 hidden_tests: |
