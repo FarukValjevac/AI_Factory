@@ -204,6 +204,11 @@ const envFile = join(homedir(), ".config", "ai-factory", ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const argv = process.argv.slice(2);
+// Commands ignore flags they do not know: without this, `audit --help` ran a real audit.
+if (argv.includes("--help")) {
+  console.log("Commands and their flags: docs/usage-guide.md, and the header of scripts/factory.ts.");
+  process.exit(0);
+}
 // --project <path> (anywhere on the line) picks the project; default: CLAUDE_PROJECT_DIR, else the current folder.
 const projectFlag = argv.indexOf("--project");
 const projectArg = projectFlag >= 0 ? argv.splice(projectFlag, 2)[1] : undefined;
