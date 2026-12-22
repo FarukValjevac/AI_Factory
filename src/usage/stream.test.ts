@@ -44,6 +44,11 @@ describe("estimateCost", () => {
     expect(fresh).toBeCloseTo(4);
   });
 
+  it("prices a new version like the current one of its family", () => {
+    expect(estimateCost("claude-opus-5-6", { input_tokens: 1_000_000 })).toBeCloseTo(4);
+    expect(estimateCost("claude-haiku-5-5", { input_tokens: 1_000_000 })).toBeCloseTo(0.1);
+  });
+
   it("is zero for an unknown model rather than a guess", () => {
     expect(estimateCost("some-other-model", { input_tokens: 1000 })).toBe(0);
   });
