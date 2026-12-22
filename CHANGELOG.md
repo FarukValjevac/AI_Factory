@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.17.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.16.0...v0.17.0) (2026-12-22)
+
+
+### Features
+
+* a running CI is a requirement for every project ([#455](https://github.com/FarukValjevac/AI_Factory/issues/455)) ([dbb3d9b](https://github.com/FarukValjevac/AI_Factory/commit/dbb3d9b742ada085c9d429ddee40cdef99b1f0a1))
+* jobs started in a session clean up after their helpers ([#453](https://github.com/FarukValjevac/AI_Factory/issues/453)) ([b260cfb](https://github.com/FarukValjevac/AI_Factory/commit/b260cfb57edc462179d117ad847e52f1426ac10c))
+* the audit checks its findings before the owner sees them ([#448](https://github.com/FarukValjevac/AI_Factory/issues/448)) ([9b0ed67](https://github.com/FarukValjevac/AI_Factory/commit/9b0ed67614bc4241c9e89430edf4581442e982a5))
+* the audit keeps security findings out of public issues ([#445](https://github.com/FarukValjevac/AI_Factory/issues/445)) ([6cb13b2](https://github.com/FarukValjevac/AI_Factory/commit/6cb13b2deb3f271dccce3ef1c77fc368e9b7d224))
+
+
+### Bug Fixes
+
+* the hygiene guard stops blocking harmless commands and notes ([#452](https://github.com/FarukValjevac/AI_Factory/issues/452)) ([6a3d225](https://github.com/FarukValjevac/AI_Factory/commit/6a3d225e2c0ef5ef922af79ff039082b1a0977bc))
+
 ## [0.16.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.15.0...v0.16.0) (2026-12-22)
 
 
