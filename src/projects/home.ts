@@ -90,6 +90,14 @@ export function projectName(root: string, registerFile?: string): string {
   return (repo?.split("/")[1] ?? basename(root)).replace(/[^\w.-]/g, "-");
 }
 
+/**
+ * The factory's state database (queue, jobs, costs, decisions of every project): FACTORY_DB, else factory.db next to
+ * the homes (~/.local/share/ai-factory/factory.db). Shared by all projects, for a cross-project view.
+ */
+export function stateDb(env: NodeJS.ProcessEnv = process.env): string {
+  return env.FACTORY_DB ? resolve(env.FACTORY_DB) : join(dirname(homesBase(env)), "factory.db");
+}
+
 /** The project's factory home: FACTORY_HOME if set, else <homesBase>/<projectName>. */
 export function factoryHome(
   root: string,
