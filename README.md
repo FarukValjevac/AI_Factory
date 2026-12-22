@@ -89,7 +89,7 @@ Requires [Claude Code](https://code.claude.com) and the [GitHub CLI](https://cli
 /plugin install factory@ai-factory
 ```
 
-Then, in a project: `/factory:init` (its factory home, outside the repository), `/factory:kickoff` (the formalities, and an audit of existing code) and `/factory:start <request>`. Updates arrive through `/plugin`.
+Then, in a project: `/factory:init` (its factory home, outside the repository), `/factory:kickoff` (the formalities, and an audit of existing code) and `/factory:start <request>`. To always have the newest version, switch auto-update on once: `/plugin`, **Marketplaces**, `ai-factory`, **Enable auto-update** (Claude Code leaves it off for plugins from GitHub). A project's settings follow new defaults by themselves; what you changed stays.
 
 **With Homebrew**, for the terminal and headless jobs (from the first release on):
 

@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { addProject, loadRegister } from "../projects/register.js";
+import { refreshHome } from "./refresh.js";
 
 export { repoFromRemote } from "../projects/home.js";
 
@@ -30,6 +31,8 @@ export interface InitReport {
   home: string;
   copied: string[];
   kept: string[];
+  /** Newer factory defaults a kept home took over: see refreshHome. */
+  updated: string[];
   /** What happened with the project register (factory/projects.yml): see registerTarget. */
   register: string;
   /** What happened with the project skills folder: see linkSkills. */
@@ -46,7 +49,7 @@ export interface RegisterTarget {
 
 /** Fills the project's factory home from `source` (the factory/ folder of the factory checkout). */
 export function initProject(source: string, target: string, home: string, reg?: RegisterTarget): InitReport {
-  const report: InitReport = { home, copied: [], kept: [], register: "", skills: "" };
+  const report: InitReport = { home, copied: [], kept: [], updated: [], register: "", skills: "" };
   mkdirSync(home, { recursive: true });
   for (const item of INIT_ITEMS) {
     const from = join(source, item);
@@ -59,6 +62,7 @@ export function initProject(source: string, target: string, home: string, reg?: 
     cpSync(from, to, { recursive: true, filter: (src) => !OS_JUNK.has(basename(src)) });
     report.copied.push(item);
   }
+  report.updated = refreshHome(source, home);
   report.register = registerTarget(target, reg);
   report.skills = linkSkills(target);
   return report;
