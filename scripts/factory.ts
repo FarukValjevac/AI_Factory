@@ -166,6 +166,8 @@ import {
   stateDb,
 } from "../src/projects/home.js";
 import { backupState, importHome, openState, summary } from "../src/state/db.js";
+import { enqueue, listQueue } from "../src/queue/queue.js";
+import { simulationReport } from "../src/queue/simulate.js";
 import { loadQuestions, openQuestions, recordAnswer, runKickoff } from "../src/kickoff/kickoff.js";
 import {
   addProject,
@@ -1534,6 +1536,37 @@ switch (command) {
     }
     break;
   }
+  case "queue": {
+    // The job queue in the state database: `add <issue> [--priority n]` for this project, `list`, `simulate`.
+    const action = args[0] ?? "list";
+    if (action === "add") {
+      const issue = Number(args[1]);
+      const pi = args.indexOf("--priority");
+      const priority = pi >= 0 ? Number(args[pi + 1]) : 0;
+      const repo = projectRepo();
+      if (!Number.isInteger(issue) || issue <= 0 || !Number.isInteger(priority) || !repo) {
+        console.error(
+          repo
+            ? "usage: factory queue add <issue> [--priority n]"
+            : `${root} has no GitHub remote: jobs need a repository`,
+        );
+        process.exit(2);
+      }
+      const id = enqueue(
+        openState(stateDb()),
+        { project: projectName(root, register()), repo, issue, priority },
+        new Date(),
+      );
+      out({ status: "queued", id, issue, priority });
+    } else if (action === "list") out(listQueue(openState(stateDb())));
+    else if (action === "simulate")
+      console.log(simulationReport({ products: 100, busyProducts: 10, seed: 42 }, [2, 4, 8, 16]));
+    else {
+      console.error("usage: factory queue add <issue> [--priority n] | list | simulate");
+      process.exit(2);
+    }
+    break;
+  }
   case "telegram-whoami": {
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;
     if (!token) {
@@ -1554,7 +1587,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file>",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate",
     );
     process.exit(2);
 }

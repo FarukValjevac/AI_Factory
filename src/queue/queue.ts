@@ -1,0 +1,103 @@
+// The job queue in the state database (src/state/db.ts) and the scheduler that picks the next job.
+// Rules: higher priority first; never two jobs on the same repository at once (each job works a checkout and may
+// start the project's containers: one per repository keeps them apart); among equal priority, fair share across
+// products: the project with the fewest running jobs, then the fewest started in the last day, then the oldest.
+import type { DatabaseSync } from "node:sqlite";
+
+export interface QueuedJob {
+  id: number;
+  project: string;
+  repo: string;
+  issue: number;
+  priority: number;
+  enqueued_at: string;
+}
+
+export interface RunningJob {
+  project: string;
+  repo: string;
+}
+
+/** The job to start next, or undefined when every queued job's repository is busy. */
+export function pickNext(
+  queued: QueuedJob[],
+  running: RunningJob[],
+  startedRecently: Record<string, number> = {},
+): QueuedJob | undefined {
+  const busy = new Set(running.map((r) => r.repo.toLowerCase()));
+  const load = (p: string) => running.filter((r) => r.project === p).length;
+  return queued
+    .filter((j) => !busy.has(j.repo.toLowerCase()))
+    .sort(
+      (a, b) =>
+        b.priority - a.priority ||
+        load(a.project) - load(b.project) ||
+        (startedRecently[a.project] ?? 0) - (startedRecently[b.project] ?? 0) ||
+        a.enqueued_at.localeCompare(b.enqueued_at) ||
+        a.id - b.id,
+    )[0];
+}
+
+export function enqueue(
+  db: DatabaseSync,
+  job: { project: string; repo: string; issue: number; priority?: number },
+  now: Date,
+): number {
+  const r = db
+    .prepare(
+      "INSERT INTO jobs (project, repo, issue, priority, status, enqueued_at) VALUES (?, ?, ?, ?, 'queued', ?)",
+    )
+    .run(job.project, job.repo, job.issue, job.priority ?? 0, now.toISOString());
+  return Number(r.lastInsertRowid);
+}
+
+/** Queued and running jobs, next first. */
+export function listQueue(db: DatabaseSync): (QueuedJob & { status: string; worker: string | null })[] {
+  return db
+    .prepare(
+      "SELECT id, project, repo, issue, priority, status, worker, enqueued_at FROM jobs WHERE status IN ('queued', 'running') ORDER BY status DESC, priority DESC, enqueued_at, id",
+    )
+    .all() as unknown as (QueuedJob & { status: string; worker: string | null })[];
+}
+
+/** Atomically picks the next job and marks it running on `worker`; undefined when nothing can start. */
+export function claimNext(db: DatabaseSync, worker: string, now: Date): QueuedJob | undefined {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const all = listQueue(db);
+    const since = new Date(now.getTime() - 86_400_000).toISOString();
+    const recent = Object.fromEntries(
+      (
+        db
+          .prepare("SELECT project, count(*) AS n FROM jobs WHERE started_at >= ? GROUP BY project")
+          .all(since) as { project: string; n: number }[]
+      ).map((r) => [r.project, r.n]),
+    );
+    const next = pickNext(
+      all.filter((j) => j.status === "queued"),
+      all.filter((j) => j.status === "running"),
+      recent,
+    );
+    if (next)
+      db.prepare("UPDATE jobs SET status = 'running', worker = ?, started_at = ? WHERE id = ?").run(
+        worker,
+        now.toISOString(),
+        next.id,
+      );
+    db.exec("COMMIT");
+    return next;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+/** Marks a running job finished (`done` or `failed`, or the job's own status) with its cost. */
+export function finishJob(db: DatabaseSync, id: number, status: string, now: Date, costUsd?: number): void {
+  db.prepare("UPDATE jobs SET status = ?, finished_at = ?, cost_usd = ? WHERE id = ?").run(
+    status,
+    now.toISOString(),
+    costUsd ?? null,
+    id,
+  );
+}
