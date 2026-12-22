@@ -1,0 +1,24 @@
+# Check depth per task
+
+Not every task needs every check. The Lead gives each task in `plan.md` a check depth from its risk, and the task gets only the checks its depth asks for. Full sweeps (every hidden scenario, a security pass over the whole code) belong in a slower batch pass, not on every task, to save tokens.
+
+| Depth  | Checks                                                    | Skips                                     |
+| ------ | --------------------------------------------------------- | ----------------------------------------- |
+| light  | tests and lint (the project's checks, CI)                 | review, security review, hidden scenarios |
+| normal | tests and lint, plus an independent review                | security review, hidden scenarios         |
+| deep   | tests and lint, review, security review, hidden scenarios | nothing                                   |
+
+## Choosing the depth
+
+- **light:** no behaviour a user can see changes, or a test would catch any mistake: docs and copy, comments, renames, formatting, test-only changes, config without behaviour.
+- **normal:** the default for a feature or a bug fix in ordinary code.
+- **deep:** anything where a mistake is expensive or hard to see: authentication and permissions, money, secrets and personal data, deleting or migrating data, input from outside (forms, uploads, webhooks, URLs), shell commands, dependencies, public APIs, infrastructure.
+- In doubt, the deeper one. A task whose depth is missing or not one of the three counts as **deep**.
+
+## Where it is recorded
+
+The `Depth` column of the task table in `plan.md` (template: [factory/templates/plan.md](../factory/templates/plan.md)). `npm run factory -- depth <job>` prints, per task of the job's plan, its depth and the checks to run and to skip (`--json` for scripts); the rules are in [src/jobs/depth.ts](../src/jobs/depth.ts).
+
+The final acceptance of a job (tests on a fresh copy, hidden scenarios its change touches, acceptance criteria) still runs for every job: it costs no model tokens and is the last gate before a merge.
+
+🚧 The Lead's instructions do not yet tell it to set the depth or to skip by it; that change goes through the eval gate ([#272](https://github.com/FarukValjevac/AI_Factory/issues/272)).

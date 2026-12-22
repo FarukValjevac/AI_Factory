@@ -163,6 +163,7 @@ Every agent the factory ever made is kept in the library and never deleted: revi
 
 [`factory/projects.yml`](../factory/projects.yml) lists every project the factory works on: repo, local checkout, status (`planned`, `in_progress`, `paused`, `done`), current milestone and start date. ✅
 
+- `npm run factory -- depth <job>` lists, per task of the job's `plan.md`, its check depth (light, normal or deep) and the checks to run and to skip: [docs/check-depth.md](check-depth.md). A task without a depth counts as deep. The Lead does not set depths yet ([#272](https://github.com/FarukValjevac/AI_Factory/issues/272)). 🚧
 - `npm run factory -- projects` (here, in this repo) shows each one with live numbers: jobs run, API-equivalent cost and the last job's result from `runs/ledger.jsonl` in the project's home, and open issues and pull requests on GitHub. `--json` for scripts. A project without a home, or with GitHub unreachable, is still listed and says so.
 - `npm run factory -- projects add <owner/repo> [--name n] [--path ../../app] [--status s] [--milestone m]` adds one (`--path` is relative to `factory/projects.yml`); `projects set <name> --status done --milestone "…"` updates it. Both keep the file's comments; commit the change.
 - `factory init` registers the project in this file (`FACTORY_REGISTER` points it elsewhere); the name it gets there is the name of its home.
