@@ -1,6 +1,6 @@
 {
   "name": "ai-factory",
-  "version": "0.11.3",
+  "version": "0.12.0",
   "private": true,
   "description": "Multi-agent software factory: verifiable, phone-controlled",
   "license": "MIT",

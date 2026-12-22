@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.11.3...v0.12.0) (2026-12-22)
+
+
+### Features
+
+* gardener flags docs that present closed issues as open work ([#409](https://github.com/FarukValjevac/AI_Factory/issues/409)) ([d32e305](https://github.com/FarukValjevac/AI_Factory/commit/d32e305dd7d66353867175754ccc109390d0fd64))
+
 ## [0.11.3](https://github.com/FarukValjevac/AI_Factory/compare/v0.11.2...v0.11.3) (2026-12-22)
 
 
