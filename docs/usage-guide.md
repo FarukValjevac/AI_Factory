@@ -16,6 +16,8 @@ The step-by-step guide for the person who runs the factory. ✅ = works today ·
 
 **Jobs clean up after themselves.** ✅ When a job from `/factory:start` ends, `cleanup` removes its helpers' worktrees, branches and containers. Anything with unsaved or unpushed work stays, and the report names it. Your own worktrees and containers are never touched.
 
+**CI is a requirement.** ✅ The project's checks must start by themselves on every pull request. When they do not (no workflow, or one that only runs by hand), the audit ranks that first, also when it was paused on purpose, and every job makes it the first task. Nothing is merged before a green CI run. If running it would cost money or it was switched off on purpose, the Lead asks you first.
+
 **Your Mac stays awake while the factory works.** On macOS, long commands (`run-issue`, `listen`, `coach`, `garden`, `selfcheck`, `acceptance`, and the eval `run`, `trial`, `ablate`) start `caffeinate` for as long as they run, so the Mac does not go to sleep, also on battery. Closing the lid still sleeps a laptop unless it is on power with an external display. `FACTORY_ALLOW_SLEEP=1` turns it off.
 
 ## Step 2: Give the factory a job

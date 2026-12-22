@@ -27,21 +27,32 @@ const CHECK_WEIGHT: Record<string, { title: string; impact: Finding["impact"]; e
       effort: "small",
     },
     secrets: { title: "Key-like strings in the code or its history", impact: "high", effort: "small" },
-    "ci-config": { title: "No continuous integration", impact: "medium", effort: "small" },
+    "ci-config": { title: "CI does not run on pull requests", impact: "high", effort: "small" },
     "ci-status": { title: "The latest CI run failed", impact: "medium", effort: "medium" },
     licence: { title: "No licence", impact: "medium", effort: "small" },
     readme: { title: "README lacks setup instructions", impact: "low", effort: "small" },
     "agent-instructions": { title: "No AGENTS.md for coding agents", impact: "low", effort: "small" },
   };
 
+/** Failed checks a project cannot do without: ranked first, never set aside as intentional or declined. */
+const REQUIRED = new Set(["ci-config"]);
+
 /** Failed checks as findings (skipped and info checks are not problems). */
-export function checkFindings(checks: CheckResult[]): Finding[] {
+export function checkFindings(checks: CheckResult[]): (Finding & { required?: boolean })[] {
   return checks.flatMap((c) => {
     const w = CHECK_WEIGHT[c.id];
     if (c.status !== "fail" || !w) return [];
     const places = (c.data as { tree?: string[] } | undefined)?.tree ?? [];
     return [
-      { area: c.area, title: w.title, evidence: c.detail, files: places, impact: w.impact, effort: w.effort },
+      {
+        area: c.area,
+        title: w.title,
+        evidence: c.detail,
+        files: places,
+        impact: w.impact,
+        effort: w.effort,
+        ...(REQUIRED.has(c.id) ? { required: true } : {}),
+      },
     ];
   });
 }
@@ -66,10 +77,10 @@ const score = (f: Finding) => IMPACT[f.impact] / EFFORT[f.effort];
 
 /**
  * By impact over effort, ties in the order given (checks first: they are measured); what is intentional or was
- * declined before comes last. Numbered from 1.
+ * declined before comes last, what is required first. Numbered from 1.
  */
 export function rank(findings: Checked[]): Ranked[] {
-  const settled = (f: Checked) => Number(Boolean(f.intentional || f.declined));
+  const settled = (f: Checked) => (f.required ? -1 : Number(Boolean(f.intentional || f.declined)));
   return findings
     .map((f, i) => ({ f, i }))
     .sort((a, b) => settled(a.f) - settled(b.f) || score(b.f) - score(a.f) || a.i - b.i)
@@ -77,6 +88,7 @@ export function rank(findings: Checked[]): Ranked[] {
 }
 
 function status(f: Checked): string {
+  if (f.required) return " [required]";
   if (f.intentional) return " [looks intentional]";
   if (f.declined) return " [declined before]";
   return f.confirmed === false ? " [not confirmed]" : "";
