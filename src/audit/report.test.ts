@@ -1,10 +1,13 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CardSchema, type DecisionResult } from "../decisions/card.js";
 import {
+  auditDone,
   checkFindings,
+  hasExistingCode,
+  skipAudit,
   FACTORY_WORDS,
   issueText,
   parseNumbers,
@@ -102,5 +105,26 @@ describe("issueText", () => {
   it("uses the same words as the hygiene hook", () => {
     const hook = readFileSync(join(import.meta.dirname, "../../.claude/hooks/guard-hygiene.mjs"), "utf8");
     expect(hook).toContain(`COMMAND_TERMS =\n  /${FACTORY_WORDS.source}/i;`);
+  });
+});
+
+describe("audit at kickoff", () => {
+  it("treats a repository with only docs and CI as new", () => {
+    expect(
+      hasExistingCode(["README.md", "LICENSE", ".gitignore", ".github/workflows/ci.yml", "docs/plan.md"]),
+    ).toBe(false);
+    expect(hasExistingCode(["README.md", "src/index.ts"])).toBe(true);
+  });
+
+  it("is done once the owner picked or skipped", () => {
+    const base = mkdtempSync(join(tmpdir(), "audit-base-"));
+    expect(auditDone(base)).toBe(false);
+    mkdirSync(join(base, "2026-01-01T00-00-00"));
+    expect(auditDone(base)).toBe(false);
+    writeFileSync(join(base, "2026-01-01T00-00-00", "picks.json"), "{}");
+    expect(auditDone(base)).toBe(true);
+    const other = mkdtempSync(join(tmpdir(), "audit-base-"));
+    skipAudit(other, "2026-01-01");
+    expect(auditDone(other)).toBe(true);
   });
 });
