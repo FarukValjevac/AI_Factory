@@ -11,6 +11,7 @@ import {
   providerFromEnv,
 } from "./gateway.js";
 import { type Capability, loadRegistry, type Model } from "./registry.js";
+import { sensitive } from "./privacy.js";
 import { freeOnly, loadRouting, modelCap, modelsFor, type Routing } from "./routing.js";
 
 export interface RouteCall {
@@ -19,6 +20,8 @@ export interface RouteCall {
   task?: string;
   /** The product (project) the call is for; its daily budget applies. */
   product?: string;
+  /** The messages carry project data: never sent to a may_train model, whatever the filter finds. */
+  projectData?: boolean;
   messages: ChatMessage[];
   maxTokens?: number;
   temperature?: number;
@@ -26,7 +29,7 @@ export interface RouteCall {
 
 export interface RouterOptions {
   routing: Routing;
-  /** The registry: which models are paid. */
+  /** The registry: which models are paid and which may train on inputs. */
   models: Model[];
   /** Only free models (see freeOnly in routing.ts). */
   freeOnly?: boolean;
@@ -93,8 +96,15 @@ export function spentToday(log: string, now = new Date()) {
 export function createRouter(o: RouterOptions) {
   const { backoffMs = 2_000, timeoutMs = 300_000, sleep = wait, now = () => new Date() } = o;
   const paid = new Map(o.models.map((m) => [m.id, m.paid]));
-  /** Why `model` may not be called now, if it may not. */
-  const skip = (model: string, call: RouteCall, spent: ReturnType<typeof spentToday>) => {
+  const mayTrain = new Set(o.models.filter((m) => m.privacy === "may_train").map((m) => m.id));
+  /** Why `model` may not be called now, if it may not. `withheld`: what the input has that may_train models may not see. */
+  const skip = (
+    model: string,
+    call: RouteCall,
+    spent: ReturnType<typeof spentToday>,
+    withheld: string | undefined,
+  ) => {
+    if (withheld && mayTrain.has(model)) return `may_train model, input has ${withheld}`;
     if (paid.get(model) === false) return undefined;
     if (o.freeOnly) return "free-only: paid model";
     const cap = modelCap(o.routing, model);
@@ -123,8 +133,11 @@ export function createRouter(o: RouterOptions) {
       const attempts: Attempt[] = [];
       const spent = spentToday(o.log, now());
       let failures = 0;
+      const withheld = call.projectData
+        ? "project data"
+        : sensitive(call.messages.map((m) => m.content).join("\n"));
       for (const [i, model] of chain.entries()) {
-        const skipped = skip(model, call, spent);
+        const skipped = skip(model, call, spent, withheld);
         if (skipped) {
           attempts.push({ model, reason: `skipped, ${skipped}` });
           logFallback(call, model, `skipped, ${skipped}`, chain[i + 1]);
