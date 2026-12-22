@@ -49,7 +49,7 @@ If you work with a coding agent, point it to [AGENTS.md](AGENTS.md): the command
 
 ### What you do not need
 
-- **No API key for development.** Only evals and real jobs call a model.
+- **No API key for development.** Only evals and real jobs call a model. Code that calls models through the gateway (`src/models/`) runs on the fake provider with `FACTORY_MODEL_PROVIDER=fake`: instant, deterministic, free. Its answers come from rules in a YAML file named by `FACTORY_FAKE_MODEL_RULES` (`- match: <regex on the last user message>`, `reply: <text>`, optional `model: <id>`); without a matching rule it answers `fake answer from <model>: <prompt>`. Unit tests use `fakeProvider()` from `src/models/fake.ts` directly.
 - **No Telegram.** Without it, an interactive session asks its questions in the terminal.
 - **No database.** Configuration is YAML in `factory/`; a project's notes, runs and decisions are files in its factory home.
 

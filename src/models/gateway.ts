@@ -1,10 +1,12 @@
 // The model gateway: every model call goes through one model-neutral interface, so switching a model or a
-// provider is a config change. Providers: an OpenAI-compatible client (OpenRouter first, openai-compatible.ts).
+// provider is a config change. Providers: an OpenAI-compatible client (OpenRouter first, openai-compatible.ts) and a
+// free, deterministic fake for tests and simulations (fake.ts).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseEnv } from "node:util";
 import type { CallUsage } from "../usage/stream.js";
+import { fakeProvider, loadFakeRules } from "./fake.js";
 import { openAICompatible } from "./openai-compatible.js";
 
 export interface ChatMessage {
@@ -72,11 +74,21 @@ function secret(name: string, env: NodeJS.ProcessEnv, envFile: string): string |
   return existsSync(envFile) ? parseEnv(readFileSync(envFile, "utf8"))[name] || undefined : undefined;
 }
 
-/** The configured provider, logging every call. Throws when OpenRouter has no key (FACTORY_OPENROUTER_API_KEY). */
+/**
+ * The configured provider, logging every call: FACTORY_MODEL_PROVIDER = openrouter (default) | fake.
+ * Throws when OpenRouter has no key (FACTORY_OPENROUTER_API_KEY) or the provider is unknown.
+ */
 export function providerFromEnv(
   env: NodeJS.ProcessEnv = process.env,
   envFile = join(homedir(), ".config", "ai-factory", ".env"),
 ): ModelProvider {
+  const which = env.FACTORY_MODEL_PROVIDER || "openrouter";
+  if (which === "fake") {
+    const rules = env.FACTORY_FAKE_MODEL_RULES ? loadFakeRules(env.FACTORY_FAKE_MODEL_RULES) : [];
+    return withUsageLog(fakeProvider(rules), modelUsageLog(env));
+  }
+  if (which !== "openrouter")
+    throw new Error(`Unknown FACTORY_MODEL_PROVIDER: ${which} (openrouter or fake)`);
   const apiKey = secret("FACTORY_OPENROUTER_API_KEY", env, envFile);
   if (!apiKey)
     throw new Error("No OpenRouter key: set FACTORY_OPENROUTER_API_KEY in ~/.config/ai-factory/.env");
