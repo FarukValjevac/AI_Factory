@@ -42,6 +42,12 @@
 //   npm run factory -- models [--capability c] [--json]  the model registry (factory/models.yml)
 //   npm run factory -- depth <job> [--json]   per task of the job's plan.md: its check depth and the checks to
 //                                             run and to skip (docs/check-depth.md)
+//   npm run factory -- gate <job> <task> [--dir d]  the project's fast checks on the task's committed work, before its
+//                                             review; result in the job's folder. Exit 9 when red
+//   npm run factory -- merge <pr> [--job j --task t] [--dry-run]  merges only with green CI, a review of exactly this
+//                                             change and the owner's yes where it is needed. Exit 9 when refused
+//   npm run factory -- work [numbers] [--json]  the open issues in order: resume, start, wait (owner) or skip
+//   npm run factory -- cost [job] [--json]    time and list-price cost of the helpers, per job or of one job
 //   npm run factory -- delegate <capability> [--input file|-] [--image file]... [--audio file]... [--out file] [--task t] [--product p] [--project-data] [--session id]
 //                                             one task to the model routed for it (factory/routing.yml): the
 //                                             answer to stdout or --out, the model and cost to stderr
@@ -83,7 +89,7 @@ import { askOwner, askOwnerBatch, notifyOwner } from "../src/decisions/ask.js";
 
 import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
-import { classify, loadHomePolicy } from "../src/decisions/policy.js";
+import { classify, loadHomePolicy, policyDir } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv, type TelegramConfig } from "../src/telegram/client.js";
 import { cleanupHelpers } from "../src/jobs/cleanup.js";
 import { dockerCompose } from "../src/jobs/hygiene.js";
@@ -130,7 +136,19 @@ import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from ".
 import { currentPreview, startPreview, stopPreview } from "../src/preview/preview.js";
 import { FACTORY_VERSION } from "../src/version.js";
 import { jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
-import { checksFor, EFFORT_RULES, planDepths } from "../src/jobs/depth.js";
+import { type OpenIssue, type OpenPull, planWork } from "../src/jobs/work.js";
+import { readHelperCosts, renderCosts } from "../src/usage/job-cost.js";
+import { checksFor, EFFORT_RULES, planDepths, REVIEW_MODEL } from "../src/jobs/depth.js";
+import {
+  gateCommands,
+  type GateReport,
+  mergeBlockers,
+  ownerApprovedMerge,
+  type PullRequest as MergeRequest,
+  renderGate,
+  runCheck,
+  watchFiles,
+} from "../src/jobs/gate.js";
 
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -397,6 +415,26 @@ function syncState(): { jobs: number; decisions: number } {
   }
   db.close();
   return total;
+}
+
+/** Job folders and task numbers become file names. */
+const JOB_NAME = /^\w[\w.-]*$/;
+
+function gitIn(dir: string, ...a: string[]): string | undefined {
+  const r = spawnSync("git", ["-C", dir, ...a], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout.trim() : undefined;
+}
+
+function defaultBranch(): string {
+  return (
+    gitIn(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")?.replace(/^origin\//, "") ?? "main"
+  );
+}
+
+function ghJson<T>(command: string[], fields: string): T {
+  const r = spawnSync("gh", [...command, fields], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`gh ${command.slice(0, 3).join(" ")} failed: ${r.stderr.trim()}`);
+  return JSON.parse(r.stdout) as T;
 }
 
 keepAwake(command);
@@ -899,15 +937,204 @@ switch (command) {
       console.error(`No plan: ${plan}`);
       process.exit(2);
     }
-    const tasks = planDepths(readFileSync(plan, "utf8")).map((t) => ({ ...t, ...checksFor(t.depth) }));
+    const tasks = planDepths(readFileSync(plan, "utf8")).map((t) => ({
+      ...t,
+      ...checksFor(t.depth),
+      reviewer: REVIEW_MODEL[t.depth],
+    }));
     if (values.json) out({ plan, tasks });
     else if (!tasks.length) console.log(`No task table in ${plan}`);
     else
       for (const t of tasks)
         console.log(
           `Task ${t.task} · ${t.depth}${t.recorded ? "" : " (no depth recorded)"} · run: ${t.run.join(", ")}` +
-            (t.skip.length ? ` · skip: ${t.skip.join(", ")}` : ""),
+            (t.skip.length ? ` · skip: ${t.skip.join(", ")}` : "") +
+            ` · reviewer: ${t.reviewer}${t.depth === "light" ? " (only if every change is reviewed)" : ""}`,
         );
+    break;
+  }
+  case "work": {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { json: { type: "boolean", default: false } },
+    });
+    const only = positionals.map((n) => Number(n.replace(/^#/, "")));
+    const repo = projectRepo();
+    if (!repo || only.some((n) => !Number.isInteger(n) || n <= 0)) {
+      console.error("usage: factory work [issue numbers] [--json]   (GitHub projects)");
+      process.exit(2);
+    }
+    const issues = ghJson<OpenIssue[][]>(
+      ["api", "--paginate", "--slurp"],
+      `repos/${repo}/issues?state=open&per_page=100`,
+    ).flat();
+    const pulls = ghJson<OpenPull[]>(
+      ["pr", "list", "-R", repo, "--state", "open", "--limit", "200", "--json"],
+      "number,headRefName,isDraft,closingIssuesReferences",
+    );
+    const work = planWork(
+      issues,
+      pulls,
+      (n) => {
+        const dir = join(homePaths.jobs(home), String(n));
+        if (!existsSync(dir)) return undefined;
+        const waiting = join(dir, "waiting.md");
+        return {
+          files: readdirSync(dir),
+          ...(existsSync(waiting) ? { waiting: readFileSync(waiting, "utf8") } : {}),
+        };
+      },
+      only,
+    );
+    const missing = only.filter((n) => !work.some((w) => w.issue === n));
+    if (values.json) out({ work, notOpen: missing });
+    else {
+      for (const w of work) console.log(`${w.action.padEnd(6)} #${w.issue} ${w.title} (${w.why})`);
+      if (missing.length) console.log(`Not open: ${missing.map((n) => `#${n}`).join(", ")}`);
+      if (!work.length) console.log("No open issues to work on.");
+    }
+    break;
+  }
+  case "cost": {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { json: { type: "boolean", default: false } },
+    });
+    const claudeDir = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
+    const costs = readHelperCosts(root, homePaths.jobs(home), join(claudeDir, "projects"));
+    if (values.json) out(positionals[0] ? costs.filter((c) => c.job === positionals[0]) : costs);
+    else console.log(renderCosts(costs, positionals[0]));
+    break;
+  }
+  case "gate": {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { dir: { type: "string", default: root } },
+    });
+    const [job, task] = positionals;
+    if (!job || !task || ![job, task].every((v) => JOB_NAME.test(v))) {
+      console.error("usage: factory gate <job> <task> [--dir <worktree>]");
+      process.exit(2);
+    }
+    const dir = resolve(values.dir);
+    if (projectRoot(dir) !== projectRoot(root)) {
+      console.error(`${dir} is not a checkout of ${root}`);
+      process.exit(2);
+    }
+    if (gitIn(dir, "status", "--porcelain") !== "") {
+      console.error("Uncommitted changes: commit first, the result counts for one commit.");
+      process.exit(2);
+    }
+    const commands = gateCommands(dir, loadActivation(policyDir(home), "activation.yml").jobs.final_check);
+    if (!commands.length) {
+      console.error("No checks found: set jobs.final_check in the home's activation.yml.");
+      process.exit(2);
+    }
+    const checks = await Promise.all(commands.map((c) => runCheck(c, dir)));
+    const report: GateReport = {
+      task,
+      commit: gitIn(dir, "rev-parse", "HEAD") ?? "",
+      pass: checks.every((c) => c.ok),
+      checks,
+      watch: watchFiles(gitIn(dir, "diff", "--name-status", `origin/${defaultBranch()}...HEAD`) ?? ""),
+    };
+    const folder = join(homePaths.jobs(home), job);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, `gate-${task}.json`), JSON.stringify(report));
+    const file = join(folder, `gate-${task}.md`);
+    writeFileSync(file, renderGate(report));
+    out({
+      status: report.pass ? "pass" : "fail",
+      failed: checks.filter((c) => !c.ok).map((c) => c.name),
+      watch: report.watch,
+      file,
+    });
+    process.exit(report.pass ? 0 : 9);
+    break;
+  }
+  case "merge": {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        job: { type: "string" },
+        task: { type: "string", default: "1" },
+        "dry-run": { type: "boolean", default: false },
+      },
+    });
+    const number = Number(positionals[0]);
+    const repo = projectRepo();
+    if (!Number.isInteger(number) || number <= 0 || !repo || !JOB_NAME.test(values.job ?? "x")) {
+      console.error(
+        "usage: factory merge <pr number> [--job <job> --task <task>] [--dry-run]   (GitHub projects)",
+      );
+      process.exit(2);
+    }
+    const view = ghJson<MergeRequest>(
+      ["pr", "view", String(number), "-R", repo, "--json"],
+      "number,state,isDraft,mergeable,headRefName,headRefOid,baseRefName,isCrossRepository,statusCheckRollup",
+    );
+    gitIn(root, "fetch", "--quiet", "origin");
+    gitIn(root, "fetch", "--quiet", "origin", `pull/${number}/head`);
+    const notes = values.job ? join(homePaths.jobs(home), values.job) : undefined;
+    const read = (name: string) => {
+      const f = notes && join(notes, name);
+      return f && existsSync(f) ? readFileSync(f, "utf8") : undefined;
+    };
+    const gate = read(`gate-${values.task}.json`);
+    // The same change has the same patch id, also after the base branch was merged in.
+    const patch = (commit: string) => {
+      const diff = spawnSync(
+        "git",
+        ["-C", root, "diff", "--binary", `origin/${view.baseRefName}...${commit}`],
+        {
+          maxBuffer: 256 * 1024 * 1024,
+        },
+      );
+      if (diff.status !== 0) return undefined;
+      return spawnSync("git", ["patch-id", "--verbatim"], {
+        input: diff.stdout,
+        encoding: "utf8",
+      }).stdout.split(" ")[0];
+    };
+    const blockers = mergeBlockers({
+      pr: view,
+      defaultBranch: defaultBranch(),
+      depth: planDepths(read("plan.md") ?? "").find((t) => t.task === values.task)?.depth,
+      reviews:
+        notes && existsSync(notes)
+          ? readdirSync(notes)
+              .filter((f) => /^review.*\.md$/.test(f))
+              .map((f) => readFileSync(join(notes, f), "utf8"))
+          : [],
+      reviewedNow: (commit) => {
+        const seen = patch(commit);
+        return seen !== undefined && seen !== "" && seen === patch(view.headRefOid);
+      },
+      gate: gate ? (JSON.parse(gate) as GateReport) : undefined,
+      policy: classify(loadHomePolicy(home), "merge_to_main").class,
+      ownerApproved: ownerApprovedMerge(homePaths.decisionLog(home), number),
+      headless: process.env.FACTORY_HEADLESS === "1",
+    });
+    if (blockers.length || values["dry-run"]) {
+      out({ status: blockers.length ? "refused" : "ready", pr: number, missing: blockers });
+      process.exit(blockers.length ? 9 : 0);
+    }
+    // --match-head-commit: a push after these checks makes GitHub refuse.
+    const merged = spawnSync(
+      "gh",
+      ["pr", "merge", String(number), "-R", repo, "--squash", "--match-head-commit", view.headRefOid],
+      { encoding: "utf8" },
+    );
+    if (merged.status !== 0) {
+      console.error(`gh pr merge failed: ${merged.stderr.trim()}`);
+      process.exit(1);
+    }
+    if (!view.isCrossRepository) gitIn(root, "push", "--quiet", "origin", "--delete", view.headRefName);
+    out({ status: "merged", pr: number });
     break;
   }
   case "delegate": {

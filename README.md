@@ -24,6 +24,7 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 | **Headless jobs**          | `run-issue <n>` works a GitHub issue without a terminal session and ends with a pull request, or says why it paused or stopped.                                                                                                                                                    |
 | **Parallel work**          | Tasks that touch different files run at the same time, each in its own git worktree.                                                                                                                                                                                               |
 | **CI required**            | Every project needs CI that runs its checks on each pull request. If it is missing or paused, the audit lists it first and the next job sets it up first.                                                                                                                          |
+| **Gates that hold**        | Scripts run the checks before a review, and merge only with green CI, an approving review of exactly this change and your yes where you want one.                                                                                                                                  |
 | **Check depth**            | Light tasks (docs, renames, tests) skip the independent review; risky ones (auth, money, secrets, data) get every check.                                                                                                                                                           |
 | **Review loop**            | Blockers go back to the Implementer until the review passes; the Implementer verifies each finding instead of agreeing by default.                                                                                                                                                 |
 | **Done means done**        | A job is `done` only when its pull request exists; a job that ends without one is resumed. Worktrees, branches and containers are cleaned up afterwards.                                                                                                                           |
@@ -97,6 +98,7 @@ Then everything runs from the Claude session, in the project's folder:
 | `/factory:init`            | Creates the project's settings, outside the repository. Once per project                          |
 | `/factory:kickoff`         | Asks what the project needs: users, stack, budget, what you want to approve. Audits existing code |
 | `/factory:start <request>` | Plans, builds and reviews what you describe, and opens a pull request                             |
+| `/factory:run [numbers]`   | Works through your open issues one after another, all or the given ones. Goes on where it stopped |
 | `/factory:audit`           | Checks the project's health and lets you pick which findings become issues. Changes no code       |
 | `/factory:selfcheck`       | Plants known bugs in a throwaway copy to see whether your tests catch them. Changes no code       |
 

@@ -1,6 +1,6 @@
 # Review: task <n>
 
-Spec: `spec.md` · Diff: `git diff main...<branch>`
+Spec: `spec.md` · Diff: `git diff main...<branch>` · Commit: `<sha of the branch head>`
 
 ## Verdict
 

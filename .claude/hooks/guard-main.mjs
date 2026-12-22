@@ -2,6 +2,7 @@
 // PreToolUse(Bash): block `git commit` and `git push` on main, pushes that target main, and force pushes.
 // In headless jobs (FACTORY_HEADLESS=1) also block `gh pr merge` into the default branch: a job may merge its
 // task pull requests into its own integration branch, but main is merged by the owner or operator after the job.
+// Everywhere else `gh pr merge` runs only when every GitHub check of that pull request is green.
 // Exit code 2 blocks the tool call and shows stderr to the agent.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -42,6 +43,50 @@ if (isMerge && process.env.FACTORY_HEADLESS === "1") {
   if (!base || !main || base === main)
     blockMerge(`this pull request targets ${base || "an unknown branch"}.`);
   process.exit(0);
+}
+// At the start of a command, so a text that only mentions it passes.
+const merge = /(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*gh\s+pr\s+merge\b([^;&|\n]*)/.exec(command);
+if (merge && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
+  const words = (merge[1].match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((w) => w.replace(/^["']|["']$/g, ""));
+  const withValue =
+    /^(-R|--repo|-t|--subject|-b|--body|-F|--body-file|-A|--author-email|--match-head-commit)$/;
+  let repo, target;
+  for (let i = 0; i < words.length; i++) {
+    if (withValue.test(words[i])) {
+      const value = words[++i];
+      if (/^(-R|--repo)$/.test(words[i - 1])) repo = value;
+    } else if (words[i].startsWith("--repo=")) repo = words[i].slice(7);
+    else if (!words[i].startsWith("-") && !/^\d?[<>]/.test(words[i])) target ??= words[i];
+  }
+  const cd = /^\s*cd\s+(\S+)\s*&&/.exec(command);
+  const args = ["pr", "checks", ...(target ? [target] : []), ...(repo ? ["-R", repo] : [])];
+  let why;
+  if ([repo, target].some((v) => v?.includes("$")))
+    why = "write the pull request and repository out, without variables";
+  else
+    try {
+      // Exit code 0: every check finished and none failed.
+      execFileSync("gh", args, {
+        cwd: cd ? resolve(cwd, cd[1].replace(/^["']|["']$/g, "")) : cwd,
+        encoding: "utf8",
+        timeout: 30_000,
+        stdio: "pipe",
+      });
+    } catch (e) {
+      why =
+        e.status === 8
+          ? "its checks are still running"
+          : String(e.stderr || "")
+              .trim()
+              .split("\n")[0] || "a check failed or could not be read";
+    }
+  if (why) {
+    process.stderr.write(
+      `Blocked: no merge before every GitHub check is green (${why}). ` +
+        "Wait with `gh pr checks <number> --watch`, then merge in a separate command.\n",
+    );
+    process.exit(2);
+  }
 }
 if (!isCommit && !isPush) process.exit(0);
 

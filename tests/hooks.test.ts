@@ -27,7 +27,7 @@ function fakeGh(): string {
   const dir = mkdtempSync(join(tmpdir(), "fake-gh-"));
   writeFileSync(
     join(dir, "gh"),
-    '#!/bin/sh\nif [ "$1 $2" = "pr view" ]; then [ "$FAKE_BASE" = fail ] && exit 1; echo "$FAKE_BASE"; echo "$@" > "$FAKE_LOG"; exit 0; fi\nif [ "$1 $2" = "repo view" ]; then echo main; exit 0; fi\nexit 1\n',
+    '#!/bin/sh\nif [ "$1 $2" = "pr view" ]; then [ "$FAKE_BASE" = fail ] && exit 1; echo "$FAKE_BASE"; echo "$@" > "$FAKE_LOG"; exit 0; fi\nif [ "$1 $2" = "repo view" ]; then echo main; exit 0; fi\n[ "$1 $2" = "pr checks" ] && exit 0\nexit 1\n',
     { mode: 0o755 },
   );
   return dir;
@@ -67,8 +67,43 @@ describe("guard-main: merges in headless jobs", () => {
     expect(r.stderr).toMatch(/could not check/);
   });
 
-  it("leaves interactive sessions alone", () => {
+  it("lets interactive sessions merge into main once the checks are green", () => {
     expect(run("gh pr merge 10 --squash", "main", "0").status).toBe(0);
+  });
+});
+
+describe("guard-main: merges need green checks", () => {
+  // A gh that records its arguments and answers `pr checks` with the given exit code.
+  const run = (command: string, exit: number) => {
+    const dir = mkdtempSync(join(tmpdir(), "gh-checks-"));
+    writeFileSync(join(dir, "gh"), `#!/bin/sh\necho "$@" > "${dir}/args"\nexit ${exit}\n`, { mode: 0o755 });
+    const r = runHook(
+      "guard-main.mjs",
+      { cwd: repoOn("7-feature"), tool_input: { command } },
+      { PATH: `${dir}:${process.env.PATH}`, FACTORY_HEADLESS: "" },
+    );
+    const args = spawnSync("cat", [join(dir, "args")], { encoding: "utf8" }).stdout.trim();
+    return { ...r, args };
+  };
+
+  it("allows a green one and asks about the right pull request", () => {
+    const r = run('git status && gh pr merge -R o/r --subject "fix: a (#9)" 9 --squash 2>&1', 0);
+    expect(r.status).toBe(0);
+    expect(r.args).toBe("pr checks 9 -R o/r");
+  });
+
+  it.each([
+    ["running", 8],
+    ["failed", 1],
+  ])("blocks while checks are %s", (_, exit) => {
+    const r = run("gh pr merge 9 --squash", exit);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/no merge before every GitHub check is green/);
+  });
+
+  it("blocks what it cannot read, and ignores texts that only mention a merge", () => {
+    expect(run("gh pr merge $N --squash", 0).status).toBe(2);
+    expect(run('echo "use gh pr merge 9"', 1).status).toBe(0);
   });
 });
 
