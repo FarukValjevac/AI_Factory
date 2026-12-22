@@ -1,0 +1,23 @@
+id: s04-eval-run
+capability: summaries
+instruction: >-
+  Summarise this eval scorecard in at most three sentences for someone deciding whether to keep the change:
+  the pass rate against the baseline first, then cost, then any task that newly fails.
+input: |
+  Scorecard: run "shorter-lead-prompt", compared with "baseline-v3"
+  | Metric                   | This run | Baseline |
+  | Pass rate                | 17/20    | 18/20    |
+  | Cost per completed task  | $0.61    | $0.74    |
+  | Cache hit rate           | 81 %     | 79 %     |
+  | Review rounds per task   | 1.4      | 1.3      |
+  Now failing: f06-coupons
+  Now passing: none
+grade:
+  must_contain:
+    - 17/20
+    - 18/20
+    - ["0.61", "$0.61"]
+    - f06-coupons
+  max_words: 90
+  language: en
+reference: "The pass rate fell to 17/20 from 18/20 on the baseline. Cost per completed task dropped to $0.61 from $0.74. The task f06-coupons now fails."

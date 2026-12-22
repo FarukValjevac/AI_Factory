@@ -1,0 +1,20 @@
+id: t05-plural-forms
+capability: translation
+instruction: >-
+  Translate the values of this JSON object into German. Keep the keys and everything in curly braces exactly
+  as they are, and reply with the JSON only.
+input: |
+  {
+    "items.one": "{count} item is in your cart",
+    "items.other": "{count} items are in your cart",
+    "checkout": "Continue to checkout"
+  }
+grade:
+  verbatim: ['"items.one"', '"items.other"', '"checkout"', "{count}"]
+  must_contain:
+    - [artikel, produkt]
+    - [warenkorb, einkaufswagen]
+    - [kasse, bezahl, bestell]
+  must_not_contain: [cart, item is]
+  language: de
+reference: "{\n  \"items.one\": \"{count} Artikel ist in Ihrem Warenkorb\",\n  \"items.other\": \"{count} Artikel sind in Ihrem Warenkorb\",\n  \"checkout\": \"Weiter zur Kasse\"\n}"

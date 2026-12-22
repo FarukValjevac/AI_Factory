@@ -1,0 +1,20 @@
+id: s08-flaky-test
+capability: summaries
+instruction: >-
+  In one or two sentences, tell the owner whether the red CI below is a real failure or a flaky test, and why.
+  Use only facts from the log.
+input: |
+  CI run 1 on PR #102: failed
+    tests/schedule.test.ts > sends the reminder at 09:00: expected 1 call, got 0 (timeout after 5000 ms)
+  CI run 2 on PR #102 (re-run, same commit): passed, 211 tests
+  CI run 3 on PR #102 (re-run, same commit): passed, 211 tests
+  The same test failed once on main last week and passed on re-run.
+  PR #102 changes only README.md.
+grade:
+  must_contain:
+    - [flaky, intermittent, not a real failure, unreliable]
+    - [readme, documentation, docs]
+  must_not_contain: [is a real failure]
+  max_words: 70
+  language: en
+reference: "It is a flaky test, not a real failure: the reminder test timed out once and passed on two re-runs of the same commit, and the PR only changes README.md."

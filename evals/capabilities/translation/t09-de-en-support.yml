@@ -1,0 +1,17 @@
+id: t09-de-en-support
+capability: translation
+instruction: Translate this customer message into English. Reply with the translation only.
+input: |
+  Guten Tag, seit dem letzten Update kann ich keine Rechnungen mehr als PDF herunterladen. Der Knopf ist grau
+  und reagiert nicht. Ich nutze die App auf einem Tablet. Können Sie mir bitte helfen?
+grade:
+  verbatim: ["PDF"]
+  must_contain:
+    - [invoice, bill]
+    - [download]
+    - [update]
+    - [tablet]
+    - [button]
+  must_not_contain: [rechnung, herunterladen]
+  language: en
+reference: "Hello, since the last update I can no longer download invoices as PDF. The button is grey and does not respond. I use the app on a tablet. Could you please help me?"

@@ -1,0 +1,15 @@
+id: t02-html-markup
+capability: translation
+instruction: >-
+  Translate this app text into German. Keep HTML tags and their attributes exactly as they are and translate
+  only the visible text. Reply with the translation only.
+input: 'By signing up you accept the <a href="/terms">terms of use</a> and the <b>privacy policy</b>.'
+grade:
+  verbatim: ['<a href="/terms">', "</a>", "<b>", "</b>"]
+  must_contain:
+    - [nutzungsbedingungen, nutzungsbestimmungen, bedingungen]
+    - [datenschutz]
+  must_not_contain: [terms of use, privacy policy]
+  max_lines: 1
+  language: de
+reference: 'Mit der Registrierung akzeptieren Sie die <a href="/terms">Nutzungsbedingungen</a> und die <b>Datenschutzerklärung</b>.'

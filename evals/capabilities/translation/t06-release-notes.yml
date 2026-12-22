@@ -1,0 +1,19 @@
+id: t06-release-notes
+capability: translation
+instruction: Translate these release notes into German. Keep the version number and the list format. Reply with the translation only.
+input: |
+  Version 2.4.0
+  - You can now export your reports as PDF.
+  - The search finds results while you type.
+  - Fixed: the dashboard showed the wrong time zone after a reload.
+grade:
+  verbatim: ["2.4.0", "PDF", "- "]
+  must_contain:
+    - [bericht]
+    - [such]
+    - [zeitzone]
+    - [exportieren, export]
+  must_not_contain: [fixed, reports, search]
+  max_lines: 4
+  language: de
+reference: "Version 2.4.0\n- Sie können Ihre Berichte jetzt als PDF exportieren.\n- Die Suche findet Ergebnisse, während Sie tippen.\n- Behoben: das Dashboard zeigte nach dem Neuladen die falsche Zeitzone."

@@ -1,0 +1,25 @@
+id: s03-audit-finding
+capability: summaries
+instruction: >-
+  Summarise this dependency audit for the project owner in at most four lines: what is at risk first, then
+  what was done, and the decision needed. Use only facts from the report.
+input: |
+  npm audit report, project "garden-planner", 2026-03-04
+  packages scanned: 412
+  low: 3 (all in devDependencies, no fix needed)
+  high: 1
+    package: xml-lite 2.1.0, used by src/import/seeds.ts
+    issue: entity expansion lets a crafted XML file use all memory (denial of service)
+    fixed in: xml-lite 2.1.4 (patch release, no API change)
+  action taken: none yet; upgrading changes package-lock.json and needs the owner's approval
+  tests on 2.1.4 in a scratch branch: 64 passed, 0 failed
+grade:
+  must_contain:
+    - xml-lite
+    - "2.1.4"
+    - [memory, denial of service, dos]
+    - [approv, decision, decide]
+  must_not_contain: [critical]
+  max_lines: 4
+  language: en
+reference: "One high-severity issue: xml-lite 2.1.0 lets a crafted XML file use all memory (denial of service).\nNothing changed yet; 2.1.4 fixes it and all 64 tests pass on it.\nThe upgrade changes package-lock.json, so it needs your approval."

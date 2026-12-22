@@ -1,0 +1,21 @@
+id: s05-budget-cap
+capability: summaries
+instruction: >-
+  Write a two-line status for the project owner from these log lines: what stopped and why on the first line,
+  what they can do on the second. Use only facts from the log.
+input: |
+  [18:40:02] job 431 "Search by tag" task 2 of 4 running
+  [18:52:47] spend today for product "recipes": $4.96 of $5.00
+  [18:53:10] next call estimated at $0.12: over the daily budget
+  [18:53:10] job 431 paused: daily budget for product "recipes" reached
+  [18:53:10] tasks done: 1 (tag model), in progress: 2 (search endpoint), not started: 3, 4
+  [18:53:11] resumes automatically at 00:00 UTC, or now if the owner raises the budget
+grade:
+  must_contain:
+    - [paused, stopped]
+    - [budget]
+    - [raise, increase, higher]
+    - ["00:00", midnight, tomorrow]
+  max_lines: 2
+  language: en
+reference: "Job 431 is paused: the daily budget of $5.00 for product \"recipes\" is reached.\nIt resumes at 00:00 UTC, or now if you raise the budget."

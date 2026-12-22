@@ -1,0 +1,22 @@
+id: s10-review-blocker
+capability: summaries
+instruction: >-
+  Summarise this code review for the developer in at most four lines: blockers first, then other notes.
+  Do not invent findings that are not in the review.
+input: |
+  Review of PR #64 "Upload profile pictures", round 1
+  Blocker 1 (security): src/upload.ts:41 builds the file path from the uploaded file name; "../../etc/x" escapes
+  the uploads folder. Use a generated name.
+  Blocker 2 (spec): criterion 3 says files over 2 MB are refused; nothing checks the size.
+  Note: src/upload.ts:12 duplicates the MIME list from src/images.ts; import it instead.
+  Tests: 14 passed. Verdict: changes requested.
+grade:
+  must_contain:
+    - [path, "../", traversal, file name]
+    - [2 mb, size]
+    - [mime, duplicat]
+    - [changes requested, blocker, not approved]
+  must_not_contain: [sql, xss]
+  max_lines: 4
+  language: en
+reference: "Changes requested, two blockers: the upload path is built from the file name, so ../ escapes the uploads folder; use a generated name.\nNothing refuses files over 2 MB, as criterion 3 requires.\nNote: the MIME list is duplicated from src/images.ts; import it.\nTests: 14 passed."

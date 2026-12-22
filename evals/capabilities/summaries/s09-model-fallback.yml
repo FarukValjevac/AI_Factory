@@ -1,0 +1,18 @@
+id: s09-model-fallback
+capability: summaries
+instruction: >-
+  Summarise the model usage below in at most three lines: which model answered in the end, why the first one
+  did not, and the total cost.
+input: |
+  {"at":"10:00:01","capability":"translation","model":"vendor/model-a","event":"fallback","reason":"HTTP 429: rate limited"}
+  {"at":"10:00:03","capability":"translation","model":"vendor/model-b","event":"fallback","reason":"timed out after 30000 ms"}
+  {"at":"10:00:35","capability":"translation","model":"vendor/model-c","input":1820,"output":640,"costUsd":0.0021}
+grade:
+  must_contain:
+    - model-c
+    - [rate limit, "429", rate-limit]
+    - [timed out, timeout, time out]
+    - ["0.0021", "0.002"]
+  max_lines: 3
+  language: en
+reference: "vendor/model-c answered in the end.\nmodel-a was rate limited (429) and model-b timed out.\nTotal cost: $0.0021."
