@@ -88,6 +88,7 @@ import {
   classifyIncoming,
   ensureSpool,
   HELP_TEXT,
+  handOver,
   hubAlive,
   parseUsage,
   spoolDir,
@@ -152,7 +153,7 @@ import { FACTORY_VERSION } from "../src/version.js";
 import { closesIssue, jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
 import { checksFor, planDepths } from "../src/jobs/depth.js";
 import { parseComposeLs } from "../src/jobs/hygiene.js";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
 import type { PermissionRequest } from "../src/decisions/permission.js";
@@ -957,7 +958,19 @@ switch (command) {
     // Transcripts waiting for the owner's tap, by voice message id; kept in memory, so a restart expires them.
     const transcripts = new Map<number, string>();
     console.log("HUB listening");
+    // A newer bundle (an update or rebuild) takes over from this hub, so merged fixes reach it without a manual restart.
+    const builtAt = existsSync(bin) ? statSync(bin).mtimeMs : undefined;
     for (;;) {
+      if (builtAt !== undefined && existsSync(bin) && statSync(bin).mtimeMs !== builtAt) {
+        console.log("HUB restarting on the updated factory");
+        await handOver(dir, tg, offset, () =>
+          spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
+            detached: true,
+            stdio: "inherit",
+          }).unref(),
+        );
+        process.exit(0);
+      }
       const now = new Date();
       writeHeartbeat(dir, now);
       let batch;
