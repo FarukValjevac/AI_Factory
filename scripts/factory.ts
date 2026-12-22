@@ -117,6 +117,7 @@ import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
 import type { PermissionRequest } from "../src/decisions/permission.js";
 import { factorySource, initProject, migrateOut, setAgent } from "../src/plugin/init.js";
+import { refreshHome } from "../src/plugin/refresh.js";
 import { detectHost, hostModel } from "../src/runtimes/index.js";
 import {
   factoryHome,
@@ -200,6 +201,15 @@ function requireHome(): string {
     process.exit(2);
   }
   return home;
+}
+
+/** requireHome, on the factory's newest defaults; a running job never changes its own settings. */
+function currentHome(): string {
+  const h = requireHome();
+  const changed = process.env.FACTORY_HEADLESS ? [] : refreshHome(cliFactoryDir(), h);
+  if (changed.length)
+    console.error(`Settings updated to the factory's newest defaults: ${changed.join("; ")}`);
+  return h;
 }
 
 /** owner/name of this repo, for links in Telegram messages; undefined off GitHub. */
@@ -470,7 +480,7 @@ switch (command) {
       if (r.status !== 0) throw new Error(`gh api ${a[0]} failed: ${r.stderr.trim()}`);
       return r.stdout;
     };
-    requireHome();
+    currentHome();
     // No job before the owner has settled the project's formalities (kickoff.md in the home). Only the owner hears
     // about it: nothing is posted to the project (lesson 42).
     // On existing code the audit comes first too: finished (the owner picked) or skipped.
@@ -643,7 +653,7 @@ switch (command) {
     break;
   }
   case "kickoff": {
-    requireHome();
+    currentHome();
     const questions = loadQuestions(home, cliFactoryDir());
     const open = openQuestions(home, questions);
     const audit = auditPending() ? "pending" : "done_or_not_needed";
