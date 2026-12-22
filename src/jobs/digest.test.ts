@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { RouteCall } from "../models/router.js";
+import type { ChatRequest } from "../models/gateway.js";
 import { shortenReport } from "./digest.js";
 
 const long = `#7: Pull request ready: https://x/pull/8 Cost: $1.20\n\n${"Lead's final words. ".repeat(50)}`;
 
 describe("shortenReport", () => {
   it("summarises a long body through the summaries capability and keeps the headline", async () => {
-    const calls: RouteCall[] = [];
+    const calls: Omit<ChatRequest, "model">[] = [];
     const r = await shortenReport(long, async (c) => (calls.push(c), { text: " Done; tests pass. \n" }));
     expect(r).toBe("#7: Pull request ready: https://x/pull/8 Cost: $1.20\n\nDone; tests pass.");
-    expect(calls[0]).toMatchObject({ capability: "summaries", task: "job-log-summary", projectData: true });
+    expect(calls[0]?.tags).toEqual({ capability: "summaries", task: "job-log-summary" });
   });
 
   it("leaves short reports alone and sends the original when no model answers", async () => {
