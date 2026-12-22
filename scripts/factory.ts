@@ -62,7 +62,7 @@ import {
 } from "../src/agents/library.js";
 import { keepAwake } from "../src/power/keep-awake.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, hostname, tmpdir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { askOwner, askOwnerBatch, notifyOwner } from "../src/decisions/ask.js";
 
@@ -72,21 +72,17 @@ import { classify, loadHomePolicy } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv, type TelegramConfig } from "../src/telegram/client.js";
 import { ackInbox, ensureSpool, hubAlive, spoolDir, spoolGetUpdates } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
-import { loadSelfcheck, selfcheck, selfcheckFile } from "../src/selfcheck/selfcheck.js";
-import { checksSummary, runChecks, type CheckResult } from "../src/audit/checks.js";
-import { gitTree, review } from "../src/audit/review.js";
+import { loadSelfcheck, selfcheck } from "../src/selfcheck/selfcheck.js";
+
 import {
   applyPick,
   auditDone,
   hasExistingCode,
   skipAudit,
-  checkFindings,
   latestAudit,
   parseNumbers,
   pickFindings,
-  rank,
   readFindings,
-  renderReport,
 } from "../src/audit/report.js";
 import { changedFiles, holdoutDir, loadAcceptance, runAcceptance } from "../src/acceptance/acceptance.js";
 
@@ -105,6 +101,9 @@ import { attachFile, mediaDir, saveImages } from "../src/models/media.js";
 import { routerFromEnv, RoutingError, spentToday } from "../src/models/router.js";
 
 import { runListen } from "../src/telegram/listen.js";
+import { runAudit } from "../src/audit/run.js";
+import { overviewText, projectRows } from "../src/projects/overview.js";
+import { decideBatch } from "../src/decisions/decide.js";
 import { acceptJob, systemJobDeps, type Acceptance, type RunIssueContext } from "../src/jobs/run-issue.js";
 import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
 import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
@@ -372,26 +371,10 @@ switch (command) {
         );
         process.exit(2);
       }
-      const question = openQuestion(home, `${cards.length} decisions`, new Date());
-      let results;
-      try {
-        results = await askOwnerBatch(client(), cards, {
-          timeoutMinutes: Math.min(...classes.map((c) => c.timeoutMinutes)),
-          repo: projectRepo(),
-        });
-      } finally {
-        closeQuestion(question);
-      }
       out(
-        cards.map((card, i) => {
-          const result = results[i]!;
-          return {
-            ...result,
-            event: card.event,
-            title: card.title,
-            log: logDecision(home, card, result, "telegram"),
-          };
-        }),
+        await decideBatch(home, cards, classes, (cs, timeoutMinutes) =>
+          askOwnerBatch(client(), cs, { timeoutMinutes, repo: projectRepo() }),
+        ),
       );
       break;
     }
@@ -986,44 +969,13 @@ switch (command) {
       }
       break;
     }
-    const rows = loadRegister(file).map((p) => {
-      const gh = spawnSync("gh", ["api", `repos/${p.repo}/pulls?state=open&per_page=100`, "--jq", "length"], {
-        encoding: "utf8",
-        timeout: 20_000,
-      });
-      const issues = spawnSync("gh", ["api", `repos/${p.repo}`, "--jq", ".open_issues_count"], {
-        encoding: "utf8",
-        timeout: 20_000,
-      });
-      const pulls = gh.status === 0 ? Number(gh.stdout.trim()) : undefined;
-      const openItems = issues.status === 0 ? Number(issues.stdout.trim()) : undefined;
-      return {
-        ...p,
-        jobs: jobStats(p),
-        github:
-          pulls !== undefined && openItems !== undefined
-            ? { openIssues: openItems - pulls, openPullRequests: pulls }
-            : "unreachable",
-      };
-    });
+    const rows = projectRows(loadRegister(file), jobStats);
     if (values.json) {
       out({ file, projects: rows });
       break;
     }
     if (!rows.length) console.log(`No projects in ${file}. Add one with: factory projects add <owner/repo>`);
-    for (const r of rows) {
-      const jobs = r.jobs
-        ? `${r.jobs.jobs} job(s), $${r.jobs.costUsd.toFixed(2)}` +
-          (r.jobs.last ? `, last #${r.jobs.last.issue} ${r.jobs.last.status} on ${r.jobs.last.day}` : "")
-        : "no factory home";
-      const gh =
-        typeof r.github === "string"
-          ? "GitHub unreachable"
-          : `${r.github.openIssues} open issue(s), ${r.github.openPullRequests} open PR(s)`;
-      console.log(
-        `${r.name} (${r.repo}) · ${r.status}${r.milestone ? ` · ${r.milestone}` : ""}\n  ${jobs} · ${gh}`,
-      );
-    }
+    for (const line of overviewText(rows)) console.log(line);
     break;
   }
   case "coach":
@@ -1091,55 +1043,21 @@ switch (command) {
       out({ status: "skipped" });
       break;
     }
-    const selfcheckResult = (): CheckResult => {
-      try {
-        const r = selfcheck(root, loadSelfcheck(home));
-        const total = r.results.length;
-        return {
-          id: "selfcheck",
-          area: "tests",
-          status: r.escaped.length ? "fail" : "pass",
-          detail: `${r.caught.length}/${total} planted defects caught${r.escaped.length ? `; escaped: ${r.escaped.join(", ")}` : ""}`,
-        };
-      } catch (e) {
-        return { id: "selfcheck", area: "tests", status: "fail", detail: (e as Error).message };
-      }
-    };
-    const dir = join(homePaths.audit(home), new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19));
-    const report = runChecks(root, {
+    const budgetFlag = args.indexOf("--budget");
+    const audited = runAudit({
+      root,
+      home,
       repo: projectRepo(),
-      selfcheck: existsSync(selfcheckFile(home)) ? selfcheckResult : undefined,
+      noReview: args.includes("--no-review"),
+      budgetTokens: budgetFlag >= 0 ? Number(args[budgetFlag + 1]) : undefined,
     });
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "checks.json"), JSON.stringify(report, null, 2) + "\n");
-    const summary = { dir, commit: report.commit, ...checksSummary(report.checks) };
-    if (args.includes("--no-review")) {
-      out({ status: "checked", ...summary });
+    if (audited.status !== "reported") {
+      out(audited);
+      if (audited.status === "review_failed") process.exit(1);
       break;
     }
-    const budgetFlag = args.indexOf("--budget");
-    const rev = review(report, {
-      ...gitTree(root, report.commit),
-      budgetTokens: budgetFlag >= 0 ? Number(args[budgetFlag + 1]) : undefined,
-      // Outside the project, so its own CLAUDE.md is not loaded: the model reads only the prompt.
-      claude: (a) =>
-        spawnSync("claude", a, { cwd: tmpdir(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).stdout ?? "",
-    });
-    writeFileSync(join(dir, "review.json"), JSON.stringify(rev, null, 2) + "\n");
-    if (!rev.ok) {
-      out({ status: "review_failed", ...summary, error: rev.error, budget: rev.budget });
-      process.exit(1);
-    }
-    const ranked = rank(checkFindings(report.checks), rev.findings);
-    writeFileSync(join(dir, "findings.json"), JSON.stringify(ranked, null, 2) + "\n");
-    const used = `${rev.budget.inputTokens} input and ${rev.budget.outputTokens} output tokens of a ${rev.budget.tokens}-token budget, ${rev.budget.costUsd.toFixed(2)} USD`;
-    writeFileSync(join(dir, "report.md"), renderReport(ranked, { commit: report.commit, budget: used }));
-    const reported = {
-      ...summary,
-      report: join(dir, "report.md"),
-      findings: ranked.length,
-      budget: rev.budget,
-    };
+    const { reported } = audited;
+    const dir = reported.dir;
     if (args.includes("--no-card")) {
       out({ status: "reported", ...reported });
       break;
