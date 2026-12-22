@@ -15,9 +15,12 @@
 //   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
 //   npm run factory -- selfcheck              do the project's checks catch planted defects? (selfcheck.yml in the home);
 //                                             exit 0 all caught, 8 when one escapes
-//   npm run factory -- audit [--no-review] [--budget tokens]  intake audit of an existing repository: checks
-//                                             without a model on a fresh clone, then a model review of a sample
-//                                             (claude -p, no tools), written to audit/<time>/ in the home
+//   npm run factory -- audit [--no-review] [--no-card] [--budget tokens]  intake audit of an existing repository:
+//                                             checks without a model on a fresh clone, a model review of a sample
+//                                             (claude -p, no tools), a ranked report in audit/<time>/ in the home,
+//                                             then a card: the picked findings become issues. Exit 3 no Telegram,
+//                                             5 paused
+//   npm run factory -- audit-pick <numbers|all|none>  the owner's pick given in the session
 //   npm run factory -- acceptance [--ref r] [--base b] [--all]   hidden scenarios touched by r (default HEAD) since
 //                                             b (default main); exit 0 pass or none, 9 fail
 //   npm run factory -- schedule [install|remove|status]  weekly Coach + Gardener on this machine (launchd on macOS,
@@ -95,6 +98,16 @@ import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadSelfcheck, selfcheck, selfcheckFile } from "../src/selfcheck/selfcheck.js";
 import { checksSummary, runChecks, type CheckResult } from "../src/audit/checks.js";
 import { gitTree, review } from "../src/audit/review.js";
+import {
+  applyPick,
+  checkFindings,
+  latestAudit,
+  parseNumbers,
+  pickFindings,
+  rank,
+  readFindings,
+  renderReport,
+} from "../src/audit/report.js";
 import { changedFiles, holdoutDir, loadAcceptance, runAcceptance } from "../src/acceptance/acceptance.js";
 import { evidenceLines, finalAcceptance, mergeCard } from "../src/acceptance/final.js";
 import { criteriaOutcome, parseCriteria, readCriteriaReport } from "../src/jobs/criteria.js";
@@ -298,6 +311,18 @@ function client() {
     process.exit(3);
   }
   return tgClient(cfg);
+}
+
+/** A new issue in the project's GitHub repository; returns its URL. */
+function createProjectIssue(title: string, body: string): string {
+  const repo = projectRepo();
+  if (!repo) throw new Error(`${root} has no GitHub remote: cannot create issues`);
+  const r = spawnSync("gh", ["issue", "create", "-R", repo, "--title", title, "--body", body], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  if (r.status !== 0) throw new Error(`gh issue create failed: ${r.stderr.trim()}`);
+  return r.stdout.trim();
 }
 
 keepAwake(command);
@@ -1265,13 +1290,56 @@ switch (command) {
         spawnSync("claude", a, { cwd: tmpdir(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).stdout ?? "",
     });
     writeFileSync(join(dir, "review.json"), JSON.stringify(rev, null, 2) + "\n");
-    out({
-      status: rev.ok ? "reviewed" : "review_failed",
+    if (!rev.ok) {
+      out({ status: "review_failed", ...summary, error: rev.error, budget: rev.budget });
+      process.exit(1);
+    }
+    const ranked = rank(checkFindings(report.checks), rev.findings);
+    writeFileSync(join(dir, "findings.json"), JSON.stringify(ranked, null, 2) + "\n");
+    const used = `${rev.budget.inputTokens} input and ${rev.budget.outputTokens} output tokens of a ${rev.budget.tokens}-token budget, ${rev.budget.costUsd.toFixed(2)} USD`;
+    writeFileSync(join(dir, "report.md"), renderReport(ranked, { commit: report.commit, budget: used }));
+    const reported = {
       ...summary,
-      findings: rev.findings.length,
+      report: join(dir, "report.md"),
+      findings: ranked.length,
       budget: rev.budget,
+    };
+    if (args.includes("--no-card")) {
+      out({ status: "reported", ...reported });
+      break;
+    }
+    const tgConfig = telegramConfigFromEnv();
+    if (!tgConfig) {
+      // The session asks instead and records the pick with `audit-pick`.
+      out({ status: "not_configured", ...reported });
+      process.exit(3);
+    }
+    const tg = tgClient(tgConfig);
+    const policy = loadHomePolicy(home);
+    const pick = await pickFindings(dir, {
+      ask: (card) =>
+        askOwner(tg, card, {
+          timeoutMinutes: classify(policy, card.event).timeoutMinutes,
+          repo: projectRepo(),
+        }),
+      log: (card, r) => logDecision(home, card, r, "telegram"),
+      createIssue: createProjectIssue,
     });
-    if (!rev.ok) process.exit(1);
+    out({ ...reported, ...pick });
+    process.exit(pick.status === "paused" ? 5 : 0);
+    break;
+  }
+  case "audit-pick": {
+    // The owner's pick given in the session: numbers from report.md, `all` or `none`.
+    requireHome();
+    const dir = latestAudit(homePaths.audit(home));
+    if (!dir || !existsSync(join(dir, "findings.json")) || !args.length) {
+      console.error(
+        "usage: factory audit-pick <numbers|all|none>  (after `factory audit`; numbers from report.md)",
+      );
+      process.exit(2);
+    }
+    out({ dir, ...applyPick(dir, parseNumbers(args.join(" "), readFindings(dir)), createProjectIssue) });
     break;
   }
   case "acceptance": {
@@ -1366,7 +1434,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--out f] | projects [add|set]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--out f] | projects [add|set]",
     );
     process.exit(2);
 }
