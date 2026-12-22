@@ -1,7 +1,7 @@
 // Intake audit, step 3: check failures and review findings in one report ranked by impact against effort, kept in
 // the factory home. The owner picks from a card which findings become issues in the project; those issues read as
 // written by a regular developer, with no word of the factory (lesson 42).
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, DecisionResult } from "../decisions/card.js";
 import type { CheckResult } from "./checks.js";
@@ -215,4 +215,23 @@ export function latestAudit(base: string): string | undefined {
         .sort()
     : [];
   return dirs.length ? join(base, dirs.at(-1)!) : undefined;
+}
+
+const NOT_CODE =
+  /^(readme|licen[cs]e|copying|changelog|contributing)(\.|$)|^\.git(ignore|attributes)$|^(\.github|\.claude|skills|docs)\/|\.md$/i;
+
+/** Does the repository already hold code (not only a README, licence, docs or CI files)? New projects skip the audit. */
+export const hasExistingCode = (tracked: string[]) => tracked.some((f) => !NOT_CODE.test(f));
+
+const SKIPPED = "skipped";
+
+/** The owner picked from an audit (picks.json) or skipped it: jobs may start. */
+export function auditDone(base: string): boolean {
+  if (existsSync(join(base, SKIPPED))) return true;
+  return existsSync(base) && readdirSync(base).some((d) => isPicked(join(base, d)));
+}
+
+export function skipAudit(base: string, day: string): void {
+  mkdirSync(base, { recursive: true });
+  writeFileSync(join(base, SKIPPED), `Audit skipped by the owner on ${day}.\n`);
 }

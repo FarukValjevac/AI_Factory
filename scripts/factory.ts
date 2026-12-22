@@ -10,7 +10,7 @@
 //   npm run factory -- usage-check <usage.jsonl>  FYI on a cache break; exit 4 when broken
 //   npm run factory -- run-issue <n> [--no-accept]  headless job: issue → PR within budgets, then the final
 //                                             acceptance and merge card (#254); exit 0 done, 5 paused,
-//                                             6 needs_kickoff, 7 incomplete (no final PR), 1 otherwise
+//                                             6 needs_kickoff or needs_audit, 7 incomplete (no final PR), 1 otherwise
 //   npm run factory -- coach [--days 7] [--dry-run]  weekly Agent Coach: failures → PRs (never merged) + digest
 //   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
 //   npm run factory -- selfcheck              do the project's checks catch planted defects? (selfcheck.yml in the home);
@@ -21,6 +21,7 @@
 //                                             then a card: the picked findings become issues. Exit 3 no Telegram,
 //                                             5 paused
 //   npm run factory -- audit-pick <numbers|all|none>  the owner's pick given in the session
+//   npm run factory -- audit --skip           the owner skips the audit of existing code; jobs may start
 //   npm run factory -- acceptance [--ref r] [--base b] [--all]   hidden scenarios touched by r (default HEAD) since
 //                                             b (default main); exit 0 pass or none, 9 fail
 //   npm run factory -- schedule [install|remove|status]  weekly Coach + Gardener on this machine (launchd on macOS,
@@ -100,6 +101,9 @@ import { checksSummary, runChecks, type CheckResult } from "../src/audit/checks.
 import { gitTree, review } from "../src/audit/review.js";
 import {
   applyPick,
+  auditDone,
+  hasExistingCode,
+  skipAudit,
   checkFindings,
   latestAudit,
   parseNumbers,
@@ -325,6 +329,18 @@ function createProjectIssue(title: string, body: string): string {
   return r.stdout.trim();
 }
 
+/** Existing code and no finished or skipped audit: the audit runs before the first job. */
+function auditPending(): boolean {
+  const tracked = spawnSync("git", ["-C", root, "ls-files"], { encoding: "utf8" }).stdout ?? "";
+  return hasExistingCode(tracked.split("\n").filter(Boolean)) && !auditDone(homePaths.audit(home));
+}
+
+/** Runs `audit` for this project with the same CLI and returns its exit code. */
+function runAuditNow(): number {
+  const self = [...process.execArgv, process.argv[1]!, "--project", root, "audit"];
+  return spawnSync(process.execPath, self, { stdio: "inherit" }).status ?? 1;
+}
+
 keepAwake(command);
 
 switch (command) {
@@ -423,13 +439,17 @@ switch (command) {
     requireHome();
     // No job before the owner has settled the project's formalities (kickoff.md in the home). Only the owner hears
     // about it: nothing is posted to the project (lesson 42).
+    // On existing code the audit comes first too: finished (the owner picked) or skipped.
     const openKickoff = openQuestions(home, loadQuestions(home, cliFactoryDir())).map((q) => q.id);
-    if (openKickoff.length) {
-      const text = `Job #${n} not started: the kickoff is not complete (open: ${openKickoff.join(", ")}). Run \`factory kickoff --project ${root}\`, then start the job again.`;
+    const needsAudit = !openKickoff.length && auditPending();
+    if (openKickoff.length || needsAudit) {
+      const text = needsAudit
+        ? `Job #${n} not started: the audit of the existing code has not finished. Run \`factory audit --project ${root}\` (or \`audit --skip\`), then start the job again.`
+        : `Job #${n} not started: the kickoff is not complete (open: ${openKickoff.join(", ")}). Run \`factory kickoff --project ${root}\`, then start the job again.`;
       const cfg = telegramConfigFromEnv();
       if (cfg) await notifyOwner(tgClient(cfg), "job_stopped", text, projectRepo()).catch(() => undefined);
       console.error(text);
-      out({ issue: n, status: "needs_kickoff", open: openKickoff });
+      out({ issue: n, status: needsAudit ? "needs_audit" : "needs_kickoff", open: openKickoff });
       process.exit(6);
     }
     const raw = JSON.parse(gh("repos/{owner}/{repo}/issues/" + n)) as {
@@ -727,12 +747,15 @@ switch (command) {
     requireHome();
     const questions = loadQuestions(home, cliFactoryDir());
     const open = openQuestions(home, questions);
+    const audit = auditPending() ? "pending" : "done_or_not_needed";
     if (!open.length) {
-      out({ status: "complete", file: homePaths.kickoff(home) });
+      out({ status: "complete", file: homePaths.kickoff(home), audit });
+      // On existing code the audit runs before the first job.
+      if (audit === "pending" && !args.includes("--list")) process.exit(runAuditNow());
       break;
     }
     if (args.includes("--list")) {
-      out({ status: "open", open });
+      out({ status: "open", open, audit });
       break;
     }
     const tgConfig = telegramConfigFromEnv();
@@ -749,8 +772,9 @@ switch (command) {
       log: (q, r) => logDecision(home, q, r, "telegram"),
       day: today,
     });
-    out({ ...result, file: homePaths.kickoff(home) });
-    process.exit(result.status === "paused" ? 5 : 0);
+    out({ ...result, file: homePaths.kickoff(home), audit });
+    if (result.status === "paused") process.exit(5);
+    process.exit(audit === "pending" ? runAuditNow() : 0);
     break;
   }
   case "kickoff-answer": {
@@ -1255,6 +1279,11 @@ switch (command) {
   }
   case "audit": {
     requireHome();
+    if (args.includes("--skip")) {
+      skipAudit(homePaths.audit(home), today());
+      out({ status: "skipped" });
+      break;
+    }
     const selfcheckResult = (): CheckResult => {
       try {
         const r = selfcheck(root, loadSelfcheck(home));
@@ -1434,7 +1463,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--out f] | projects [add|set]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--out f] | projects [add|set]",
     );
     process.exit(2);
 }
