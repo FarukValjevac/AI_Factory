@@ -33,7 +33,7 @@ Run a set on one or more models through the model gateway (`src/models/gateway.t
 model usage log:
 
 ```sh
-npm run eval -- capability summaries --models mistralai/mistral-5-flash,anthropic/claude-haiku-5.5
+npm run eval -- capability summaries --models host/cheap,google/gemma-4-31b-it:free
 FACTORY_MODEL_PROVIDER=fake npm run eval -- capability summaries --models fake/any   # offline, free
 ```
 

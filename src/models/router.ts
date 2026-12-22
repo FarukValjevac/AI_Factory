@@ -2,15 +2,18 @@
 // limit, an error or a timeout, falls back to the next one after a backoff. Each fallback is logged; a call
 // that no model answers throws one RoutingError naming every model tried. Each model is tried at most once.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   type Attachment,
   type ChatMessage,
   type ChatResult,
   type ModelProvider,
   modelUsageLog,
-  providerFromEnv,
+  secret,
 } from "./gateway.js";
+import { loadActivation } from "../config/activation.js";
+import { providerWithHost } from "./host.js";
 import { type Capability, loadRegistry, type Model } from "./registry.js";
 import { sensitive } from "./privacy.js";
 import { freeOnly, loadRouting, modelCap, modelsFor, type Routing } from "./routing.js";
@@ -37,7 +40,7 @@ export interface RouterOptions {
   models: Model[];
   /** Only free models (see freeOnly in routing.ts). */
   freeOnly?: boolean;
-  /** A provider that logs its calls (providerFromEnv). */
+  /** A provider that logs its calls (providerWithHost). */
   provider: ModelProvider;
   /** The model usage log, where fallbacks are logged too. */
   log: string;
@@ -176,16 +179,40 @@ export function createRouter(o: RouterOptions) {
 }
 
 /**
- * The router for a factory checkout (`root`) and, optionally, a project's factory home with its routing.yml:
- * the configured provider (FACTORY_MODEL_PROVIDER), logging to the model usage log. The entry point for callers.
+ * Is voice switched on? Transcription is the one paid model, because the coding agent takes no audio. Off unless the
+ * owner sets FACTORY_VOICE=1 in the environment or in ~/.config/ai-factory/.env.
+ */
+export function voiceOn(
+  env: NodeJS.ProcessEnv = process.env,
+  envFile = join(homedir(), ".config", "ai-factory", ".env"),
+): boolean {
+  return ["1", "true"].includes(secret("FACTORY_VOICE", env, envFile)?.trim().toLowerCase() ?? "");
+}
+
+/**
+ * The router for a factory checkout (`root`) and, optionally, a project's factory home with its routing.yml and its
+ * coding agent (Claude Code without one), logging to the model usage log. The entry point for callers.
  */
 export function routerFromEnv(root: string, home?: string, env: NodeJS.ProcessEnv = process.env) {
   const routing = loadRouting(root, home);
-  return createRouter({
+  const own = home && existsSync(join(home, "activation.yml"));
+  const router = createRouter({
     routing,
     models: loadRegistry(root),
     freeOnly: freeOnly(routing, env).on,
-    provider: providerFromEnv(env),
+    provider: providerWithHost(
+      own ? loadActivation(home, "activation.yml").orchestrator.name : "claude",
+      env,
+    ),
     log: modelUsageLog(env),
   });
+  return {
+    async chat(call: RouteCall): Promise<ChatResult> {
+      if (call.capability === "speech" && !voiceOn(env))
+        throw new Error(
+          "Voice is off: it uses a paid model. FACTORY_VOICE=1 in ~/.config/ai-factory/.env turns it on",
+        );
+      return router.chat(call);
+    },
+  };
 }

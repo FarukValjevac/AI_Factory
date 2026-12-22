@@ -128,7 +128,7 @@ export const claude: Runtime = {
   bin: "claude",
   // Aliases, so each level follows the newest model of its family.
   tiers: { strong: "opus", mid: "sonnet", cheap: "haiku" },
-  ask: (model, prompt) => claudeCliProvider().chat({ model, messages: [{ role: "user", content: prompt }] }),
+  ask: (req) => claudeCliProvider().chat(req),
   args: (task, opts) => buildClaudeArgs(task, opts),
   parse: (stdout, work) => ({
     usage: parseClaudeOutput(stdout),

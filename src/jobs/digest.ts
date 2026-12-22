@@ -2,20 +2,13 @@
 // comparison showed Haiku matching the larger models on job-log summaries. It runs on the agent's own login, so it
 // needs no API key or OpenRouter credit; if it fails the report goes as it is.
 import { SAMPLE_KINDS } from "../models/compare.js";
-import { modelUsageLog, withUsageLog, type ChatRequest } from "../models/gateway.js";
-import { hostModel, RUNTIMES } from "../runtimes/index.js";
+import type { ChatRequest } from "../models/gateway.js";
+import { hostProvider } from "../models/host.js";
 import type { RuntimeName } from "../runtimes/runtime.js";
 
 /** One question to the project's agent on its cheap model, logged in the model usage log. */
-export const askHost = (host: RuntimeName) => async (req: Omit<ChatRequest, "model">) => {
-  const { ask } = RUNTIMES[host];
-  if (!ask) throw new Error(`the ${host} agent answers no single questions yet`);
-  const provider = {
-    name: host,
-    chat: (r: ChatRequest) => ask(r.model, r.messages.map((m) => m.content).join("\n\n")),
-  };
-  return withUsageLog(provider, modelUsageLog()).chat({ ...req, model: hostModel(host, "cheap") });
-};
+export const askHost = (host: RuntimeName) => (req: Omit<ChatRequest, "model">) =>
+  hostProvider(host).chat({ ...req, model: "host/cheap" });
 
 /** Reports whose body is longer than this are shortened; shorter ones are already easy to read on a phone. */
 export const REPORT_MAX = 600;

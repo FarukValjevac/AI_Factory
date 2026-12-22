@@ -24,8 +24,9 @@ import {
   runCases,
   scoreModels,
 } from "../src/evals/capability.js";
-import { localProvider, modelUsageLog, providerFromEnv, withUsageLog } from "../src/models/gateway.js";
-import { CAPABILITIES, type Capability, loadRegistry } from "../src/models/registry.js";
+import { localProvider, modelUsageLog, withUsageLog } from "../src/models/gateway.js";
+import { providerWithHost } from "../src/models/host.js";
+import { CAPABILITIES, type Capability } from "../src/models/registry.js";
 import { benchCapabilities, fillReport } from "../src/evals/selfhost.js";
 import { keepAwake } from "../src/power/keep-awake.js";
 import { RUNTIMES } from "../src/runtimes/index.js";
@@ -491,7 +492,7 @@ async function capabilityCommand(argv: string[]): Promise<number> {
     );
     return 2;
   }
-  const provider = providerFromEnv();
+  const provider = providerWithHost("claude");
   const judge = values.judge ? judgeWith(provider, values.judge) : undefined;
   const maxUsd = Number(values["max-usd"]);
   const models = values.models.split(",");
@@ -550,17 +551,19 @@ async function selfhostCommand(argv: string[]): Promise<number> {
     caps.some((c) => !CAPABILITIES.includes(c))
   ) {
     console.error(
-      "usage: FACTORY_LOCAL_BASE_URL=http://localhost:11434/v1 npm run eval -- selfhost --model local/<name> --gpu-usd-hour <usd> [--reference <model id>] [--capabilities summaries,translation] [--run <name>]",
+      "usage: FACTORY_LOCAL_BASE_URL=http://localhost:11434/v1 npm run eval -- selfhost --model local/<name> --gpu-usd-hour <usd> [--reference <model id>=<usd in>/<usd out>] [--capabilities summaries,translation] [--run <name>]",
     );
     return 2;
   }
-  const reference = values.reference
-    ? loadRegistry(process.cwd()).find((m) => m.id === values.reference)
-    : undefined;
-  if (values.reference && !reference) {
-    console.error(`--reference ${values.reference} is not in factory/models.yml`);
+  // An API model to compare with, with its price: the registry holds no paid text models.
+  const ref = /^(\S+)=([\d.]+)\/([\d.]+)$/.exec(values.reference ?? "");
+  if (values.reference && !ref) {
+    console.error(`--reference ${values.reference}: use <model id>=<USD in>/<USD out> per million tokens`);
     return 2;
   }
+  const reference = ref
+    ? { id: ref[1]!, price: { input: Number(ref[2]), output: Number(ref[3]) }, evals: {} }
+    : undefined;
   // Only the local server: no OpenRouter key needed, no paid call.
   const provider = withUsageLog(localProvider(base), modelUsageLog());
   const runs = await benchCapabilities(evalsRoot, caps, values.model, provider);

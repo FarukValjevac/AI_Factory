@@ -3,7 +3,7 @@
 // out of the CLI (#392); the CLI checks the configuration and starts it.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import type { RouteCall } from "../models/router.js";
+import { type RouteCall, voiceOn } from "../models/router.js";
 import type { ChatResult } from "../models/gateway.js";
 import type { Telegram } from "./client.js";
 import { escapeHtml } from "../decisions/card.js";
@@ -135,6 +135,10 @@ export async function runListen(deps: ListenDeps): Promise<never> {
         const item = addToInbox(dir, c.text, new Date());
         console.log(`PROMPT ${item.id} ${JSON.stringify(item.text)}`);
         await say(`📥 Passed to Claude (prompt ${item.id}).`);
+      } else if (c.kind === "voice" && !voiceOn()) {
+        await say(
+          "🎙 Voice is off, please type. (<code>FACTORY_VOICE=1</code> in ~/.config/ai-factory/.env turns it on.)",
+        );
       } else if (c.kind === "voice") {
         try {
           const text = await transcribeVoice(tg, deps.chat, c.fileId);

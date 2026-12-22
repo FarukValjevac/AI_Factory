@@ -14,22 +14,18 @@
 #     model_daily_usd: <usd>                           capped model is skipped, not called. Free models are never
 #     models: { <model id>: <usd> }                    capped. Per paid model, a model's own cap, and per product
 #     product_daily_usd: <usd>                         (a call's product) over all paid models.
-# Starting order, not yet measured: strong paid models for judgement, cheap ones for text work, free ones last.
+# Everything goes to the project's coding agent (host/<level>, its own models on the owner's plan). Free models are
+# never a fallback: all may train on their input. A project that wants one names it, e.g. translation: [free].
+# Paid models: only speech (Telegram voice), off unless FACTORY_VOICE=1. Image generation is off: it needs a paid model.
 free_only: false
 budgets:
   model_daily_usd: 5
   product_daily_usd: 10
 aliases:
-  opus: anthropic/claude-opus-5.6
-  sonnet: anthropic/claude-sonnet-5.6
-  haiku: anthropic/claude-haiku-5.5
-  gpt: openai/gpt-6.2-sol
-  gemini: google/gemini-4-hydrogen
-  mistral-flash: mistralai/mistral-5-flash
+  strong: host/strong
+  mid: host/mid
+  cheap: host/cheap
 tiers:
-  strong: [opus, gpt]
-  mid: [sonnet, gpt]
-  cheap: [haiku, mistral-flash, gemini]
   free:
     - z-ai/glm-5.3:free
     - nvidia/nemotron-3-ultra-550b-a55b:free
@@ -37,15 +33,14 @@ tiers:
     - nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
     - google/gemma-4-31b-it:free
 capabilities:
-  planning: [strong, sonnet, free]
-  coding: [sonnet, gpt, opus, free]
-  review: [strong, sonnet, free]
-  tests: [sonnet, gpt, haiku, free]
-  docs: [cheap, sonnet, free]
-  summaries: [cheap, free]
-  translation: [mistral-flash, haiku, gemini, free]
-  image_understanding: [sonnet, gemini, free]
-  image_generation: [google/gemini-nano-banana-3, openai/gpt-5.4-image-2]
-  speech: [gemini, qwen/qwen3.8-omni-flash, free]
+  planning: [strong]
+  coding: [mid]
+  review: [strong]
+  tests: [mid]
+  docs: [cheap]
+  summaries: [cheap]
+  translation: [cheap]
+  image_understanding: [mid]
+  speech: [google/gemini-4-hydrogen]
 tasks:
   commit-message: [cheap]
