@@ -1,0 +1,182 @@
+[
+  {
+    "id": "t01-unsaved-changes",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000034,
+    "ms": 826,
+    "answer": "Sie haben {count} nicht gespeicherte Änderungen. Möchten Sie diese speichern, bevor Sie diese Seite verlassen?"
+  },
+  {
+    "id": "t02-html-markup",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000402,
+    "ms": 778,
+    "answer": "Mit der Registrierung akzeptieren Sie die <a href=\"/terms\">Nutzungsbedingungen</a> und die <b>Datenschutzerklärung</b>."
+  },
+  {
+    "id": "t03-error-message",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000374,
+    "ms": 711,
+    "answer": "Die Datei {name} ist größer als {limit} MB und wurde nicht hochgeladen. Bitte wählen Sie eine kleinere Datei aus."
+  },
+  {
+    "id": "t04-empty-state",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000313,
+    "ms": 773,
+    "answer": "Noch keine Rechnungen vorhanden. Erstellen Sie Ihre erste Rechnung, dann wird sie hier angezeigt."
+  },
+  {
+    "id": "t05-plural-forms",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000539,
+    "ms": 747,
+    "answer": "{\n  \"items.one\": \"{count} Artikel befindet sich in deinem Warenkorb\",\n  \"items.other\": \"{count} Artikel befinden sich in deinem Warenkorb\",\n  \"checkout\": \"Weiter zur Kasse\"\n}"
+  },
+  {
+    "id": "t06-release-notes",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000588,
+    "ms": 870,
+    "answer": "Version 2.4.0\n- Du kannst deine Berichte jetzt als PDF exportieren.\n- Die Suche findet Ergebnisse, während du tippst.\n- Behoben: Das Dashboard zeigte nach einem Neuladen die falsche Zeitzone an."
+  },
+  {
+    "id": "t07-password-reset",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000804,
+    "ms": 960,
+    "answer": "Hallo {first_name},\n\nwir haben eine Anfrage zum Zurücksetzen des Passworts für Ihr Konto erhalten. Der folgende Link ist 30 Minuten gültig:\n\n{reset_link}\n\nFalls Sie diese Anfrage nicht gestellt haben, können Sie diese E-Mail ignorieren. Ihr Passwort wird nicht geändert."
+  },
+  {
+    "id": "t08-de-en-settings",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000241,
+    "ms": 646,
+    "answer": "Your settings have been saved. The changes will take effect from the next sign-in by {user}."
+  },
+  {
+    "id": "t09-de-en-support",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.00004,
+    "ms": 651,
+    "answer": "Good afternoon, since the last update I can no longer download invoices as PDF. The button is grey and does not respond. I am using the app on a tablet. Could you please help me?"
+  },
+  {
+    "id": "t10-de-en-build-log",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000496,
+    "ms": 662,
+    "answer": "The build failed: 2 of 148 tests in src/cart/total.test.ts are red.\nCause: the discount is subtracted before the tax. Please run `npm run check` again after the order has been corrected."
+  },
+  {
+    "id": "t01-unsaved-changes",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.00004911,
+    "ms": 1233,
+    "answer": "Sie haben {count} ungespeicherte Änderungen. Möchten Sie sie speichern, bevor Sie diese Seite verlassen?"
+  },
+  {
+    "id": "t02-html-markup",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000070275,
+    "ms": 1848,
+    "answer": "Mit der Registrierung akzeptierst du die <a href=\"/terms\">Nutzungsbedingungen</a> und die <b>Datenschutzerklärung</b>."
+  },
+  {
+    "id": "t03-error-message",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000053355,
+    "ms": 994,
+    "answer": "Die Datei {name} ist größer als {limit} MB und wurde nicht hochgeladen. Bitte wählen Sie eine kleinere Datei."
+  },
+  {
+    "id": "t04-empty-state",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000071325,
+    "ms": 2177,
+    "answer": "Noch keine Rechnungen vorhanden. Erstelle deine erste Rechnung – sie wird dann hier angezeigt."
+  },
+  {
+    "id": "t05-plural-forms",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000130935,
+    "ms": 3336,
+    "answer": "{\n  \"items.one\": \"{count} Artikel befindet sich in Ihrem Warenkorb\",\n  \"items.other\": \"{count} Artikel befinden sich in Ihrem Warenkorb\",\n  \"checkout\": \"Weiter zur Kasse\"\n}"
+  },
+  {
+    "id": "t06-release-notes",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000777,
+    "ms": 1732,
+    "answer": "Version 2.4.0\n- Sie können Ihre Berichte jetzt als PDF exportieren.\n- Die Suche zeigt Ergebnisse bereits während der Eingabe an.\n- Behoben: Nach einem Neuladen wurde im Dashboard die falsche Zeitzone angezeigt."
+  },
+  {
+    "id": "t07-password-reset",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.00006459,
+    "ms": 1287,
+    "answer": "Guten Tag {first_name},\n\nwir haben eine Anfrage zum Zurücksetzen des Passworts für Ihr Konto erhalten. Der untenstehende Link ist 30 Minuten gültig:\n\n{reset_link}\n\nWenn Sie dies nicht angefordert haben, können Sie diese E-Mail ignorieren. Ihr Passwort wird nicht geändert."
+  },
+  {
+    "id": "t08-de-en-settings",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000047985,
+    "ms": 1730,
+    "answer": "Your settings have been saved. The changes will take effect the next time {user} logs in."
+  },
+  {
+    "id": "t09-de-en-support",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000053565,
+    "ms": 1350,
+    "answer": "Hello, since the last update, I haven’t been able to download invoices as PDFs. The button is gray and doesn’t respond. I’m using the app on a tablet. Could you please help me?"
+  },
+  {
+    "id": "t10-de-en-build-log",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000079485,
+    "ms": 2190,
+    "answer": "The build failed: 2 of 148 tests in src/cart/total.test.ts are failing.\nCause: the discount is deducted before tax. Please run `npm run check` again after correcting the order."
+  }
+]

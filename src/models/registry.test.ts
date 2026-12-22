@@ -42,6 +42,14 @@ describe("parseRegistry", () => {
     expect(modelLine(m!)).toBe("vendor/model-a · $3/$15 per M in/out · 200k · no_training · coding, review");
   });
 
+  it("shows the latest eval score per capability", () => {
+    const [m] = parseRegistry(
+      registry({ ...entry, evals: { review: { score: 0.7, date: "2026-01-02", run: "r1" } } }),
+    );
+    expect(modelLine(m!)).toMatch(/ · evals: review 0\.70 \(2026-01-02\)$/);
+    expect(() => parseRegistry(registry({ ...entry, evals: { review: 0.7 } }))).toThrow(/evals/);
+  });
+
   it.each([
     ["an unknown capability", { capabilities: ["dancing"] }, /capabilities/],
     ["no capability", { capabilities: [] }, /capabilities/],

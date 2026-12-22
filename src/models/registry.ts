@@ -46,8 +46,20 @@ const ModelSchema = z
     source: z.url(),
     /** The data-use terms that set the privacy class. */
     data_terms: z.url(),
-    /** Eval score per capability, 0..1, from a scorecard. */
-    evals: z.partialRecord(Capability, z.number().min(0).max(1)).default({}),
+    /** The latest eval score per capability (passed share, 0..1), with the date and the run that measured it. */
+    evals: z
+      .partialRecord(
+        Capability,
+        z
+          .object({
+            score: z.number().min(0).max(1),
+            date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+            /** The run under evals/results/capabilities/ with its scorecard. */
+            run: z.string().min(1),
+          })
+          .strict(),
+      )
+      .default({}),
     notes: z.string().optional(),
   })
   .strict()
@@ -90,5 +102,9 @@ export function modelLine(m: Model): string {
     : m.price.request !== undefined
       ? `$${m.price.request} per request`
       : `$${m.price.input}/$${m.price.output} per M in/out`;
-  return `${m.id} · ${price} · ${Math.round(m.context / 1000)}k · ${m.privacy} · ${m.capabilities.join(", ")}`;
+  const evals = Object.entries(m.evals).map(([cap, e]) => `${cap} ${e.score.toFixed(2)} (${e.date})`);
+  return [
+    `${m.id} · ${price} · ${Math.round(m.context / 1000)}k · ${m.privacy} · ${m.capabilities.join(", ")}`,
+    ...(evals.length ? [`evals: ${evals.join(", ")}`] : []),
+  ].join(" · ");
 }

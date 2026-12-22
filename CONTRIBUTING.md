@@ -61,6 +61,18 @@ Evals run real agents on real tasks, so every run uses model tokens. The project
 - Attach the scorecard (`evals/results/<run>/scorecard.md`) to the pull request or the issue, with the model and settings you used.
 - The maintainer runs a final check before an eval result changes routing or the baseline.
 
+### Measuring a model on a capability
+
+Capability evals (summaries, translation, ...; [evals/capabilities/](evals/capabilities/README.md)) are single prompts graded by code, so they cost cents, not dollars. To measure a model and submit the result:
+
+1. Put your OpenRouter key in `~/.config/ai-factory/.env` as `FACTORY_OPENROUTER_API_KEY=...` (never in the repository).
+2. Run the set with `--record`; `--max-usd` caps the spend (default 0.3):
+   ```sh
+   npm run eval -- capability translation --models <vendor>/<model>[,<vendor>/<model>] --record
+   ```
+3. It writes `evals/results/capabilities/<capability>-<date>/` (`scorecard.md`: passed cases, score, cost, cost per case and average latency per model; `results.json`: each case's answer and why it failed) and sets each model's `evals.<capability>` in `factory/models.yml` to `{ score, date, run }`. A model that hit a failed call (rate limit, outage) or did not finish before the cap gets no score.
+4. Open a pull request with the scorecard folder and the `factory/models.yml` change, and name the settings you changed, if any. A model that is not in the registry yet needs its entry first, with its sources (the header of `factory/models.yml` lists the fields).
+
 ## Changes to agents, skills and hooks
 
 The roles (`.claude/agents/`), skills (`.claude/skills/`), golden examples (`factory/golden-examples/`) and hooks (`.claude/hooks/`, `plugin/hooks.json`) decide how every job behaves. A change to them needs:

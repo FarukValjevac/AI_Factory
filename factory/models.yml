@@ -11,7 +11,9 @@
 #   privacy: no_training | may_train   may_train models never receive code, secrets or project data
 #   source: <url>                 where price, context and capabilities come from
 #   data_terms: <url>             the data-use terms behind the privacy class
-#   evals: { <capability>: 0..1 } scores from a scorecard; empty until measured
+#   evals: { <capability>: { score: 0..1, date, run } }   the latest capability eval (share of cases passed);
+#                                 written by `npm run eval -- capability <c> --record`, scorecard in
+#                                 evals/results/capabilities/<run>/; empty until measured
 # Candidates from the OpenRouter catalogue (openrouter.ai/api/v1/models), not yet measured: capabilities are
 # what each is a candidate for, not proven strengths. Speech = audio input; OpenRouter serves no text-to-speech.
 models:
@@ -44,6 +46,9 @@ models:
     privacy: no_training
     source: https://openrouter.ai/anthropic/claude-haiku-5.5
     data_terms: https://www.anthropic.com/legal/commercial-terms
+    evals:
+      summaries: { score: 1, date: 2026-12-22, run: summaries-2026-12-22 }
+      translation: { score: 1, date: 2026-12-22, run: translation-2026-12-22 }
   - id: openai/gpt-6.2-sol
     provider: openrouter
     capabilities: [planning, coding, review, tests, docs]
@@ -73,6 +78,9 @@ models:
     privacy: no_training
     source: https://openrouter.ai/mistralai/mistral-5-flash
     data_terms: https://mistral.ai/terms/#terms-of-use
+    evals:
+      summaries: { score: 1, date: 2026-12-22, run: summaries-2026-12-22 }
+      translation: { score: 1, date: 2026-12-22, run: translation-2026-12-22 }
   - id: qwen/qwen3.8-omni-flash
     provider: openrouter
     capabilities: [speech, image_understanding, summaries, translation]

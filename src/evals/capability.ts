@@ -3,7 +3,7 @@
 // project data. A case may add a rubric for an LLM judge, which is injected and only used when given.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse } from "yaml";
+import { parse, parseDocument, type YAMLMap, type YAMLSeq } from "yaml";
 import { z } from "zod";
 import type { ModelProvider } from "../models/gateway.js";
 import { CAPABILITIES, type Capability } from "../models/registry.js";
@@ -19,7 +19,8 @@ export const CaseSchema = z
     instruction: z.string().min(1),
     /** The material it works on (the user message). */
     input: z.string().min(1),
-    max_tokens: z.number().int().positive().default(400),
+    /** The output limit; reasoning models spend part of it on thinking, so leave room. */
+    max_tokens: z.number().int().positive().default(2000),
     grade: z
       .object({
         must_contain: z.array(Fact).default([]),
@@ -58,9 +59,42 @@ export function loadCases(evalsRoot: string, capability: Capability): Capability
 }
 
 const STOPWORDS = {
-  en: ["the", "and", "is", "are", "to", "of", "with", "for", "you", "your", "this", "was", "not"],
+  en: [
+    "the",
+    "and",
+    "is",
+    "are",
+    "to",
+    "of",
+    "with",
+    "for",
+    "you",
+    "your",
+    "this",
+    "was",
+    "not",
+    "it",
+    "be",
+    "has",
+    "have",
+    "will",
+    "can",
+    "on",
+    "at",
+  ],
   de: [
     "der",
+    "den",
+    "dem",
+    "sich",
+    "zur",
+    "zum",
+    "im",
+    "ihre",
+    "ihrem",
+    "ihren",
+    "wir",
+    "wird",
     "die",
     "das",
     "und",
@@ -170,7 +204,8 @@ export async function runCases(
         });
         spent += r.costUsd;
         const ms = now() - start;
-        const fails = grade(c, r.text);
+        // An empty answer is usually a reasoning model that spent max_tokens on thinking.
+        const fails = r.text.trim() ? grade(c, r.text) : ["empty answer (output limit reached?)"];
         if (!fails.length && c.rubric && opts.judge && !(await opts.judge(c, r.text)))
           fails.push("judge: rubric not met");
         results.push({ id: c.id, model, pass: !fails.length, fails, costUsd: r.costUsd, ms, answer: r.text });
@@ -180,4 +215,84 @@ export async function runCases(
       }
     }
   return { results, stopped: false };
+}
+
+export interface ModelScore {
+  model: string;
+  passed: number;
+  cases: number;
+  /** passed / cases, rounded to two places: the registry's eval score. */
+  score: number;
+  costUsd: number;
+  avgMs: number;
+}
+
+/** One row per model, in the order the models ran. */
+export function scoreModels(results: CaseResult[]): ModelScore[] {
+  const models = [...new Set(results.map((r) => r.model))];
+  return models.map((model) => {
+    const rs = results.filter((r) => r.model === model);
+    const passed = rs.filter((r) => r.pass).length;
+    const costUsd = rs.reduce((n, r) => n + r.costUsd, 0);
+    const avgMs = Math.round(rs.reduce((n, r) => n + r.ms, 0) / rs.length);
+    return {
+      model,
+      passed,
+      cases: rs.length,
+      score: Math.round((passed / rs.length) * 100) / 100,
+      costUsd,
+      avgMs,
+    };
+  });
+}
+
+/** The scorecard of one capability run: a row per model, then the failed cases with their reasons. */
+export function capabilityScorecard(
+  cap: Capability,
+  run: string,
+  date: string,
+  results: CaseResult[],
+): string {
+  const rows = scoreModels(results);
+  const fails = results.filter((r) => !r.pass);
+  return [
+    `# Capability eval: ${cap}`,
+    "",
+    `Run \`${run}\` on ${date}, cases in \`evals/capabilities/${cap}/\`, graded by code.`,
+    "",
+    "| Model | Passed | Score | Cost | Cost per case | Avg latency |",
+    "| --- | --- | --- | --- | --- | --- |",
+    ...rows.map(
+      (r) =>
+        `| ${r.model} | ${r.passed}/${r.cases} | ${r.score.toFixed(2)} | $${r.costUsd.toFixed(4)} | $${(r.costUsd / r.cases).toFixed(5)} | ${r.avgMs} ms |`,
+    ),
+    "",
+    "## Failed cases",
+    "",
+    ...(fails.length ? fails.map((r) => `- ${r.model} \`${r.id}\`: ${r.fails.join("; ")}`) : ["none"]),
+    "",
+  ].join("\n");
+}
+
+/**
+ * The registry text with each model's score for `cap` set to { score, date, run }; comments and layout are kept.
+ * Models not in the registry come back in `unknown` and are left out.
+ */
+export function recordScores(
+  registryText: string,
+  cap: Capability,
+  scores: ModelScore[],
+  run: string,
+  date: string,
+): { text: string; unknown: string[] } {
+  const doc = parseDocument(registryText);
+  const models = doc.get("models") as YAMLSeq<YAMLMap>;
+  const unknown: string[] = [];
+  for (const s of scores) {
+    const i = models.items.findIndex((m) => m.get("id") === s.model);
+    if (i < 0) unknown.push(s.model);
+    else
+      doc.setIn(["models", i, "evals", cap], doc.createNode({ score: s.score, date, run }, { flow: true }));
+  }
+  return { text: doc.toString({ lineWidth: 0, flowCollectionPadding: false }), unknown };
 }

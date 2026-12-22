@@ -1,8 +1,64 @@
 import { describe, expect, it } from "vitest";
 import { fakeProvider } from "../models/fake.js";
-import { CAPABILITIES } from "../models/registry.js";
-import { existsSync } from "node:fs";
-import { CaseSchema, detectLanguage, grade, loadCases, runCases } from "./capability.js";
+import { CAPABILITIES, parseRegistry } from "../models/registry.js";
+import { existsSync, readFileSync } from "node:fs";
+import {
+  capabilityScorecard,
+  CaseSchema,
+  detectLanguage,
+  grade,
+  loadCases,
+  recordScores,
+  runCases,
+  scoreModels,
+} from "./capability.js";
+
+describe("scorecards", () => {
+  const r = (model: string, pass: boolean, costUsd: number, ms: number) => ({
+    id: "s01-x",
+    model,
+    pass,
+    fails: pass ? [] : ["missing: y"],
+    costUsd,
+    ms,
+    answer: "",
+  });
+  const results = [r("a/one", true, 0.001, 100), r("a/one", false, 0.003, 300), r("b/two", true, 0.002, 50)];
+
+  it("scores each model: pass rate, cost and latency, and lists the failures", () => {
+    expect(scoreModels(results)).toEqual([
+      { model: "a/one", passed: 1, cases: 2, score: 0.5, costUsd: 0.004, avgMs: 200 },
+      { model: "b/two", passed: 1, cases: 1, score: 1, costUsd: 0.002, avgMs: 50 },
+    ]);
+    const card = capabilityScorecard("summaries", "run-1", "2026-01-02", results);
+    expect(card).toContain("| a/one | 1/2 | 0.50 | $0.0040 | $0.00200 | 200 ms |");
+    expect(card).toContain("- a/one `s01-x`: missing: y");
+  });
+
+  it("records the latest score in the registry and keeps it valid, comments included", () => {
+    const text = readFileSync("factory/models.yml", "utf8");
+    const id = parseRegistry(text).find((m) => m.capabilities.includes("summaries"))!.id;
+    const scores = [{ model: id, passed: 9, cases: 10, score: 0.9, costUsd: 0, avgMs: 1 }];
+    const first = recordScores(text, "summaries", scores, "old", "2026-01-01");
+    const { text: out, unknown } = recordScores(
+      first.text,
+      "summaries",
+      [
+        { ...scores[0]!, score: 0.8 },
+        { ...scores[0]!, model: "x/unknown" },
+      ],
+      "new",
+      "2026-01-02",
+    );
+    expect(unknown).toEqual(["x/unknown"]);
+    expect(parseRegistry(out).find((m) => m.id === id)!.evals.summaries).toEqual({
+      score: 0.8,
+      date: "2026-01-02",
+      run: "new",
+    });
+    expect(out.split("\n").slice(0, 5)).toEqual(text.split("\n").slice(0, 5));
+  });
+});
 
 const kase = (grade: object, extra: object = {}) =>
   CaseSchema.parse({

@@ -1,0 +1,182 @@
+[
+  {
+    "id": "s01-red-ci-run",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0003487,
+    "ms": 3198,
+    "answer": "**Outcome:** Job 418 (CSV export for the invoice list) was stopped after 3 review rounds. Tasks 1 and 2 (export button, CSV writer) passed their tests. Task 3 (escaping quotes in customer names) did not.\n**What failed:** `npm run check` failed on `src/export/csv.test.ts`: a name with a comma was written unquoted (`Smith, J` instead of `\"Smith, J\"`). The reviewer flagged this as a blocker because commas break the CSV columns. The retry failed the same test.\n**Cost:** $2.41.\n**Next step:** The log doesn't record one. Someone needs to fix the comma quoting in the CSV writer and rerun the check, or decide whether to resume job 418."
+  },
+  {
+    "id": "s02-green-run",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0002199,
+    "ms": 2185,
+    "answer": "Dark mode for the settings page is done: both tasks passed their 8 tests each, the reviewer approved, and `npm run check` passed.\nDecision needed: merge pull request #57, which is waiting for you. The reviewer noted that grey labels have a 3.9:1 contrast ratio, below the 4.5:1 standard, and the log doesn't say whether that was fixed.\nCost of job 422: $1.07.\nNext step: review PR #57, then merge it or ask for the grey-label contrast to be fixed first."
+  },
+  {
+    "id": "s03-audit-finding",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0002905,
+    "ms": 2788,
+    "answer": "**At risk:** One high-severity issue in xml-lite 2.1.0, used by `src/import/seeds.ts`. A crafted XML file can exhaust memory and cause a denial of service. Three low-severity issues in devDependencies need no fix.\n**Fix:** Upgrade to xml-lite 2.1.4, a patch release with no API change. Tests on 2.1.4 in a scratch branch passed (64 passed, 0 failed).\n**Status:** No changes have been applied yet.\n**Decision needed:** Approve upgrading xml-lite to 2.1.4, which changes package-lock.json."
+  },
+  {
+    "id": "s04-eval-run",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0001526,
+    "ms": 1642,
+    "answer": "The shorter-lead-prompt run passed 17/20 tasks against the baseline's 18/20, so it is one task worse on pass rate. It cost $0.61 per completed task versus $0.74 for the baseline, about 18% cheaper, with a slightly higher cache hit rate (81% vs 79%) and slightly more review rounds (1.4 vs 1.3). The one newly failing task is f06-coupons, and no tasks newly pass."
+  },
+  {
+    "id": "s05-budget-cap",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0001056,
+    "ms": 1174,
+    "answer": "Job 431 (\"Search by tag\") is paused because the daily budget for product \"recipes\" is nearly used up: $4.96 of $5.00 has been spent, and the next call (estimated at $0.12) would exceed it. Task 1 (tag model) is done, task 2 (search endpoint) is in progress, and tasks 3 and 4 have not started.\nYou can raise the daily budget for \"recipes\" to resume the job now, or wait until 00:00 UTC, when it resumes automatically."
+  },
+  {
+    "id": "s06-merge-conflict",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000788,
+    "ms": 1063,
+    "answer": "PR #88 (\"Rename customer to client in the billing module\") is blocked by merge conflicts in src/billing/invoice.ts and src/billing/invoice.test.ts, caused by PR #91 (\"Add late fee\") changing the same calcTotal function. Next, rebase PR #88 on main and keep both the rename and the late fee changes."
+  },
+  {
+    "id": "s07-rollback",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000991,
+    "ms": 1315,
+    "answer": "Between 14:07 and 14:31 on 12 May, users could browse the bookings app but could not confirm a booking; about 38% of attempts failed. A faulty update released at 14:05 caused it, and we reverted to the previous version at 14:31, after which the service worked normally again. The fault came from a database change that was applied out of order, and from now on that change will run before any update goes live, with an automated check in place. A corrected update is planned for Thursday."
+  },
+  {
+    "id": "s08-flaky-test",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0001313,
+    "ms": 1898,
+    "answer": "This is most likely a flaky test, not a real failure: the same commit passed on two re-runs, and the failure was a 5000 ms timeout on a reminder call. The PR changes only README.md, and this test has failed once before on main and then passed on re-run."
+  },
+  {
+    "id": "s09-model-fallback",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0001303,
+    "ms": 1908,
+    "answer": "**Answered by:** vendor/model-c, after model-a and model-b failed.\n**Why the first did not:** vendor/model-a was rate limited (HTTP 429), and vendor/model-b then timed out after 30,000 ms.\n**Total cost:** $0.0021 (1,820 input and 640 output tokens, all billed to model-c; the failed calls have no recorded cost)."
+  },
+  {
+    "id": "s10-review-blocker",
+    "model": "anthropic/claude-haiku-5.5",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.0000953,
+    "ms": 1258,
+    "answer": "Blockers:\n- src/upload.ts:41 builds the storage path from the uploaded filename, so names like \"../../etc/x\" can escape the uploads folder; generate the name instead. Also, nothing enforces the 2 MB limit from spec criterion 3.\n- Other notes: src/upload.ts:12 duplicates the MIME list in src/images.ts; import it instead. Tests pass (14), but verdict is changes requested."
+  },
+  {
+    "id": "s01-red-ci-run",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000211215,
+    "ms": 3521,
+    "answer": "Job 418 (“Add CSV export to the invoice list”) stopped after 3 review rounds; the CSV quoting issue remains unresolved.\n`npm run check` failed before and after task 3’s retry: a name with a comma was expected to be returned as `\"Smith, J\"`, but was returned unquoted as `Smith, J`.\nThe reviewer flagged a blocker because names with commas break CSV columns; the export button and CSV writer tasks passed 12 and 19 tests respectively.\nCost: **$2.41**. Next step: fix quoting for comma-containing customer names and rerun `npm run check`."
+  },
+  {
+    "id": "s02-green-run",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.00024801,
+    "ms": 4373,
+    "answer": "Job 422’s two dark-mode tasks are done; each passed 8 tests, and `npm run check` passed.\nThe reviewer approved but noted grey-label contrast is 3.9:1, below 4.5:1.\nDecision needed: whether to address that contrast note before merging.\nCost: $1.07. Next step: the owner to decide on the note and merge PR #57, which is waiting for them."
+  },
+  {
+    "id": "s03-audit-finding",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.00013719,
+    "ms": 2501,
+    "answer": "High risk: **xml-lite 2.1.0**, used by `src/import/seeds.ts`, lets a crafted XML file exhaust all memory (denial of service).  \nFixed in **2.1.4** (patch, no API change); scratch-branch tests: **64 passed, 0 failed**. No upgrade applied; 3 low findings are dev-only and need no fix.  \n**Decision needed:** approve upgrading to 2.1.4 and the resulting `package-lock.json` change."
+  },
+  {
+    "id": "s04-eval-run",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.00011715,
+    "ms": 1835,
+    "answer": "Pass rate fell from 18/20 (90%) on baseline-v3 to 17/20 (85%), a one-task or 5-percentage-point drop. Cost per completed task improved from $0.74 to $0.61, saving $0.13 (about 18%). The only newly failing task is **f06-coupons**, with no newly passing tasks, so the change is not clearly worth keeping unless that regression is fixed."
+  },
+  {
+    "id": "s05-budget-cap",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.00013302,
+    "ms": 6626,
+    "answer": "Job 431 “Search by tag” paused during task 2 of 4 (search endpoint) because the “recipes” daily budget was reached: $4.96 of $5.00 spent, with the next call estimated at $0.12.\nRaise the budget to resume now, or it will resume automatically at 00:00 UTC."
+  },
+  {
+    "id": "s06-merge-conflict",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.00009117,
+    "ms": 1866,
+    "answer": "PR #88 (“Rename customer to client in the billing module”) is blocked by conflicts in `src/billing/invoice.ts` and `src/billing/invoice.test.ts`; merged PR #91 changed `calcTotal` in the same function.\nRebase PR #88 onto `main` and resolve the conflicts to keep both the rename and the late fee."
+  },
+  {
+    "id": "s07-rollback",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.00015153,
+    "ms": 3568,
+    "answer": "On 12 May, from 14:07 to 14:31 (24 minutes), users could browse but could not confirm a booking.  \nA database change was not in place when version 3.8.0 launched, causing the failures.  \nAt 14:31, we restored the previous stable version (3.7.2), returning the app to normal.  \nNext: database changes will happen before releases and be checked by a test; version 3.8.1 is planned for Thursday."
+  },
+  {
+    "id": "s08-flaky-test",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000097095,
+    "ms": 4439,
+    "answer": "This is most likely a flaky test, not a real failure: the same commit passed twice on re-run, the same test previously failed and passed on re-run on main, and PR #102 changes only README.md."
+  },
+  {
+    "id": "s09-model-fallback",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000081285,
+    "ms": 1593,
+    "answer": "vendor/model-c answered in the end.\nThe first model, vendor/model-a, failed because it was rate limited (HTTP 429); model-b then timed out.\nTotal cost: **$0.0021**."
+  },
+  {
+    "id": "s10-review-blocker",
+    "model": "mistralai/mistral-5-flash",
+    "pass": true,
+    "fails": [],
+    "costUsd": 0.000088395,
+    "ms": 1719,
+    "answer": "Blockers: `src/upload.ts:41` allows path traversal via `../../etc/x`; generate the file name instead.\nEnforce criterion 3 by rejecting files over 2 MB; no size check currently exists.\nOther: import the MIME list from `src/images.ts` rather than duplicating it at `src/upload.ts:12`.\nTests: 14 passed. Verdict: changes requested."
+  }
+]

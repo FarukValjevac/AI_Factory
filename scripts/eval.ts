@@ -10,9 +10,17 @@
 //   npm run eval -- trial <role> [task-prefix...] [--reps 3] [--baseline run1,run2] [--dry-run]
 //       run with and without a role on trial (factory/activation.yml `trials`), verdict keep / drop,
 //       and a decision card for the owner. --dry-run skips the model (wiring check, no usage)
-//   npm run eval -- capability <capability> --models a,b [--judge <model>] [--max-usd 0.3]
-//       run evals/capabilities/<capability>/ through the model gateway on each model, graded without a model
-import { judgeWith, loadCases, runCases } from "../src/evals/capability.js";
+//   npm run eval -- capability <capability> --models a,b [--run <name>] [--record] [--judge <model>] [--max-usd 0.3]
+//       run evals/capabilities/<capability>/ through the model gateway on each model, graded without a model;
+//       scorecard to evals/results/capabilities/<run>/, --record writes each model's score into factory/models.yml
+import {
+  capabilityScorecard,
+  judgeWith,
+  loadCases,
+  recordScores,
+  runCases,
+  scoreModels,
+} from "../src/evals/capability.js";
 import { providerFromEnv } from "../src/models/gateway.js";
 import { CAPABILITIES, type Capability } from "../src/models/registry.js";
 import { keepAwake } from "../src/power/keep-awake.js";
@@ -21,6 +29,7 @@ import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { stringify } from "yaml";
 import { parseArgs } from "node:util";
+import { format, resolveConfig } from "prettier";
 import { isProtected, loadAblationConfig, parsePiece, stats, verdict } from "../src/evals/ablate.js";
 import { loadActivation, missingRoleFiles } from "../src/config/activation.js";
 import { loadDecisionPolicy, policyEvents } from "../src/decisions/policy.js";
@@ -457,23 +466,52 @@ async function capabilityCommand(argv: string[]): Promise<number> {
       models: { type: "string" },
       judge: { type: "string" },
       "max-usd": { type: "string", default: "0.3" },
+      run: { type: "string" },
+      record: { type: "boolean", default: false },
     },
   });
   const cap = positionals[0] as Capability;
   if (!CAPABILITIES.includes(cap) || !values.models) {
-    console.error("usage: eval capability <capability> --models a,b [--judge <model>] [--max-usd 0.3]");
+    console.error(
+      "usage: eval capability <capability> --models a,b [--run <name>] [--record] [--judge <model>] [--max-usd 0.3]",
+    );
     return 2;
   }
   const provider = providerFromEnv();
   const judge = values.judge ? judgeWith(provider, values.judge) : undefined;
   const maxUsd = Number(values["max-usd"]);
   const models = values.models.split(",");
-  const { results, stopped } = await runCases(loadCases(evalsRoot, cap), models, provider, { judge, maxUsd });
+  const cases = loadCases(evalsRoot, cap);
+  const { results, stopped } = await runCases(cases, models, provider, { judge, maxUsd });
   for (const r of results)
     console.log(
       `${r.pass ? "pass" : "FAIL"} ${r.model} ${r.id} $${r.costUsd.toFixed(5)} ${r.ms} ms ${r.fails.join("; ")}`,
     );
   if (stopped) console.log(`Stopped at the spend cap of $${maxUsd}: the remaining cases did not run.`);
+  const date = new Date().toISOString().slice(0, 10);
+  const run = values.run ?? `${cap}-${date}`;
+  const dir = join(evalsRoot, "results", "capabilities", run);
+  mkdirSync(dir, { recursive: true });
+  const card = capabilityScorecard(cap, run, date, results);
+  writeFileSync(join(dir, "scorecard.md"), card);
+  writeFileSync(join(dir, "results.json"), `${JSON.stringify(results, null, 2)}\n`);
+  console.log(`\n${card}\nScorecard: ${join("evals", "results", "capabilities", run, "scorecard.md")}`);
+  if (values.record) {
+    // Only a model that answered every case gets a score: a run stopped by the cap or a failed call (rate limit,
+    // outage) says nothing about quality.
+    const failedCall = new Set(
+      results.filter((r) => r.fails[0]?.startsWith("call failed")).map((r) => r.model),
+    );
+    const complete = scoreModels(results).filter((s) => s.cases === cases.length && !failedCall.has(s.model));
+    const file = join(process.cwd(), "factory", "models.yml");
+    const { text, unknown } = recordScores(readFileSync(file, "utf8"), cap, complete, run, date);
+    // Formatted like the rest of the repository, so npm run check stays green.
+    writeFileSync(file, await format(text, { ...(await resolveConfig(file)), filepath: file }));
+    console.log(
+      `Recorded in factory/models.yml: ${complete.map((s) => `${s.model} ${s.score}`).join(", ") || "none"}`,
+    );
+    if (unknown.length) console.log(`Not in the registry, not recorded: ${unknown.join(", ")}`);
+  }
   return 0;
 }
 
