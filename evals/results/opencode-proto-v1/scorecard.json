@@ -1,0 +1,37 @@
+{
+  "run": "opencode-proto-v1",
+  "tasks": 1,
+  "passed": 0,
+  "passRate": 0,
+  "protectedPassed": "0/0",
+  "byCategory": {
+    "refactor": {
+      "passed": 0,
+      "tasks": 1
+    }
+  },
+  "failedChecks": {
+    "npm run check": 1
+  },
+  "failedRuns": 0,
+  "reviewRounds": 0,
+  "interventions": 0,
+  "nonRoutineDecisions": 0,
+  "decisionsByEvent": {},
+  "unknownEvents": [],
+  "costUsd": 0.07,
+  "costPerPassedUsd": null,
+  "cacheHitRate": 0.939,
+  "failures": [
+    "r01-extract-csv-cell"
+  ],
+  "byAgent": {
+    "lead": {
+      "calls": 31,
+      "costUsd": 0.07,
+      "cacheHitRate": 0.939
+    }
+  },
+  "cacheBreaks": [],
+  "notStarted": []
+}
