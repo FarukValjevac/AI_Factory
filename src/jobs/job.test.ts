@@ -499,3 +499,12 @@ describe("trustedAuthor", () => {
     expect(["CONTRIBUTOR", "NONE", "FIRST_TIMER", undefined].some(trustedAuthor)).toBe(false);
   });
 });
+
+describe("readLedger", () => {
+  it("names the file and line of a broken entry instead of dropping its spend", () => {
+    const home = mkdtempSync(join(tmpdir(), "ledger-"));
+    mkdirSync(join(home, "runs"));
+    writeFileSync(join(home, "runs", "ledger.jsonl"), '{"issue":1}\n{"issue":2,"cost\n');
+    expect(() => readLedger(home)).toThrow(/ledger\.jsonl:2 is not valid JSON/);
+  });
+});
