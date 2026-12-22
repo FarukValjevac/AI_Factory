@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/FarukValjevac/AI_Factory/compare/v0.11.0...v0.11.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* Prettier skips the CHANGELOG release-please writes ([#402](https://github.com/FarukValjevac/AI_Factory/issues/402)) ([784e06b](https://github.com/FarukValjevac/AI_Factory/commit/784e06bff2f068a91e9f88fb212e7edf2e519956))
+
 ## [0.11.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.10.1...v0.11.0) (2026-12-22)
 
 
