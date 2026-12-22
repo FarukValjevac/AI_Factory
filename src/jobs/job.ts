@@ -259,8 +259,16 @@ export function readLedger(home: string): LedgerEntry[] {
   if (!existsSync(f)) return [];
   return readFileSync(f, "utf8")
     .split("\n")
-    .filter(Boolean)
-    .map((l) => JSON.parse(l) as LedgerEntry);
+    .map((l, i) => {
+      if (!l) return [];
+      try {
+        return [JSON.parse(l) as LedgerEntry];
+      } catch {
+        // Fail loudly: skipping the line would drop recorded spend from the daily cap.
+        throw new Error(`${f}:${i + 1} is not valid JSON; fix or remove that line`);
+      }
+    })
+    .flat();
 }
 
 export function spentOn(ledger: LedgerEntry[], day: string): number {
