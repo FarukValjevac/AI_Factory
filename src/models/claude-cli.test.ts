@@ -7,7 +7,12 @@ describe("claudeCliProvider", () => {
     const out = {
       result: "Short.",
       total_cost_usd: 0.0012,
-      usage: { input_tokens: 900, output_tokens: 40, cache_read_input_tokens: 0 },
+      usage: {
+        input_tokens: 2,
+        output_tokens: 40,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 898,
+      },
       modelUsage: { "claude-haiku-5-5": {} },
     };
     const p = claudeCliProvider(
@@ -23,9 +28,14 @@ describe("claudeCliProvider", () => {
       costUsd: 0.0012,
     });
     expect(seen[0]).toEqual({
-      args: ["-p", "--model", "haiku", "--output-format", "json", "--no-session-persistence"],
+      args: expect.arrayContaining(["-p", "--model", "haiku", "--output-format", "json"]) as string[],
       input: "Summarise: x",
     });
+    // Without these the call carries Claude Code's whole prompt.
+    const args = seen[0]!.args;
+    expect(args[args.indexOf("--tools") + 1]).toBe("");
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe("");
+    expect(args).toContain("--system-prompt");
   });
 
   it("throws when claude fails, so callers fall back", async () => {

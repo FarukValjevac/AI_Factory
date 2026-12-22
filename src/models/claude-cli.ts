@@ -4,6 +4,18 @@ import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { tmpdir } from "node:os";
 import type { ModelProvider } from "./gateway.js";
 
+/** Leaves out Claude Code's own prompt, tools, skills, MCP servers and settings: 32,216 input tokens became 912. */
+const SLIM = [
+  "--system-prompt",
+  "Answer the request with the answer only.",
+  "--tools",
+  "",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--setting-sources",
+  "",
+];
+
 type Run = (args: string[], input: string) => Pick<SpawnSyncReturns<string>, "status" | "stdout" | "stderr">;
 
 const run: Run = (args, input) =>
@@ -16,7 +28,7 @@ export function claudeCliProvider(exec: Run = run): ModelProvider {
     async chat(req) {
       const prompt = req.messages.map((m) => m.content).join("\n\n");
       const r = exec(
-        ["-p", "--model", req.model, "--output-format", "json", "--no-session-persistence"],
+        ["-p", "--model", req.model, "--output-format", "json", "--no-session-persistence", ...SLIM],
         prompt,
       );
       if (r.status !== 0)
@@ -25,7 +37,12 @@ export function claudeCliProvider(exec: Run = run): ModelProvider {
         result?: string;
         is_error?: boolean;
         total_cost_usd?: number;
-        usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number };
+        usage?: {
+          input_tokens?: number;
+          output_tokens?: number;
+          cache_read_input_tokens?: number;
+          cache_creation_input_tokens?: number;
+        };
         modelUsage?: Record<string, unknown>;
       };
       if (j.is_error || typeof j.result !== "string")
@@ -33,7 +50,8 @@ export function claudeCliProvider(exec: Run = run): ModelProvider {
       return {
         text: j.result,
         model: Object.keys(j.modelUsage ?? {})[0] ?? req.model,
-        input: j.usage?.input_tokens ?? 0,
+        // The prompt is written to the cache, so most of it is counted there.
+        input: (j.usage?.input_tokens ?? 0) + (j.usage?.cache_creation_input_tokens ?? 0),
         output: j.usage?.output_tokens ?? 0,
         cacheRead: j.usage?.cache_read_input_tokens ?? 0,
         costUsd: j.total_cost_usd ?? 0,

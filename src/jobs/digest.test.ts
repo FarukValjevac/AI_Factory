@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatRequest } from "../models/gateway.js";
-import { shortenReport } from "./digest.js";
+import { askHost, shortenReport } from "./digest.js";
 
 const long = `#7: Pull request ready: https://x/pull/8 Cost: $1.20\n\n${"Lead's final words. ".repeat(50)}`;
 
@@ -19,5 +19,9 @@ describe("shortenReport", () => {
     expect(await shortenReport("#7: Failed.\n\nshort", never)).toBe("#7: Failed.\n\nshort");
     expect(await shortenReport(long, never)).toBe(long);
     expect(await shortenReport(long, async () => ({ text: "  " }))).toBe(long);
+  });
+
+  it("sends the report as it is when the project's agent cannot answer single questions", async () => {
+    expect(await shortenReport(long, askHost("opencode"))).toBe(long);
   });
 });
