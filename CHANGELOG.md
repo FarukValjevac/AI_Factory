@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.14.0...v0.15.0) (2026-12-22)
+
+
+### Features
+
+* a project's settings pick up new factory defaults by themselves ([#437](https://github.com/FarukValjevac/AI_Factory/issues/437)) ([8499922](https://github.com/FarukValjevac/AI_Factory/commit/8499922e89457c365e70bd9161cef5f5d88c6785))
+
 ## [0.14.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.13.0...v0.14.0) (2026-12-22)
 
 
