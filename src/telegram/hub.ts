@@ -2,7 +2,7 @@
 // update to a local file, so decision cards keep working (they read the spool instead of polling), passes the
 // owner's free-text messages to the Claude session as prompts, answers /usage, /status and /jobs, warns the owner
 // when the plan's usage runs out or a prompt is not picked up, and runs the watchdog (src/watchdog/).
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Telegram, Update } from "./client.js";
@@ -34,6 +34,22 @@ export function hubAlive(dir: string, now: Date): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Hands the hub over to a new process (the factory bundle changed): confirms the updates already handled, so the new
+ * hub neither repeats nor loses any (Telegram redelivers what is unconfirmed), clears the heartbeat it would refuse to
+ * start next to, and starts it. The caller exits afterwards.
+ */
+export async function handOver(
+  dir: string,
+  tg: Pick<Telegram, "getUpdates">,
+  offset: number,
+  start: () => void,
+) {
+  await tg.getUpdates(offset, 0);
+  rmSync(file(dir, "hub.json"), { force: true });
+  start();
 }
 
 export function spoolUpdate(dir: string, u: Update): void {

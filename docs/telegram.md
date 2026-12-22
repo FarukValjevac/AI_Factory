@@ -84,3 +84,7 @@ You should get the card with a diagram and buttons. Tap one: the command prints 
 - Allowlist only your own user ID, on both bots. Anyone allowlisted on the chat bot can approve shell commands.
 - Bot chats are not end-to-end encrypted: cards link to PRs and files instead of containing code or data.
 - Rotate a token in @BotFather (`/revoke`) if it ever leaks; gitleaks blocks it from being committed.
+
+## The hub keeps itself current
+
+`factory listen` (the hub, [usage guide](usage-guide.md)) watches the bundle it runs, `factory/bin/factory.mjs`. When the file changes, the hub confirms the messages it has handled, starts the new bundle with the same arguments and output, and exits. Telegram hands any message not yet handled to the new hub, so nothing is lost or answered twice. Nothing to restart by hand after an update.

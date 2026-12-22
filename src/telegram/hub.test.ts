@@ -7,6 +7,7 @@ import {
   ackInbox,
   addToInbox,
   classifyIncoming,
+  handOver,
   hubAlive,
   parseUsage,
   spoolGetUpdates,
@@ -52,6 +53,21 @@ describe("hub heartbeat and spool", () => {
     expect(next.updates.map((u) => u.message?.text)).toEqual(["new"]);
     expect(next.nextOffset).toBe(2);
     expect(await get(2, 0)).toEqual({ updates: [], nextOffset: 2 });
+  });
+});
+
+describe("handOver", () => {
+  it("confirms the handled updates and clears the heartbeat before the new hub starts", async () => {
+    const d = dir();
+    writeHeartbeat(d, new Date());
+    const calls: string[] = [];
+    await handOver(
+      d,
+      { getUpdates: async (o, t) => (calls.push(`getUpdates ${o} ${t}`), { updates: [], nextOffset: o }) },
+      17,
+      () => calls.push(`start, alive=${hubAlive(d, new Date())}`),
+    );
+    expect(calls).toEqual(["getUpdates 17 0", "start, alive=false"]);
   });
 });
 
