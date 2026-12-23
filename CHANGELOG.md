@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.18.3...v0.19.0) (2026-12-23)
+
+
+### Features
+
+* better design, shorter notes and smaller contexts ([#486](https://github.com/FarukValjevac/AI_Factory/issues/486)) ([3639ebb](https://github.com/FarukValjevac/AI_Factory/commit/3639ebb9969ac11aa420d6789e14742c725e5b57))
+
+
+### Bug Fixes
+
+* the weekly run starts with the factory instead of a timer ([#484](https://github.com/FarukValjevac/AI_Factory/issues/484)) ([06d6eeb](https://github.com/FarukValjevac/AI_Factory/commit/06d6eeb66c20924139753923bf79930940b6437c))
+
 ## [0.18.3](https://github.com/FarukValjevac/AI_Factory/compare/v0.18.2...v0.18.3) (2026-12-23)
 
 
