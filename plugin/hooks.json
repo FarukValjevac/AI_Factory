@@ -1,6 +1,16 @@
 {
   "description": "Factory gates for any repository: no commits or force pushes on main, no secrets, format and typecheck after edits, implementer cap, Telegram approvals in headless runs.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e 'require(\"node:sqlite\")' 2>/dev/null || echo '{\"systemMessage\":\"AI Factory needs Node.js 22.13 or newer, and this session cannot find it: the safety guards are NOT running. Install it from https://nodejs.org, then restart the session.\"}'"
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash",

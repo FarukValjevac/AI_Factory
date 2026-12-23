@@ -258,7 +258,7 @@ docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN --mount type=bind,source="$PWD",targe
 
 ## Developing the factory
 
-Requires Node.js ≥ 22.
+Requires Node.js ≥ 22.13 (the state database uses its built-in SQLite).
 
 **Releasing to projects:** projects get roles, hooks and commands through the plugin, and `claude plugin update factory@ai-factory` only installs a **new version**. Bump `version` in `package.json`, `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` (a test keeps them equal) with every change that ships in the plugin, then run the update in each project (`--scope project`).
 
