@@ -211,6 +211,13 @@ import {
 } from "../src/learning/garden.js";
 import { loadBudgetConfig } from "../src/context/budgets.js";
 import { loadAblationConfig } from "../src/evals/ablate.js";
+import { githubProblem, missingRequirements, NO_REMOTE } from "../src/plugin/requirements.js";
+
+// An expected failure is one sentence; only a bug (TypeError and the like) shows its stack in the bundled code.
+process.on("uncaughtException", (e) => {
+  console.error(e?.constructor === Error ? `factory: ${e.message}` : e);
+  process.exit(1);
+});
 
 const envFile = join(homedir(), ".config", "ai-factory", ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -290,9 +297,13 @@ function tgClient(cfg: TelegramConfig) {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/** What to do about a failed gh call: the missing tool or login first, else what gh said. */
+const ghError = (what: string, r: { stderr: string | null }) =>
+  new Error(githubProblem() ?? `${what} failed: ${r.stderr?.trim()}`);
+
 function ghApi(...a: string[]): string {
   const r = spawnSync("gh", ["api", ...a], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (r.status !== 0) throw new Error(`gh api ${a[0]} failed: ${r.stderr.trim()}`);
+  if (r.status !== 0) throw ghError(`gh api ${a[0]}`, r);
   return r.stdout;
 }
 
@@ -408,12 +419,12 @@ function client() {
 /** A new issue in the project's GitHub repository; returns its URL. */
 function createProjectIssue(title: string, body: string): string {
   const repo = projectRepo();
-  if (!repo) throw new Error(`${root} has no GitHub remote: cannot create issues`);
+  if (!repo) throw new Error(NO_REMOTE);
   const r = spawnSync("gh", ["issue", "create", "-R", repo, "--title", title, "--body", body], {
     cwd: root,
     encoding: "utf8",
   });
-  if (r.status !== 0) throw new Error(`gh issue create failed: ${r.stderr.trim()}`);
+  if (r.status !== 0) throw ghError("gh issue create", r);
   return r.stdout.trim();
 }
 
@@ -475,7 +486,7 @@ function defaultBranch(): string {
 
 function ghJson<T>(command: string[], fields: string): T {
   const r = spawnSync("gh", [...command, fields], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (r.status !== 0) throw new Error(`gh ${command.slice(0, 3).join(" ")} failed: ${r.stderr.trim()}`);
+  if (r.status !== 0) throw ghError(`gh ${command.slice(0, 3).join(" ")}`, r);
   return JSON.parse(r.stdout) as T;
 }
 
@@ -609,11 +620,6 @@ switch (command) {
       console.error("usage: npm run factory -- run-issue <issue-number>");
       process.exit(2);
     }
-    const gh = (...a: string[]) => {
-      const r = spawnSync("gh", ["api", ...a], { cwd: root, encoding: "utf8" });
-      if (r.status !== 0) throw new Error(`gh api ${a[0]} failed: ${r.stderr.trim()}`);
-      return r.stdout;
-    };
     currentHome();
     // No job before the owner has settled the project's formalities (kickoff.md in the home). Only the owner hears
     // about it: nothing is posted to the project (lesson 42).
@@ -630,7 +636,7 @@ switch (command) {
       out({ issue: n, status: needsAudit ? "needs_audit" : "needs_kickoff", open: openKickoff });
       process.exit(6);
     }
-    const raw = JSON.parse(gh("repos/{owner}/{repo}/issues/" + n)) as {
+    const raw = JSON.parse(ghApi("repos/{owner}/{repo}/issues/" + n)) as {
       number: number;
       title: string;
       body: string | null;
@@ -683,7 +689,7 @@ switch (command) {
     const tgConfig = telegramConfigFromEnv();
     const tg = tgConfig ? tgClient(tgConfig) : undefined;
     const pending: Promise<unknown>[] = [];
-    const ctx: RunIssueContext = { root, home, repo: projectRepo(), gh, tg, pending };
+    const ctx: RunIssueContext = { root, home, repo: projectRepo(), gh: ghApi, tg, pending };
     const result = runJob(
       { root, home, pluginDir: factoryRoot(), cli: cliPath(), agents, orchestrator: activation.orchestrator },
       { number: raw.number, title: raw.title, body: raw.body ?? "", url: raw.html_url },
@@ -780,7 +786,12 @@ switch (command) {
       console.error(`The project's home is ${settled}, not ${home}; run init again.`);
       process.exit(1);
     }
-    out({ status: "ok", ...report, agent: setAgent(home, detectHost()) });
+    out({
+      status: "ok",
+      ...report,
+      agent: setAgent(home, detectHost()),
+      missing: missingRequirements(projectRepo()),
+    });
     break;
   }
   case "migrate-out": {
@@ -1024,7 +1035,8 @@ switch (command) {
     });
     const only = positionals.map((n) => Number(n.replace(/^#/, "")));
     const repo = projectRepo();
-    if (!repo || only.some((n) => !Number.isInteger(n) || n <= 0)) {
+    if (!repo) throw new Error(NO_REMOTE);
+    if (only.some((n) => !Number.isInteger(n) || n <= 0)) {
       console.error("usage: factory work [issue numbers] [--json]   (GitHub projects)");
       process.exit(2);
     }

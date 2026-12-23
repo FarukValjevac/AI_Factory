@@ -1,0 +1,55 @@
+# The README's install steps on machines that have nothing of the factory: Linux in an empty container with the oldest
+# supported Node.js and GitHub CLI, macOS with the newest. Starts no session, needs no Claude login.
+name: Install
+
+on:
+  pull_request:
+    paths:
+      - README.md
+      - .claude-plugin/**
+      - plugin/**
+      - factory/bin/**
+      - tests/install/**
+      - .github/workflows/install.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  linux:
+    name: Clean Linux
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    env:
+      GH_VERSION: 2.72.0
+    steps:
+      - run: apt-get update -q && apt-get install -qy git curl ca-certificates
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.13.0
+      - run: |
+          curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" | tar xz -C /opt
+          curl -fsSL https://claude.ai/install.sh | bash
+      - name: Follow the README
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: NODE_DIR=$(dirname "$(command -v node)") GH_DIR=/opt/gh_${GH_VERSION}_linux_amd64/bin CLAUDE_DIR=$HOME/.local/bin tests/install/clean-machine.sh
+
+  macos:
+    name: Clean Mac
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: latest
+      - run: curl -fsSL https://claude.ai/install.sh | bash
+      - name: Follow the README
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: NODE_DIR=$(dirname "$(command -v node)") GH_DIR=$(dirname "$(command -v gh)") CLAUDE_DIR=$HOME/.local/bin tests/install/clean-machine.sh

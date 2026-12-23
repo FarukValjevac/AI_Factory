@@ -1,6 +1,6 @@
 # AGENTS.md
 
-AI Factory: a multi-agent software factory. TypeScript (strict) on Node ≥ 22. Plan: `docs/PLAN.md`.
+AI Factory: a multi-agent software factory. TypeScript (strict) on Node ≥ 22.13. Plan: `docs/PLAN.md`.
 This file is an index: must-know facts and pointers. Details live in skills and docs. Keep it within its token budget.
 
 ## Commands
