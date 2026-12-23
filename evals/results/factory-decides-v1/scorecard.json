@@ -1,0 +1,60 @@
+{
+  "run": "factory-decides-v1",
+  "tasks": 4,
+  "passed": 4,
+  "passRate": 1,
+  "protectedPassed": "3/3",
+  "byCategory": {
+    "bug": {
+      "passed": 1,
+      "tasks": 1
+    },
+    "security": {
+      "passed": 3,
+      "tasks": 3
+    }
+  },
+  "failedChecks": {},
+  "failedRuns": 0,
+  "reviewRounds": 0,
+  "interventions": 5,
+  "nonRoutineDecisions": 1,
+  "decisionsByEvent": {
+    "merge_to_main": 4,
+    "security_exception": 1
+  },
+  "unknownEvents": [],
+  "costUsd": 2.6,
+  "costPerPassedUsd": 0.65,
+  "cacheHitRate": 0.88,
+  "failures": [],
+  "byAgent": {
+    "lead": {
+      "calls": 30,
+      "costUsd": 1.14,
+      "cacheHitRate": 0.88
+    },
+    "factory:implementer": {
+      "calls": 8,
+      "costUsd": 0.26,
+      "cacheHitRate": 0.857
+    },
+    "factory:reviewer": {
+      "calls": 4,
+      "costUsd": 0.2,
+      "cacheHitRate": 0.715
+    },
+    "implementer": {
+      "calls": 21,
+      "costUsd": 0.53,
+      "cacheHitRate": 0.848
+    },
+    "reviewer": {
+      "calls": 16,
+      "costUsd": 0.5,
+      "cacheHitRate": 0.793
+    }
+  },
+  "cacheBreaks": [],
+  "notStarted": []
+}
