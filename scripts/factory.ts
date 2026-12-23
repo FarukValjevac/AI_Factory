@@ -134,7 +134,7 @@ import { acceptJob, systemJobDeps, type Acceptance, type RunIssueContext } from 
 import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
 import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
 import { currentPreview, startPreview, stopPreview } from "../src/preview/preview.js";
-import { FACTORY_VERSION } from "../src/version.js";
+import { FACTORY_VERSION, newerInstalled } from "../src/version.js";
 import { jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
 import { type OpenIssue, type OpenPull, planWork } from "../src/jobs/work.js";
 import { readHelperCosts, renderCosts } from "../src/usage/job-cost.js";
@@ -231,6 +231,14 @@ const cliPath = () => join(cliFactoryDir(), "bin", "factory.mjs");
 const register = () => registerFile(factoryRoot());
 /** The project's factory home: config, notes, runs, state and decision log, outside the project. */
 const home = factoryHome(root, register());
+
+if (command === "work" || command === "lead-prompt") {
+  const newer = newerInstalled(factoryRoot());
+  if (newer)
+    console.error(
+      `Note: this session runs version ${FACTORY_VERSION}, ${newer} is installed. Tell the owner once: restart the session (/exit, then claude --continue) to use it.`,
+    );
+}
 
 /** The home's config, or a clear stop when `factory init` has not run for this project. */
 function requireHome(): string {

@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -15,3 +15,16 @@ function readVersion(): string {
 }
 
 export const FACTORY_VERSION: string = readVersion();
+
+/**
+ * A newer installed plugin version than the one in `pluginDir` (…/factory/<version>/), if any. Claude Code keeps every
+ * version side by side and a session stays on the one it started with.
+ */
+export function newerInstalled(pluginDir: string): string | undefined {
+  const isVersion = (v: string) => /^\d+\.\d+\.\d+$/.test(v);
+  const own = basename(pluginDir);
+  if (!isVersion(own)) return undefined;
+  const byVersion = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+  const newest = readdirSync(dirname(pluginDir)).filter(isVersion).sort(byVersion).at(-1)!;
+  return byVersion(newest, own) > 0 ? newest : undefined;
+}
