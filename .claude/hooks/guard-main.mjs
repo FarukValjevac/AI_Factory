@@ -5,19 +5,30 @@
 // Everywhere else `gh pr merge` runs only when every GitHub check of that pull request is green.
 // Exit code 2 blocks the tool call and shows stderr to the agent.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { expandVariables } from "./lib/command.mjs";
 
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
 const typed = String(input?.tool_input?.command ?? "");
 // Texts are no commands: drop here-documents and quoted text with spaces (messages, pull request bodies), unless a
 // shell gets them to run.
-const command = /\b(?:(?:ba|z|da)?sh|eval)\b/.test(typed)
-  ? typed
-  : typed
-      .replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3")
-      .replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g, (q) => (/\s/.test(q) && !/\$\(|`/.test(q) ? '"text"' : q));
+const command = expandVariables(
+  /\b(?:(?:ba|z|da)?sh|eval)\b/.test(typed)
+    ? typed
+    : typed
+        .replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3")
+        .replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g, (q) =>
+          /\s/.test(q) && !/\$\(|`/.test(q) ? '"text"' : q,
+        ),
+);
 const cwd = input?.cwd || process.cwd();
+/** The folder a leading `cd <dir>` moves to (after plain assignments); without `&&` a failed cd stays here. */
+const cd = /^\s*(?:\w+=[^\s;&]*(?:\s*(?:;|&&)\s*|\s+))*cd\s+("[^"]*"|'[^']*'|[^\s;&|]+)[ \t]*(&&|;|\n)/.exec(
+  command,
+);
+const cdDir = cd ? resolve(cwd, cd[1].replace(/^["']|["']$/g, "")) : cwd;
+const startDir = cd?.[2] === "&&" || existsSync(cdDir) ? cdDir : cwd;
 
 const isCommit = /\bgit\s+(-C\s+\S+\s+)?commit\b/.test(command);
 const isPush = /\bgit\s+(-C\s+\S+\s+)?push\b/.test(command);
@@ -65,15 +76,13 @@ if (merge && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
     } else if (words[i].startsWith("--repo=")) repo = words[i].slice(7);
     else if (!words[i].startsWith("-") && !/^\d?[<>]/.test(words[i])) target ??= words[i];
   }
-  const cd = /^\s*cd\s+(\S+)\s*&&/.exec(command);
   const args = ["pr", "checks", ...(target ? [target] : []), ...(repo ? ["-R", repo] : [])];
   let why;
   if ([repo, target].some((v) => v?.includes("$")))
     why = "write the pull request and repository out, without variables";
   else {
-    const dir = cd ? resolve(cwd, cd[1].replace(/^["']|["']$/g, "")) : cwd;
     const gh = (...a) =>
-      execFileSync("gh", a, { cwd: dir, encoding: "utf8", timeout: 30_000, stdio: "pipe" }).trim();
+      execFileSync("gh", a, { cwd: startDir, encoding: "utf8", timeout: 30_000, stdio: "pipe" }).trim();
     try {
       gh(...args); // exit code 0: every check finished and none failed
     } catch (e) {
@@ -128,9 +137,9 @@ if (isPush && /(^|\s)(--force(-with-lease|-if-includes)?\b|-[a-zA-Z]*f[a-zA-Z]*\
 
 let branch = "";
 try {
-  // The repository the command names (`git -C <dir>` or a leading `cd <dir> &&`), else the session's directory.
-  const named = /\bgit\s+-C\s+(\S+)\s+(?:commit|push)\b/.exec(command) ?? /^\s*cd\s+(\S+)\s*&&/.exec(command);
-  const dir = named ? resolve(cwd, named[1].replace(/^["']|["']$/g, "")) : cwd;
+  // The repository the command names (`git -C <dir>` or a leading `cd <dir>`), else the session's directory.
+  const named = /\bgit\s+-C\s+(\S+)\s+(?:commit|push)\b/.exec(command);
+  const dir = named ? resolve(startDir, named[1].replace(/^["']|["']$/g, "")) : startDir;
   branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
 } catch {
   process.exit(0); // not a git repo: nothing to protect

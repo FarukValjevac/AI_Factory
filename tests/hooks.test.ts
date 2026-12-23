@@ -128,6 +128,9 @@ describe("guard-main: merges need green checks", () => {
 
   it("blocks what it cannot read, and ignores texts that only mention a merge", () => {
     expect(run("gh pr merge $N --squash", 0).status).toBe(2);
+    expect(run("N=$(cat n); gh pr merge $N --squash", 0).status).toBe(2);
+    expect(run("N=9; gh pr merge $N --squash", 0).status).toBe(0);
+    expect(run("N=9; gh pr merge $N --squash", 1).status).toBe(2);
     expect(run('echo "use gh pr merge 9"', 1).status).toBe(0);
   });
 });
@@ -147,19 +150,24 @@ describe("guard-main", () => {
     expect(r.status).toBe(0);
   });
 
-  it.each([(d: string) => `git -C ${d} commit -m x`, (d: string) => `cd ${d} && git commit -m x`])(
-    "checks the branch of the repository the command names",
-    (cmd) => {
-      const onMain = repoOn("main");
-      const feature = repoOn("7-feature");
-      expect(runHook("guard-main.mjs", { cwd: onMain, tool_input: { command: cmd(feature) } }).status).toBe(
-        0,
-      );
-      expect(runHook("guard-main.mjs", { cwd: feature, tool_input: { command: cmd(onMain) } }).status).toBe(
-        2,
-      );
-    },
-  );
+  it.each([
+    (d: string) => `git -C ${d} commit -m x`,
+    (d: string) => `cd ${d} && git commit -m x`,
+    (d: string) => `cd ${d}\ngit add -A\ngit commit -m x`,
+    (d: string) => `cd "${d}"; git commit -m x`,
+    (d: string) => `W=${d}; git -C $W commit -m x`,
+    (d: string) => `W="${d}"\ncd $W && git commit -m x`,
+  ])("checks the branch of the repository the command names", (cmd) => {
+    const onMain = repoOn("main");
+    const feature = repoOn("7-feature");
+    expect(runHook("guard-main.mjs", { cwd: onMain, tool_input: { command: cmd(feature) } }).status).toBe(0);
+    expect(runHook("guard-main.mjs", { cwd: feature, tool_input: { command: cmd(onMain) } }).status).toBe(2);
+  });
+
+  it("stays in the session's folder when a cd without && fails", () => {
+    const cmd = "cd /nowhere/x; git commit -m x";
+    expect(runHook("guard-main.mjs", { cwd: repoOn("main"), tool_input: { command: cmd } }).status).toBe(2);
+  });
 
   it("blocks pushing to main from a feature branch", () => {
     const r = runHook("guard-main.mjs", {
@@ -600,6 +608,29 @@ describe("guard-hygiene: the factory stays invisible in a project", () => {
     writeFileSync(file, "Adds a login");
     expect(bash(`gh pr create --body-file ${file}; ls`).status).toBe(0);
     expect(bash("cp notes.md new.md && gh pr create --body-file new.md").status).toBe(2);
+  });
+
+  it("fills in variables the command sets to a plain value, and only those", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vars-"));
+    writeFileSync(join(dir, "ok.md"), "Adds a login");
+    writeFileSync(join(dir, "bad.md"), "Made by the AI Factory");
+    const pr = (set: string, file: string) => bash(`${set}gh pr create --body-file ${file}`).status;
+    expect(pr(`S=${dir}\n`, "$S/ok.md")).toBe(0);
+    expect(pr(`S="${dir}" && `, '"${S}/ok.md"')).toBe(0);
+    expect(pr(`S=${dir}; `, "$S/bad.md")).toBe(2);
+    expect(pr(`R=o/r; S=${dir}; cat > $S/new.md <<'EOF'\nAdds a login\nEOF\n`, "$S/new.md")).toBe(0);
+    // Set twice, by a loop, by a command, or only for this one call: unknown.
+    expect(pr(`S=${dir}; S=/other; `, "$S/ok.md")).toBe(2);
+    expect(pr("f=ok; for f in bad; do ", `${dir}/$f.md`)).toBe(2);
+    expect(pr(`S=${dir}; S=$(pwd); `, "$S/ok.md")).toBe(2);
+    expect(pr(`S=${dir} `, "$S/ok.md")).toBe(2);
+  });
+
+  it("does not take a gh api field for a message file", () => {
+    const link =
+      'gh issue create --title "Add login" --body "Part of #4"; gh api x/sub_issues -F sub_issue_id=$id';
+    expect(bash(link).status).toBe(0);
+    expect(bash(`${link} -F note=telegram`).status).toBe(2);
   });
 
   it("blocks writing factory names into project files, not code that merely says factory", () => {

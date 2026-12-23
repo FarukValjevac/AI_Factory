@@ -9,6 +9,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
+import { expandVariables } from "./lib/command.mjs";
 import { homesBase, isFactoryRepo, isInside, projectRoot } from "./lib/home.mjs";
 
 /** Words that reveal the factory in commit messages, branch names, PRs and issues. */
@@ -68,13 +69,15 @@ const withoutFileCommands = (cmd) =>
 
 const tool = input.tool_name;
 if (tool === "Bash") {
-  const cmd = String(input.tool_input?.command ?? "");
+  const cmd = expandVariables(String(input.tool_input?.command ?? ""));
   if (!WRITES_TEXT.test(cmd)) process.exit(0);
   if (inHome(cwd) || isFactoryRepo(projectRoot(existingDir(cwd)))) process.exit(0);
   // Message files count by their content; their paths (often in a factory home) do not.
   const files = [];
-  const text = withoutFileCommands(cmd).replace(FILE_ARG, (_m, lead, raw) => {
+  const text = withoutFileCommands(cmd).replace(FILE_ARG, (written, lead, raw) => {
     const name = raw.replace(/^["']|["']$/g, "");
+    // `gh api -F key=value` is a field, not a file.
+    if (/^\s*-F\s/.test(written) && /^[\w[\]]+=/.test(name) && /\bgh\s+api\b/.test(cmd)) return written;
     if (name !== "-") files.push(name);
     return lead;
   });

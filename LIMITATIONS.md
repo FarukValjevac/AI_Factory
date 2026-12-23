@@ -10,7 +10,7 @@ What the AI Factory cannot do yet, stated plainly. Where it is going is in [ROAD
 
 ## Evidence
 
-- **One project, one stack.** The proof is one app, [sharexp](https://github.com/FarukValjevac/sharexp), built with Next.js and Postgres. Other stacks, languages and kinds of software are untested.
+- **Two projects, one owner.** [sharexp](https://github.com/FarukValjevac/sharexp) (Next.js, Postgres) was built end to end; [TerLLM](https://github.com/FarukValjevac/TerLLM) (Python) existed before and got features and fixes. Other stacks, kinds of software and other people's machines are untested.
 - **Small evals.** The coding eval set has 28 small tasks on one sample codebase, and the capability sets (summaries, translation) a handful of cases each. Enough to catch regressions and compare models on cheap tasks, too few to show small improvements reliably.
 
 ## Environment

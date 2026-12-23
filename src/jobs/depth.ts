@@ -12,6 +12,7 @@ export const EFFORT_RULES = [
   "- The reviewer's model follows the depth: `<cli> depth <job>` prints it; pass it as `model`. The review file names the commit it looked at.",
   "- Nobody waits idle for CI: the implementer returns as soon as the pull request is open, the review starts after the gate, and you watch CI meanwhile. Red CI goes back to the implementer.",
   "- Tell every helper its own scratch folder (one per helper, never shared) and the runtime version the project names (.nvmrc, engines).",
+  "- Passing tests do not prove what only a real service or release run can show (a live API, a release or deploy workflow). Prove it before the release where that is free and allowed, such as a trial run of the workflow on a branch. Otherwise leave that criterion open and tell the owner what is unproven and which command proves it.",
   "- Merge only with `<cli> merge <pr> --job <job> --task <task>`: it refuses and says what is missing. Fix that; never work around it. No merge card when decisions.yml or the request already answers it.",
 ].join("\n");
 

@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FACTORY_VERSION } from "./version.js";
+import { FACTORY_VERSION, newerInstalled } from "./version.js";
 
 describe("FACTORY_VERSION", () => {
   it("is a semantic version", () => {
@@ -17,4 +20,12 @@ describe("plugin version", () => {
     expect(plugin.version).toBe(FACTORY_VERSION);
     expect(market.metadata.version).toBe(FACTORY_VERSION);
   });
+});
+
+it("names the newest installed version when the running one is older", () => {
+  const cache = mkdtempSync(join(tmpdir(), "versions-"));
+  for (const v of ["0.9.0", "0.16.0", "0.18.2", "tmp"]) mkdirSync(join(cache, v));
+  expect(newerInstalled(join(cache, "0.9.0"))).toBe("0.18.2");
+  expect(newerInstalled(join(cache, "0.18.2"))).toBeUndefined();
+  expect(newerInstalled(join(cache, "tmp"))).toBeUndefined();
 });
