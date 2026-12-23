@@ -84,7 +84,16 @@ Many products built in parallel by many agents, steered through one entry orches
 
 ## Install
 
-Requires [Claude Code](https://code.claude.com) and the [GitHub CLI](https://cli.github.com), both logged in, on macOS or Linux.
+On macOS or Linux you need:
+
+| Tool                                   | Version         | Why                                                                                                           |
+| -------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
+| [Claude Code](https://code.claude.com) | current         | Runs the agents. Logged in with your subscription                                                             |
+| [Node.js](https://nodejs.org)          | 22 or newer     | Runs the factory and its safety guards. Claude Code does not bring it along                                   |
+| [GitHub CLI](https://cli.github.com)   | 2.72 or newer   | Reads issues, opens pull requests. Logged in with `gh auth login`. Some Linux distributions ship an older one |
+| Git                                    | any current one | Your project is a Git repository with a GitHub remote named `origin`                                          |
+
+`/factory:init` tells you what is still missing.
 
 **As a Claude Code plugin**, to work from a session:
 
