@@ -80,9 +80,12 @@ describe("reviewFailures", () => {
         "| minor | - | `a.ts:9` | name | rename |",
       ].join("\n"),
       "jobs/42-csv/review-2.md": "## Verdict\n\napprove\n",
+      // One file per task: a later round approves and keeps the row.
+      "jobs/43-x/review-1.md":
+        "Round: 2\n\n## Verdict\n\napprove\n\n| major | skill | `b.ts:1` | copy | reuse | fixed |\n",
     });
     const f = reviewFailures(root, all);
-    expect(f).toHaveLength(1);
+    expect(f.map((x) => x.id)).toEqual(["review:42-csv/review-1", "review:43-x/review-1"]);
     expect(f[0]?.id).toBe("review:42-csv/review-1");
     expect(f[0]?.summary).toBe("blocker · skill · `a.ts:3` · org from query · use session");
   });

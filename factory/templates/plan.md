@@ -1,6 +1,8 @@
 # Plan: <job title>
 
-Spec: `spec.md`
+Spec: `spec.md` or issue #<n>
+
+Design: <where the change belongs and what it reuses; for a real choice, the alternative and why not>
 
 | #   | Task                        | Files   | Verify            | Depth                   | Status |
 | --- | --------------------------- | ------- | ----------------- | ----------------------- | ------ |

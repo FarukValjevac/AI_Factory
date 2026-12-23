@@ -76,7 +76,6 @@ export function reviewFailures(home: string, recent: Recent): Failure[] {
   for (const file of globSync("jobs/*/review-*.md", { cwd: home }).sort()) {
     if (!recent(file)) continue;
     const text = readFileSync(join(home, file), "utf8");
-    if (!/^changes-requested\s*$/m.test(text)) continue;
     const findings = text
       .split("\n")
       .filter((l) => /^\|\s*(blocker|major)\s*\|/.test(l))
@@ -87,6 +86,8 @@ export function reviewFailures(home: string, recent: Recent): Failure[] {
           .filter(Boolean)
           .join(" · "),
       );
+    // A later round turns the verdict to approve and keeps what was found.
+    if (!findings.length && !/^changes-requested\s*$/m.test(text)) continue;
     const job = basename(dirname(file));
     out.push({
       id: `review:${job}/${basename(file, ".md")}`,
