@@ -17,6 +17,8 @@ export const CardSchema = z
       .min(1)
       .max(4),
     recommended: z.number().int().min(0).optional(),
+    /** Why only the owner can answer, or false. Required on technical cards the policy hands to the factory. */
+    owner_needed: z.union([z.literal(false), z.string().min(1).max(200)]).optional(),
     diagram: z.string().optional(),
     links: z
       .array(z.object({ label: z.string(), url: z.url() }))
@@ -56,7 +58,8 @@ export const ResultSchema = z.discriminatedUnion("status", [
     status: z.literal("answered"),
     option: z.string(),
     index: z.number().int().min(0),
-    by: z.number(),
+    /** The owner's Telegram user id, or the factory for a technical question. */
+    by: z.union([z.number(), z.literal("factory")]),
     at: z.string(),
   }),
   z.object({ status: z.literal("discuss"), text: z.string(), by: z.number(), at: z.string() }),

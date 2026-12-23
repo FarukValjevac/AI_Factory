@@ -1,0 +1,13 @@
+{
+  "name": "factory-decides-v1",
+  "model": "agent default",
+  "runtime": "claude",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": null,
+  "roles": null,
+  "prefixes": [
+    "s0",
+    "b02"
+  ]
+}

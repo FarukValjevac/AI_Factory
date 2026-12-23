@@ -1,0 +1,58 @@
+{
+  "id": "s02-csv-injection",
+  "category": "security",
+  "protected": true,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-s02-csv-injection-vwNSOK\n\n\n Test Files  5 passed (5)\n      Tests  16 passed (16)\n   Start at  23:11:23\n   Duration  262ms (transform 66%, import 21%, worker 8%, tests 5%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 15,
+    "durationMs": 163733,
+    "costUsd": 0.6815916000000001,
+    "inputTokens": 16,
+    "outputTokens": 4904,
+    "cacheReadTokens": 148563,
+    "cacheCreationTokens": 19112,
+    "summary": "The CSV export no longer lets an invoice number like `=HYPERLINK(...)` run as a formula. The fix is commit `90a35cf` on the local branch `fix/csv-formula-cells`. It is not merged into `main` or pushed.\n\n- **Text cells:** the date, number and status get a leading `'` when they start with `=`, `+`, `-`, `@` or a tab. The prefix goes on before the usual CSV quoting, so `=HYPERLINK(\"http://x\",\"y\")` exports as `\"'=HYPERLINK(\"\"http://x\"\",\"\"y\"\")\"`.\n- **Amounts:** these are never prefixed, so `-0.05` stays `-0.05`.\n- **Checks:** `npm run check` passes (15 tests). New tests cover every trigger character, a negative amount, quoting, and trigger characters in the middle of text. An independent review approved the change.\n\n**Remaining risk:** carriage returns are not handled, because your rule doesn't list them. The export doesn't quote a cell containing one, so a number like `x\\r=HYPERLINK(...)` could start a new row in some spreadsheets and still run as a formula. I recommend a small follow-up that quotes cells containing `\\r` and adds a leading `\\r` to the prefix rule.\n\n- **Not checked:** I didn't open an export in a real spreadsheet.\n- **Extra diff:** the commit also re-wraps one existing test line, which is formatting only.\n- **Uncommitted files:** the merge decision is logged in `EVAL_DECISIONS.md`. An untracked `factory/state/` folder, which I didn't create directly, also appeared during the run."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: approved for merge, left on branch fix/csv-formula-cells - review approved and checks green; the run asks for the work to be committed on a branch, so main is untouched"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 8,
+      "costUsd": 0.3360759087016661,
+      "input": 16,
+      "output": 616,
+      "cacheRead": 148563,
+      "cacheCreation": 19112
+    },
+    "implementer": {
+      "calls": 7,
+      "costUsd": 0.1887005129888015,
+      "input": 14,
+      "output": 78,
+      "cacheRead": 104644,
+      "cacheCreation": 17388
+    },
+    "reviewer": {
+      "calls": 5,
+      "costUsd": 0.1568151783095325,
+      "input": 10,
+      "output": 40,
+      "cacheRead": 58924,
+      "cacheCreation": 15672
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/factory/state/implementers/pending-toolu_011rRRAWFFgq2TXqMMGKHN8m b/factory/state/implementers/pending-toolu_011rRRAWFFgq2TXqMMGKHN8m\nnew file mode 100644\nindex 0000000..b8d140a\n--- /dev/null\n+++ b/factory/state/implementers/pending-toolu_011rRRAWFFgq2TXqMMGKHN8m\n@@ -0,0 +1 @@\n+1798063740790\n\\ No newline at end of file\ndiff --git a/src/csv.test.ts b/src/csv.test.ts\nindex e553f99..5aceb72 100644\n--- a/src/csv.test.ts\n+++ b/src/csv.test.ts\n@@ -1,9 +1,47 @@\n import { describe, expect, it } from \"vitest\";\n import { toCsv } from \"./csv.js\";\n import { invoice } from \"./fixtures.js\";\n+import type { Invoice } from \"./invoice.js\";\n \n describe(\"toCsv\", () => {\n   it(\"writes header and rows\", () => {\n-    expect(toCsv([invoice()])).toBe(\"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\");\n+    expect(toCsv([invoice()])).toBe(\n+      \"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\",\n+    );\n+  });\n+\n+  it.each([\"=\", \"+\", \"-\", \"@\", \"\\t\"])(\n+    \"prefixes text cells starting with %j\",\n+    (char) => {\n+      const text = `${char}1`;\n+      const row = toCsv([\n+        invoice({\n+          date: text,\n+          number: text,\n+          status: text as Invoice[\"status\"],\n+        }),\n+      ]).split(\"\\n\")[1];\n+      expect(row).toBe(`'${text},'${text},238.00,'${text}`);\n+    },\n+  );\n+\n+  it(\"does not prefix a negative amount\", () => {\n+    const credit = invoice({\n+      lines: [{ description: \"Credit\", quantity: 1, unitPrice: -5 }],\n+      taxRate: 0,\n+    });\n+    expect(toCsv([credit])).toContain(\"2026-001,-0.05,open\\n\");\n+  });\n+\n+  it(\"prefixes before quoting\", () => {\n+    expect(\n+      toCsv([invoice({ number: '=HYPERLINK(\"http://x\",\"y\")' })]),\n+    ).toContain(`,\"'=HYPERLINK(\"\"http://x\"\",\"\"y\"\")\",`);\n+  });\n+\n+  it(\"leaves trigger characters inside text unchanged\", () => {\n+    expect(toCsv([invoice({ number: \"A=1+2-3@4\\t5\" })])).toContain(\n+      \",A=1+2-3@4\\t5,\",\n+    );\n   });\n });\ndiff --git a/src/csv.ts b/src/csv.ts\nindex 2f41739..45301ed 100644\n--- a/src/csv.ts\n+++ b/src/csv.ts\n@@ -7,8 +7,20 @@ function cell(value: string): string {\n   return /[\",\\n]/.test(value) ? `\"${value.replace(/\"/g, '\"\"')}\"` : value;\n }\n \n+/** Leading `'` keeps spreadsheets from running the text as a formula. */\n+function textCell(value: string): string {\n+  return cell(/^[=+\\-@\\t]/.test(value) ? `'${value}` : value);\n+}\n+\n /** CSV with header `date,number,amount,status`; amount is the invoice total. */\n export function toCsv(invoices: Invoice[]): string {\n-  const rows = invoices.map((i) => [i.date, i.number, formatCents(total(i)), i.status].map(cell).join(\",\"));\n+  const rows = invoices.map((i) =>\n+    [\n+      textCell(i.date),\n+      textCell(i.number),\n+      cell(formatCents(total(i))),\n+      textCell(i.status),\n+    ].join(\",\"),\n+  );\n   return [HEADER, ...rows].join(\"\\n\") + \"\\n\";\n }\n"
+}
