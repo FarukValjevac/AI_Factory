@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { defaultRegister } from "../../.claude/hooks/lib/home.mjs";
 import { addProject, jobStats, loadRegister, registerFile, setProject, type Project } from "./register.js";
 
 const base: Project = { name: "sharexp", repo: "me/sharexp", status: "planned", started: "2026-12-18" };
@@ -54,8 +55,10 @@ describe("project register", () => {
     expect(jobStats({ ...base, name: "missing" }, env)).toBeUndefined();
   });
 
-  it("uses FACTORY_REGISTER when set", () => {
-    expect(registerFile("/r", {})).toBe(join("/r", "factory", "projects.yml"));
-    expect(registerFile("/r", { FACTORY_REGISTER: "/x/projects.yml" })).toBe("/x/projects.yml");
+  it("lives next to the homes, or where FACTORY_REGISTER says, also for the hooks", () => {
+    for (const env of [{}, { FACTORY_HOMES: "/h/projects" }, { FACTORY_REGISTER: "/x/projects.yml" }])
+      expect(defaultRegister(env)).toBe(registerFile(env));
+    expect(registerFile({ FACTORY_HOMES: "/h/projects" })).toBe(join("/h", "projects.yml"));
+    expect(registerFile({ FACTORY_REGISTER: "/x/projects.yml" })).toBe("/x/projects.yml");
   });
 });

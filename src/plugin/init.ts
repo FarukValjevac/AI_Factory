@@ -17,7 +17,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { addProject, loadRegister } from "../projects/register.js";
 import { refreshHome } from "./refresh.js";
 
@@ -33,7 +33,7 @@ export interface InitReport {
   kept: string[];
   /** Newer factory defaults a kept home took over: see refreshHome. */
   updated: string[];
-  /** What happened with the project register (factory/projects.yml): see registerTarget. */
+  /** What happened with the project register (projects.yml next to the homes): see registerTarget. */
   register: string;
   /** What happened with the project skills folder: see linkSkills. */
   skills: string;
@@ -115,11 +115,10 @@ export function registerTarget(target: string, reg?: RegisterTarget): string {
     const known = loadRegister(reg.file).find((p) => p.repo.toLowerCase() === repo.toLowerCase());
     if (known) return `already registered as ${known.name}`;
     const name = repo.split("/")[1] ?? basename(target);
-    // Relative to the register, so the committed file holds no local home path.
     addProject(reg.file, {
       name,
       repo,
-      path: relative(dirname(reg.file), target) || ".",
+      path: target,
       status: "planned",
       started: reg.today,
     });

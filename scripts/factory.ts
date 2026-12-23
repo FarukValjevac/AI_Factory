@@ -236,7 +236,7 @@ const cliFactoryDir = () => factorySource(dirname(fileURLToPath(import.meta.url)
 /** The factory checkout (it holds .claude-plugin/): loaded with --plugin-dir by headless jobs. */
 const factoryRoot = () => dirname(cliFactoryDir());
 const cliPath = () => join(cliFactoryDir(), "bin", "factory.mjs");
-const register = () => registerFile(factoryRoot());
+const register = () => registerFile();
 /** The project's factory home: config, notes, runs, state and decision log, outside the project. */
 const home = factoryHome(root, register());
 
