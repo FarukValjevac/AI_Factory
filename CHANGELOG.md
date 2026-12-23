@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.19.0...v0.20.0) (2026-12-23)
+
+
+### Features
+
+* the factory decides technical questions itself ([#487](https://github.com/FarukValjevac/AI_Factory/issues/487)) ([ada9a2e](https://github.com/FarukValjevac/AI_Factory/commit/ada9a2e251509321180b54c03fb5e029aa2c3a79))
+
 ## [0.19.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.18.3...v0.19.0) (2026-12-23)
 
 
