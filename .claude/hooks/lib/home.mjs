@@ -4,7 +4,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 export function homesBase(env = process.env) {
   return env.FACTORY_HOMES
@@ -50,10 +49,10 @@ function readRegisterEntries(file) {
   return out;
 }
 
-/** The register next to these hooks (the factory checkout's factory/projects.yml), or FACTORY_REGISTER. */
+/** FACTORY_REGISTER, else projects.yml next to the homes; the same as registerFile in src/projects/register.ts. */
 export function defaultRegister(env = process.env) {
   if (env.FACTORY_REGISTER) return resolve(env.FACTORY_REGISTER);
-  return join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "factory", "projects.yml");
+  return join(dirname(homesBase(env)), "projects.yml");
 }
 
 export function projectName(root, registerFile) {

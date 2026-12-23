@@ -134,15 +134,14 @@ describe("factorySource", () => {
 });
 
 describe("registerTarget (via initProject)", () => {
-  it("registers once, with a path relative to the register", () => {
+  it("registers once, with its path, and creates the register", () => {
     const dir = mkdtempSync(join(tmpdir(), "init-reg-"));
     const target = join(dir, "app");
     mkdirSync(target);
     const file = join(dir, "factory", "projects.yml");
-    mkdirSync(join(dir, "factory"));
     const reg = { file, repo: "me/app", today: "2026-12-18" };
     expect(initProject(source, target, reg).register).toMatch(/^registered as app/);
-    expect(readFileSync(file, "utf8")).toContain("path: ../app");
+    expect(readFileSync(file, "utf8")).toContain(`path: ${target}`);
     expect(initProject(source, target, reg).register).toBe("already registered as app");
   });
 

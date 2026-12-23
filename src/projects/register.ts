@@ -1,7 +1,7 @@
 // The project register: every project the factory works on, with its state. The file holds what only the
 // owner knows (status, milestone); live numbers come from each project's job ledger and from GitHub.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { parseDocument, YAMLMap, YAMLSeq } from "yaml";
 import { z } from "zod";
 import { readLedger, type JobStatus } from "../jobs/job.js";
@@ -54,6 +54,7 @@ export function addProject(file: string, project: Project): void {
   const clean = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined));
   (seq as YAMLSeq).flow = false;
   (seq as YAMLSeq).add(doc.createNode(clean));
+  mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, doc.toString());
 }
 
@@ -94,7 +95,7 @@ export function jobStats(project: Project, env: NodeJS.ProcessEnv = process.env)
   };
 }
 
-/** The register file: FACTORY_REGISTER if set, else factory/projects.yml in this repo. */
-export function registerFile(root: string, env: NodeJS.ProcessEnv = process.env): string {
-  return env.FACTORY_REGISTER ? resolve(env.FACTORY_REGISTER) : join(root, "factory", "projects.yml");
+/** The register file: FACTORY_REGISTER if set, else projects.yml next to the homes, so a plugin update keeps it. */
+export function registerFile(env: NodeJS.ProcessEnv = process.env): string {
+  return env.FACTORY_REGISTER ? resolve(env.FACTORY_REGISTER) : join(dirname(homesBase(env)), "projects.yml");
 }
