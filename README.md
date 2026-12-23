@@ -56,15 +56,15 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 
 ### Quality and safety
 
-| Feature                       | What it does                                                                                                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Learns every week**         | On the owner's machine every Monday: the Agent Coach turns the week's failures into fix pull requests, the Context Gardener removes stale or duplicate context. Neither merges. |
-| **Eval gate**                 | A change to an agent or a skill needs an eval run no worse than the baseline, and the owner's approval, before it merges.                                                       |
-| **Invisible factory**         | Nothing of the factory goes into the projects it builds (files, commits, branches, issues, pull requests); a hook refuses it.                                                   |
-| **Guards as code**            | Hooks block commits and pushes on the default branch, force pushes, and reading secrets.                                                                                        |
-| **Guards a job cannot touch** | In a container the job's hooks and policy are mounted read-only and the factory belongs to another user; a CI test shows a job that tries to edit them fails.                   |
-| **Project register**          | Every project with its status, milestone, jobs, spend and open pull requests.                                                                                                   |
-| **State database**            | Jobs, costs and decisions of every project in one SQLite file, imported from each home's files: `db summary` for a cross-project view, `db backup` for a copy.                  |
+| Feature                       | What it does                                                                                                                                                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Learns every week**         | On the owner's machine once a week, in the background when the factory starts: the Agent Coach turns the week's failures into fix pull requests, the Context Gardener removes stale or duplicate context. Neither merges. |
+| **Eval gate**                 | A change to an agent or a skill needs an eval run no worse than the baseline, and the owner's approval, before it merges.                                                                                                 |
+| **Invisible factory**         | Nothing of the factory goes into the projects it builds (files, commits, branches, issues, pull requests); a hook refuses it.                                                                                             |
+| **Guards as code**            | Hooks block commits and pushes on the default branch, force pushes, and reading secrets.                                                                                                                                  |
+| **Guards a job cannot touch** | In a container the job's hooks and policy are mounted read-only and the factory belongs to another user; a CI test shows a job that tries to edit them fails.                                                             |
+| **Project register**          | Every project with its status, milestone, jobs, spend and open pull requests.                                                                                                                                             |
+| **State database**            | Jobs, costs and decisions of every project in one SQLite file, imported from each home's files: `db summary` for a cross-project view, `db backup` for a copy.                                                            |
 
 ## Proof
 
