@@ -37,7 +37,7 @@ describe("the SessionStart hook", () => {
     const without = run("/nonexistent");
     expect(without.status).toBe(0);
     expect((JSON.parse(without.stdout) as { systemMessage: string }).systemMessage).toMatch(
-      /Node\.js 22 or newer.*guards are NOT running/,
+      /Node\.js 22\.13 or newer.*guards are NOT running/,
     );
     expect(run(process.env.PATH ?? "").stdout).toBe("");
   });

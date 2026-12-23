@@ -89,7 +89,7 @@ On macOS or Linux you need:
 | Tool                                   | Version         | Why                                                                                                           |
 | -------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
 | [Claude Code](https://code.claude.com) | current         | Runs the agents. Logged in with your subscription                                                             |
-| [Node.js](https://nodejs.org)          | 22 or newer     | Runs the factory and its safety guards. Claude Code does not bring it along                                   |
+| [Node.js](https://nodejs.org)          | 22.13 or newer  | Runs the factory and its safety guards. Claude Code does not bring it along                                   |
 | [GitHub CLI](https://cli.github.com)   | 2.72 or newer   | Reads issues, opens pull requests. Logged in with `gh auth login`. Some Linux distributions ship an older one |
 | Git                                    | any current one | Your project is a Git repository with a GitHub remote named `origin`                                          |
 
@@ -124,7 +124,7 @@ ai-factory --project <path> kickoff        # answer the kickoff questions
 ai-factory --project <path> run-issue <n>  # work issue <n> headless
 ```
 
-**From source**, to contribute (Node.js ≥ 22):
+**From source**, to contribute (Node.js ≥ 22.13):
 
 ```sh
 git clone https://github.com/FarukValjevac/AI_Factory && cd AI_Factory

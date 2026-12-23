@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e 'process.exit(process.versions.node.split(\".\")[0] < 22 ? 1 : 0)' 2>/dev/null || echo '{\"systemMessage\":\"AI Factory needs Node.js 22 or newer, and this session cannot find it: the safety guards are NOT running. Install it from https://nodejs.org, then restart the session.\"}'"
+            "command": "node -e 'require(\"node:sqlite\")' 2>/dev/null || echo '{\"systemMessage\":\"AI Factory needs Node.js 22.13 or newer, and this session cannot find it: the safety guards are NOT running. Install it from https://nodejs.org, then restart the session.\"}'"
           }
         ]
       }

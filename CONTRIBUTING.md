@@ -34,7 +34,7 @@ Issues labelled `User Story` group the issues of one stage on the roadmap; work 
 
 ## Development loop
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+You need [Node.js](https://nodejs.org) 22.13 or newer.
 
 ```sh
 git clone https://github.com/FarukValjevac/AI_Factory
