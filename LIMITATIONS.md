@@ -22,4 +22,4 @@ What the AI Factory cannot do yet, stated plainly. Where it is going is in [ROAD
 
 ## The repository itself
 
-- **The weekly Coach and Gardener run only on the owner's machine.** `factory schedule install` runs them every Monday on the owner's Mac (first scheduled run on 2026-12-21). Their GitHub workflow schedules stay off, so they never use the maintainer's plan from CI unasked.
+- **The weekly Coach and Gardener run only on the owner's machine.** After `factory schedule install` they start in the background when the factory is used and the last run is a week old (first run on 2026-12-21). Their GitHub workflow schedules stay off, so they never use the maintainer's plan from CI unasked.

@@ -26,8 +26,8 @@
 //   npm run factory -- audit --skip           the owner skips the audit of existing code; jobs may start
 //   npm run factory -- acceptance [--ref r] [--base b] [--all]   hidden scenarios touched by r (default HEAD) since
 //                                             b (default main); exit 0 pass or none, 9 fail
-//   npm run factory -- schedule [install|remove|status]  weekly Coach + Gardener on this machine (launchd on macOS,
-//                                             else a crontab line to add), Mondays 07:00
+//   npm run factory -- schedule [install|remove|status]  weekly Coach + Gardener on this machine: `work` and
+//                                             `lead-prompt` start them in the background when the last run is a week old
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 //   npm run factory -- kickoff [--list]       settle the project's formalities with the owner (Telegram); --list only prints the open ones
 //   npm run factory -- kickoff-answer <id> <answer>  record one kickoff answer given in the session
@@ -112,7 +112,15 @@ import {
 } from "../src/audit/report.js";
 import { changedFiles, holdoutDir, loadAcceptance, runAcceptance } from "../src/acceptance/acceptance.js";
 
-import { protectedFolderWarning, WEEKLY_LABEL, weeklyCron, weeklyPlist } from "../src/schedule/weekly.js";
+import {
+  claimWeeklyRun,
+  REPORTED_FAILURE,
+  setWeeklyCheckout,
+  weeklyCommand,
+  weeklyDir,
+  weeklyLog,
+  weeklyState,
+} from "../src/schedule/weekly.js";
 import { closeQuestion, openQuestion, type WatchProject } from "../src/watchdog/watchdog.js";
 import { loadActivation } from "../src/config/activation.js";
 import {
@@ -238,6 +246,7 @@ if (command === "work" || command === "lead-prompt") {
     console.error(
       `Note: this session runs version ${FACTORY_VERSION}, ${newer} is installed. Tell the owner once: restart the session (/exit, then claude --continue) to use it.`,
     );
+  if (!process.env.FACTORY_HEADLESS) startWeeklyRun();
 }
 
 /** The home's config, or a clear stop when `factory init` has not run for this project. */
@@ -308,6 +317,31 @@ function claudeHeadless(a: string[], env: Record<string, string>): string {
       stdio: ["ignore", "pipe", "inherit"],
     }).stdout ?? ""
   );
+}
+
+/** Starts the Coach and Gardener in the background when a week has passed (src/schedule/weekly.ts). */
+function startWeeklyRun(): void {
+  const dir = weeklyDir();
+  if (weeklyState(dir, new Date()).missing)
+    console.error(
+      "Note: the weekly Coach cannot run, its checkout is gone. Tell the owner: factory schedule status",
+    );
+  const run = claimWeeklyRun(dir, new Date());
+  if (!run) return;
+  // This session's project and home are not the run's.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([k]) => !/^(FACTORY_(HOME|CLI|POLICY_ROOT|PINNED_HOOKS)|CLAUDE_PROJECT_DIR)$/.test(k),
+    ),
+  );
+  const log = openSync(weeklyLog(dir), "a", 0o600);
+  spawn("/bin/sh", ["-c", weeklyCommand(process.execPath, run.checkout, run.days, weeklyLog(dir))], {
+    cwd: run.checkout,
+    env,
+    detached: true,
+    stdio: ["ignore", log, log],
+  }).unref();
+  closeSync(log);
 }
 
 /** The Coach's input: failed evals, red CI, review blockers and owner overrides of the last `days` days. */
@@ -1350,7 +1384,7 @@ switch (command) {
     });
     await Promise.allSettled(pending);
     out(result);
-    process.exit(result.status === "failed" ? 1 : 0);
+    process.exit(result.status === "failed" ? REPORTED_FAILURE : 0);
     break;
   }
   case "selfcheck": {
@@ -1461,53 +1495,32 @@ switch (command) {
   }
   case "schedule": {
     const action = args[0] ?? "status";
-    const logDir = join(homedir(), ".local", "state", "ai-factory", "weekly");
-    const schedule = {
-      node: process.execPath,
-      cli: cliPath(),
-      project: factoryRoot(),
-      path: process.env.PATH ?? "/usr/bin:/bin",
-      logDir,
-    };
-    const plist = join(homedir(), "Library", "LaunchAgents", `${WEEKLY_LABEL}.plist`);
-    const domain = `gui/${process.getuid?.() ?? 0}`;
-    const warning = protectedFolderWarning(schedule.project, homedir(), schedule.node, process.platform);
-    if (warning && action !== "remove") console.error(`warning: ${warning}`);
-    const launchctl = (...a: string[]) => spawnSync("launchctl", a, { encoding: "utf8" });
-    if (process.platform !== "darwin") {
-      console.log(`Add this line with \`crontab -e\`:\n${weeklyCron(schedule)}`);
-      break;
+    const dir = weeklyDir();
+    if (process.platform === "darwin" && action !== "status") {
+      // Up to 0.18 a launchd timer started the run: take it away, or there would be two.
+      const label = "com.ai-factory.weekly";
+      const plist = join(homedir(), "Library", "LaunchAgents", `${label}.plist`);
+      if (existsSync(plist)) {
+        spawnSync("launchctl", ["bootout", `gui/${process.getuid?.() ?? 0}/${label}`]);
+        rmSync(plist);
+      }
     }
     if (action === "install") {
-      mkdirSync(logDir, { recursive: true });
-      mkdirSync(dirname(plist), { recursive: true });
-      writeFileSync(plist, weeklyPlist(schedule));
-      launchctl("bootout", `${domain}/${WEEKLY_LABEL}`);
-      const r = launchctl("bootstrap", domain, plist);
-      if (r.status !== 0) {
-        console.error(`launchctl bootstrap failed: ${r.stderr.trim()}`);
-        process.exit(1);
+      if (!existsSync(join(factoryRoot(), ".git"))) {
+        console.error(
+          "schedule install: run it from a checkout of the factory; its fixes become pull requests there",
+        );
+        process.exit(2);
       }
-      out({
-        status: "installed",
-        plist,
-        log: join(logDir, "weekly.log"),
-        when: "Mondays 07:00 local time",
-        warning,
-      });
-    } else if (action === "remove") {
-      launchctl("bootout", `${domain}/${WEEKLY_LABEL}`);
-      rmSync(plist, { force: true });
-      out({ status: "removed" });
-    } else {
-      const loaded = launchctl("print", `${domain}/${WEEKLY_LABEL}`).status === 0;
-      out({
-        status: loaded ? "installed" : "not_installed",
-        plist,
-        log: join(logDir, "weekly.log"),
-        warning,
-      });
-    }
+      setWeeklyCheckout(dir, factoryRoot());
+    } else if (action === "remove") setWeeklyCheckout(dir, "");
+    const state = weeklyState(dir, new Date());
+    out({
+      status: !state.checkout ? "off" : state.missing ? "checkout_missing" : "on",
+      ...state,
+      when: "in the background when the factory starts and the last run is 7 days old",
+      log: weeklyLog(dir),
+    });
     break;
   }
   case "preview": {
