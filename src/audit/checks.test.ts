@@ -67,6 +67,25 @@ describe("runChecks", () => {
   });
 });
 
+describe("files for coding agents", () => {
+  const check = (files: Record<string, string>) =>
+    runChecks(repo(files)).checks.find((c) => c.id === "agent-context");
+  const rule = "- Always run the linter before you open a pull request";
+
+  it("reports a file that is too long and a rule that is said twice", () => {
+    const r = check({ "AGENTS.md": `${rule}\n${"word ".repeat(1600)}`, "app/CLAUDE.md": `${rule}\n` });
+    expect(r?.status).toBe("fail");
+    expect(r?.detail).toMatch(/AGENTS\.md has 16\d\d words/);
+    expect(r?.detail).toMatch(/said twice: "Always run the linter/);
+  });
+
+  it("passes short files, and does not read other documents", () => {
+    expect(check({ "AGENTS.md": rule, "README.md": `${rule}\n${"word ".repeat(1600)}` })?.status).toBe(
+      "pass",
+    );
+  });
+});
+
 describe("npm reports", () => {
   it("fails the audit only on high or critical findings", () => {
     const out = (v: object) => ({

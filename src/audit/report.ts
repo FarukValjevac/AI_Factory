@@ -32,6 +32,11 @@ const CHECK_WEIGHT: Record<string, { title: string; impact: Finding["impact"]; e
     licence: { title: "No licence", impact: "medium", effort: "small" },
     readme: { title: "README lacks setup instructions", impact: "low", effort: "small" },
     "agent-instructions": { title: "No AGENTS.md for coding agents", impact: "low", effort: "small" },
+    "agent-context": {
+      title: "Files for coding agents are too long or repeat each other",
+      impact: "medium",
+      effort: "small",
+    },
   };
 
 /** Failed checks a project cannot do without: ranked first, never set aside as intentional or declined. */
