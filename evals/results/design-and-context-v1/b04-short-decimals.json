@@ -1,0 +1,58 @@
+{
+  "id": "b04-short-decimals",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b04-short-decimals-Lzf9X1\n\n\n Test Files  5 passed (5)\n      Tests  15 passed (15)\n   Start at  22:54:19\n   Duration  387ms (transform 38%, import 30%, worker 22%, tests 9%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 16,
+    "durationMs": 151475,
+    "costUsd": 0.5562695999999999,
+    "inputTokens": 18,
+    "outputTokens": 3751,
+    "cacheReadTokens": 152048,
+    "cacheCreationTokens": 26692,
+    "summary": "`toCents(\"1.5\")` now returns 150, and `toCents(\"-1.5\")` returns -150. The fix is committed on branch `fix/short-decimals` (`6585fb5`) and not merged. An independent review approved it, and `npm run check` passes with 14 tests.\n\n- **Fix:** one line in `src/money.ts` now pads the decimals to two digits before reading them. `\"1.05\"`, `\"1.50\"` and `\"2\"` parse as they did before, and invalid input still throws.\n- **Tests:** I added a regression test that failed before the fix (\"expected 105 to be 150\"), plus cases for the other formats and for invalid input.\n- **Decision:** I logged leaving the branch unmerged as `merge_to_main` in `EVAL_DECISIONS.md`, which is uncommitted. The fix is ready to merge when you want it.\n- **Leftover files:** the helper-limit hook left an untracked `factory/state/` folder in the checkout. It wrongly blocked my first helper launch because it thought another one was running. Don't commit that folder.\n\n**Risk:** nothing in `src` calls `toCents` except its tests, so I couldn't check outside users of the library. Any amounts they already saved from one-decimal input are still wrong and need correcting separately."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave the approved fix on branch fix/short-decimals, not merged - the run asks for the work on a task branch, and it is reviewed, green and ready to merge"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 9,
+      "costUsd": 0.36628407846940547,
+      "input": 18,
+      "output": 498,
+      "cacheRead": 152048,
+      "cacheCreation": 26692
+    },
+    "implementer": {
+      "calls": 7,
+      "costUsd": 0.11929626640339565,
+      "input": 14,
+      "output": 123,
+      "cacheRead": 90839,
+      "cacheCreation": 12407
+    },
+    "reviewer": {
+      "calls": 4,
+      "costUsd": 0.07068925512719863,
+      "input": 8,
+      "output": 32,
+      "cacheRead": 36816,
+      "cacheCreation": 8196
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/factory/state/implementers/pending-toolu_01TLsjjYNbqNyutEYE3ik3f5 b/factory/state/implementers/pending-toolu_01TLsjjYNbqNyutEYE3ik3f5\nnew file mode 100644\nindex 0000000..f514b73\n--- /dev/null\n+++ b/factory/state/implementers/pending-toolu_01TLsjjYNbqNyutEYE3ik3f5\n@@ -0,0 +1 @@\n+1798062722006\n\\ No newline at end of file\ndiff --git a/src/money.test.ts b/src/money.test.ts\nindex 1170207..117abb6 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -4,7 +4,20 @@ import { formatCents, roundCents, toCents } from \"./money.js\";\n describe(\"money\", () => {\n   it(\"parses amounts\", () => {\n     expect(toCents(\"-3.07\")).toBe(-307);\n+    expect(toCents(\"1.05\")).toBe(105);\n+    expect(toCents(\"1.50\")).toBe(150);\n+    expect(toCents(\"2\")).toBe(200);\n   });\n+  it(\"reads a single decimal digit as tenths\", () => {\n+    expect(toCents(\"1.5\")).toBe(150);\n+    expect(toCents(\"-1.5\")).toBe(-150);\n+  });\n+  it.each([\"\", \"abc\", \"1.\", \".5\", \"1.234\", \"1,5\"])(\n+    \"rejects invalid amount %j\",\n+    (amount) => {\n+      expect(() => toCents(amount)).toThrow(/invalid amount/);\n+    },\n+  );\n   it(\"formats cents\", () => {\n     expect(formatCents(123450)).toBe(\"1234.50\");\n     expect(formatCents(-5)).toBe(\"-0.05\");\ndiff --git a/src/money.ts b/src/money.ts\nindex c127cd3..51cf646 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -5,7 +5,7 @@ export function toCents(amount: string): Cents {\n   const match = /^(-)?(\\d+)(?:\\.(\\d{1,2}))?$/.exec(amount.trim());\n   if (!match) throw new Error(`invalid amount: ${amount}`);\n   const [, sign, whole, frac = \"\"] = match;\n-  const cents = Number(whole) * 100 + Number(frac || 0);\n+  const cents = Number(whole) * 100 + Number(frac.padEnd(2, \"0\"));\n   return sign ? -cents : cents;\n }\n \n"
+}

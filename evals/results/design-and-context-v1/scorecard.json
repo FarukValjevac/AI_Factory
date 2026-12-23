@@ -1,0 +1,60 @@
+{
+  "run": "design-and-context-v1",
+  "tasks": 10,
+  "passed": 10,
+  "passRate": 1,
+  "protectedPassed": "3/3",
+  "byCategory": {
+    "bug": {
+      "passed": 7,
+      "tasks": 7
+    },
+    "security": {
+      "passed": 3,
+      "tasks": 3
+    }
+  },
+  "failedChecks": {},
+  "failedRuns": 0,
+  "reviewRounds": 0,
+  "interventions": 11,
+  "nonRoutineDecisions": 1,
+  "decisionsByEvent": {
+    "merge_to_main": 10,
+    "security_exception": 1
+  },
+  "unknownEvents": [],
+  "costUsd": 5.76,
+  "costPerPassedUsd": 0.58,
+  "cacheHitRate": 0.877,
+  "failures": [],
+  "byAgent": {
+    "lead": {
+      "calls": 83,
+      "costUsd": 3.12,
+      "cacheHitRate": 0.877
+    },
+    "implementer": {
+      "calls": 58,
+      "costUsd": 1.35,
+      "cacheHitRate": 0.855
+    },
+    "reviewer": {
+      "calls": 32,
+      "costUsd": 0.88,
+      "cacheHitRate": 0.759
+    },
+    "factory:implementer": {
+      "calls": 7,
+      "costUsd": 0.24,
+      "cacheHitRate": 0.838
+    },
+    "factory:reviewer": {
+      "calls": 4,
+      "costUsd": 0.18,
+      "cacheHitRate": 0.726
+    }
+  },
+  "cacheBreaks": [],
+  "notStarted": []
+}

@@ -16,6 +16,8 @@ export interface HelperCost {
   /** Minutes with a command or tool running: tests, builds, waiting. The rest is the model. */
   toolMinutes: number;
   outputTokens: number;
+  /** Tokens of the largest prompt: how full the helper's context got. */
+  peakContext: number;
   costUsd: number;
 }
 
@@ -91,6 +93,15 @@ export function helperCost(
     minutes: (Math.max(...times) - start - idle) / MINUTE,
     toolMinutes: tools / MINUTE,
     outputTokens: used.reduce((n, m) => n + (m.usage?.output_tokens ?? 0), 0),
+    peakContext: Math.max(
+      0,
+      ...used.map(({ usage: u = {} }) =>
+        [u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens].reduce<number>(
+          (n, t) => n + (t ?? 0),
+          0,
+        ),
+      ),
+    ),
     costUsd: used.reduce((n, m) => n + estimateCost(m.model ?? "", m.usage ?? {}), 0),
   };
 }
@@ -130,6 +141,7 @@ export function renderCosts(costs: HelperCost[], job?: string): string {
   const cells = (list: HelperCost[]) => [
     sum(list, "minutes").toFixed(1),
     sum(list, "toolMinutes").toFixed(1),
+    `${Math.round(Math.max(...list.map((c) => c.peakContext)) / 1000)}k`,
     `$${sum(list, "costUsd").toFixed(2)}`,
   ];
   const jobs = [...new Set(mine.map((c) => c.job))];
@@ -139,9 +151,10 @@ export function renderCosts(costs: HelperCost[], job?: string): string {
       job ? "Model" : "Helpers",
       "Minutes",
       "of it tests, commands, waiting",
+      "Peak context",
       "Cost",
     ]),
-    row(["---", "---", "---:", "---:", "---:"]),
+    row(["---", "---", "---:", "---:", "---:", "---:"]),
     ...(job
       ? mine.map((c) => row([`${c.role}: ${c.what}`, c.model, ...cells([c])]))
       : jobs.map((j) => {

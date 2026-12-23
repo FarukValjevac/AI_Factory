@@ -31,7 +31,14 @@ it("counts a call once, side-by-side tools once, and finds the job", () => {
     { agentType: "factory:reviewer" },
     jobs,
   );
-  expect(c).toMatchObject({ job: "97", role: "reviewer", minutes: 3, toolMinutes: 2, outputTokens: 100_000 });
+  expect(c).toMatchObject({
+    job: "97",
+    role: "reviewer",
+    minutes: 3,
+    toolMinutes: 2,
+    outputTokens: 100_000,
+    peakContext: 1_000_000,
+  });
   expect(c?.costUsd).toBeCloseTo(6);
 });
 
@@ -48,7 +55,7 @@ it("leaves out helpers of no job or another project", () => {
 it("adds up per job and per helper", () => {
   const c = helperCost(log(`${jobs}/97 x`), { description: "Review" }, jobs)!;
   expect(renderCosts([c, { ...c, job: "98" }])).toMatch(
-    /\| 97 \| 1 \| 3\.0 \| 2\.0 \| \$6\.00 \|[\s\S]*Total \| 2 \| 6\.0/,
+    /\| 97 \| 1 \| 3\.0 \| 2\.0 \| 1000k \| \$6\.00 \|[\s\S]*Total \| 2 \| 6\.0/,
   );
   expect(renderCosts([c], "97")).toContain("| helper: Review | claude-opus-5-6 |");
   expect(renderCosts([c], "5")).toBe("No helpers found for job 5.");

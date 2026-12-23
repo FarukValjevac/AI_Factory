@@ -67,9 +67,29 @@ const withoutFileCommands = (cmd) =>
     /^\s*(?:rm|ls|cd|mkdir|test)\s[^`$<>]*$/.test(c) ? c.replace(HOME_PATH, "") : c,
   );
 
+/**
+ * Job notes are read by every helper of the job, so their length is limited. A note written whole (Write, or a
+ * here-document as the reviewer does) is checked before it exists.
+ */
+const MAX_NOTE_WORDS = 600;
+const NOTE = /\/jobs\/[^/\s"']+\/(?:spec|plan|review)[^/\s"']*\.md$/;
+function checkNote(path, text) {
+  const words = (text.match(/[^\s|]*\w[^\s|]*/g) ?? []).length;
+  if (!NOTE.test(path) || words <= MAX_NOTE_WORDS) return;
+  process.stderr.write(
+    `Blocked: this note has ${words} words, the limit is ${MAX_NOTE_WORDS}, because every helper reads it. Keep what ` +
+      "the next one must act on: criteria, decisions, open findings. Leave out what is fine, reasoning and output.\n",
+  );
+  process.exit(2);
+}
+
 const tool = input.tool_name;
 if (tool === "Bash") {
   const cmd = expandVariables(String(input.tool_input?.command ?? ""));
+  for (const [, before, , , after, body] of cmd.matchAll(
+    /^(.*)<<-?\s*(["']?)(\w+)\2([^\n]*)\n([\s\S]*?)\n\s*\3(?=\n|$)/gm,
+  ))
+    checkNote(/>\s*["']?([^\s"'<>]+\.md)/.exec(before + after)?.[1] ?? "", body);
   if (!WRITES_TEXT.test(cmd)) process.exit(0);
   if (inHome(cwd) || isFactoryRepo(projectRoot(existingDir(cwd)))) process.exit(0);
   // Message files count by their content; their paths (often in a factory home) do not.
@@ -108,6 +128,7 @@ if (tool === "Bash") {
   const file = String(ti.file_path ?? ti.notebook_path ?? "");
   if (!file) process.exit(0);
   const path = real(resolve(cwd, file));
+  checkNote(path, String(ti.content ?? ""));
   if (inHome(path) || inClaude(path)) process.exit(0);
   const root = projectRoot(existingDir(dirname(path)));
   if (isFactoryRepo(root) || !isInside(root, path)) process.exit(0);

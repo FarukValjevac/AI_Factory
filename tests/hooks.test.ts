@@ -626,6 +626,21 @@ describe("guard-hygiene: the factory stays invisible in a project", () => {
     expect(pr(`S=${dir} `, "$S/ok.md")).toBe(2);
   });
 
+  it("keeps job notes short, however they are written", () => {
+    const dir = join(mkdtempSync(join(tmpdir(), "fh-")), "jobs", "7");
+    const words = (n: number) => Array(n).fill("word").join(" ");
+    const cat = (name: string, n: number) =>
+      bash(`D=${dir}\ncat > "$D/${name}" <<'EOF'\n${words(n)}\nEOF\necho done`);
+    expect(cat("review-1.md", 700).status).toBe(2);
+    expect(cat("review-1.md", 700).stderr).toMatch(/700 words, the limit is 600/);
+    expect(bash(`cat <<EOF > ${dir}/spec.md\n${words(700)}\nEOF`).status).toBe(2);
+    expect(cat("review-1.md", 500).status).toBe(0);
+    expect(cat("evidence.md", 700).status).toBe(0);
+    expect(write(join(dir, "plan.md"), words(700)).status).toBe(2);
+    expect(write(join(dir, "plan.md"), `| ${words(500)} | --- | --- |`).status).toBe(0);
+    expect(write(join(project, "docs", "plan.md"), words(700)).status).toBe(0);
+  });
+
   it("does not take a gh api field for a message file", () => {
     const link =
       'gh issue create --title "Add login" --body "Part of #4"; gh api x/sub_issues -F sub_issue_id=$id';

@@ -1,6 +1,6 @@
 // `factory init`: gives a project its factory home (src/projects/home.ts) with the policy files, templates and
 // golden examples, and registers the project. Nothing of the factory is written into the project (lesson 42):
-// the only project change is the neutral skills/ folder that .claude/skills links to.
+// the only project change is the .claude/skills link, when the project has a skills/ folder.
 // Existing files in the home are never overwritten: the project's own versions win.
 // `factory migrate-out`: moves what older versions put into a project (factory/, .factory/, docs/decisions/) into
 // its home, verifies the copies, and lists what the operator removes from the repository.
@@ -83,13 +83,10 @@ export function setAgent(home: string, agent?: string): string {
   return `set to ${agent}`;
 }
 
-const SKILLS_README =
-  "# Project skills\n\nOne folder per skill with a SKILL.md. `.claude/skills` links here, so Claude Code loads them,\n" +
-  "and they can be edited here in sessions that may not write inside `.claude/`.\n";
-
 /**
  * Project skills live in `skills/`, and `.claude/skills` is a symlink to it: Claude Code refuses Write/Edit inside
- * `.claude/` in headless runs, even with allow rules, so a job could not create or improve a skill otherwise.
+ * `.claude/` in headless runs, even with allow rules, so a job could not improve a skill otherwise. A project without
+ * skills gets neither.
  */
 export function linkSkills(target: string): string {
   const link = join(target, ".claude", "skills");
@@ -103,8 +100,7 @@ export function linkSkills(target: string): string {
   if (existing?.isSymbolicLink()) return "kept: .claude/skills already links to a folder";
   if (existing)
     return "not linked: .claude/skills is a real folder; move it to skills/ and link it (ln -s ../skills .claude/skills) so jobs can edit skills";
-  mkdirSync(dir, { recursive: true });
-  if (!existsSync(join(dir, "README.md"))) writeFileSync(join(dir, "README.md"), SKILLS_README);
+  if (!existsSync(dir)) return "none: the project has no skills/ folder";
   mkdirSync(join(target, ".claude"), { recursive: true });
   symlinkSync("../skills", link, "dir");
   return "linked: .claude/skills -> ../skills";
@@ -232,6 +228,6 @@ export function migrateOut(target: string, home: string): MigrateReport {
   }
   const readme = join(target, "skills", "README.md");
   if (existsSync(readme) && /headless jobs|factory/i.test(readFileSync(readme, "utf8")))
-    report.edit.push(`skills/README.md: replace with neutral text (\`factory init\` writes it when missing)`);
+    report.edit.push(`skills/README.md: delete it, or replace it with neutral text`);
   return report;
 }

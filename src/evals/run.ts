@@ -46,7 +46,7 @@ export interface TaskResult {
   usage: RunUsage;
   interventions: number;
   decisions: string[];
-  /** Review files the Reviewer wrote in the job folder (review-<n>.md). */
+  /** Review rounds, from the Reviewer's files in the job folder (review-<task>.md). */
   reviewRounds: number;
   /** Cost and tokens per role, from the per-call usage log. */
   byAgent: Record<string, AgentTotals>;
@@ -221,7 +221,10 @@ export function runTask(
       usage,
       interventions: decisions.length,
       decisions,
-      reviewRounds: globSync("factory/jobs/*/review-*.md", { cwd: work }).length,
+      // One file per task, which names its round; older files are one per round.
+      reviewRounds: globSync("factory/jobs/*/review-*.md", { cwd: work })
+        .map((f) => Number(/^Round: (\d+)/m.exec(readFileSync(join(work, f), "utf8"))?.[1] ?? 1))
+        .reduce((a, b) => a + b, 0),
       byAgent: totalsByAgent(calls),
       cacheBreaks: findCacheBreaks(calls),
       calls,

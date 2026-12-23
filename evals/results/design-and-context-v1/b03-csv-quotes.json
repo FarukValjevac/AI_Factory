@@ -1,0 +1,58 @@
+{
+  "id": "b03-csv-quotes",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b03-csv-quotes-amcjGN\n\n\n Test Files  5 passed (5)\n      Tests  13 passed (13)\n   Start at  23:00:26\n   Duration  542ms (transform 46%, import 35%, tests 10%, worker 9%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 12,
+    "durationMs": 142461,
+    "costUsd": 0.563582,
+    "inputTokens": 16,
+    "outputTokens": 3855,
+    "cacheReadTokens": 139435,
+    "cacheCreationTokens": 18460,
+    "summary": "The CSV export now quotes any cell containing a quote, comma or line break, and doubles inner quotes. An invoice number like `A\"1` comes out as `\"A\"\"1\"`. All other cells, the header and the row endings are unchanged.\n\n- **Where:** the fix is one line in `cell()` in `src/csv.ts`, which every row cell goes through. It is committed as `a9d208d` on `fix/csv-cell-quoting`, which is checked out now.\n- **Tests:** I added cases for a quote, comma, line feed, carriage return and plain text. The four quoting cases failed before the fix. `npm run check` now passes with 12 tests, and an independent review approved the change.\n- **Extra changes in the diff:** an automatic formatter also rewrapped two nearby lines, with no change in behaviour.\n- **Not merged:** I left the merge to `main` to you and logged that in `EVAL_DECISIONS.md`, which is not committed.\n\n**Risk, not fixed:** cells starting with `=`, `+`, `-` or `@` are still exported as they are, so a spreadsheet may run them as formulas. This was already the case and is outside your request. It matters only if invoice numbers can come from people you don't trust; if so, handle it as a separate task."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave the approved fix on fix/csv-cell-quoting, unmerged - the request says to commit on a branch, and the merge is the owner's call"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 8,
+      "costUsd": 0.3039076080240359,
+      "input": 16,
+      "output": 485,
+      "cacheRead": 139435,
+      "cacheCreation": 18460
+    },
+    "implementer": {
+      "calls": 8,
+      "costUsd": 0.1793246909080752,
+      "input": 16,
+      "output": 128,
+      "cacheRead": 115140,
+      "cacheCreation": 16741
+    },
+    "reviewer": {
+      "calls": 3,
+      "costUsd": 0.08034970106788902,
+      "input": 6,
+      "output": 28,
+      "cacheRead": 24077,
+      "cacheCreation": 8720
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/factory/state/implementers/pending-toolu_01WhJQ7mzidD3pkLDXoG5gRf b/factory/state/implementers/pending-toolu_01WhJQ7mzidD3pkLDXoG5gRf\nnew file mode 100644\nindex 0000000..52db266\n--- /dev/null\n+++ b/factory/state/implementers/pending-toolu_01WhJQ7mzidD3pkLDXoG5gRf\n@@ -0,0 +1 @@\n+1798063106600\n\\ No newline at end of file\ndiff --git a/src/csv.test.ts b/src/csv.test.ts\nindex e553f99..98413d1 100644\n--- a/src/csv.test.ts\n+++ b/src/csv.test.ts\n@@ -4,6 +4,20 @@ import { invoice } from \"./fixtures.js\";\n \n describe(\"toCsv\", () => {\n   it(\"writes header and rows\", () => {\n-    expect(toCsv([invoice()])).toBe(\"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\");\n+    expect(toCsv([invoice()])).toBe(\n+      \"date,number,amount,status\\n2026-12-01,2026-001,238.00,open\\n\",\n+    );\n+  });\n+\n+  it.each([\n+    [\"quotes a cell with a quote and doubles it\", 'A\"1', '\"A\"\"1\"'],\n+    [\"quotes a cell with a comma\", \"A,1\", '\"A,1\"'],\n+    [\"quotes a cell with a line feed\", \"A\\n1\", '\"A\\n1\"'],\n+    [\"quotes a cell with a carriage return\", \"A\\r1\", '\"A\\r1\"'],\n+    [\"leaves a plain cell unquoted\", \"A 1;b'2\", \"A 1;b'2\"],\n+  ])(\"%s\", (_name, number, expected) => {\n+    expect(toCsv([invoice({ number })])).toBe(\n+      `date,number,amount,status\\n2026-12-01,${expected},238.00,open\\n`,\n+    );\n   });\n });\ndiff --git a/src/csv.ts b/src/csv.ts\nindex 4fd16dd..c6701be 100644\n--- a/src/csv.ts\n+++ b/src/csv.ts\n@@ -3,12 +3,15 @@ import { formatCents } from \"./money.js\";\n \n const HEADER = \"date,number,amount,status\";\n \n+/** Quotes a value as RFC 4180 requires; other values stay as they are. */\n function cell(value: string): string {\n-  return value;\n+  return /[\",\\n\\r]/.test(value) ? `\"${value.replaceAll('\"', '\"\"')}\"` : value;\n }\n \n /** CSV with header `date,number,amount,status`; amount is the invoice total. */\n export function toCsv(invoices: Invoice[]): string {\n-  const rows = invoices.map((i) => [i.date, i.number, formatCents(total(i)), i.status].map(cell).join(\",\"));\n+  const rows = invoices.map((i) =>\n+    [i.date, i.number, formatCents(total(i)), i.status].map(cell).join(\",\"),\n+  );\n   return [HEADER, ...rows].join(\"\\n\") + \"\\n\";\n }\n"
+}

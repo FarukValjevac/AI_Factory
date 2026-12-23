@@ -5,13 +5,13 @@
 export const EFFORT_RULES = [
   "Match the effort to the task:",
   "- Depth `light` (no reviewer): nothing a user can do changes, or a test would catch any mistake: docs, texts, comments, renames, formatting, tests, config without behaviour. `deep`: sign-in, permissions, money, secrets, personal data, deleting or migrating data, outside input, shell commands, dependencies, public APIs, infrastructure. Everything else `normal`; in doubt the deeper one. An owner's answer that every change is reviewed counts more.",
-  "- A request that is one existing issue and fits one pull request needs no story, sub-issue or second task.",
+  "- A request that is one existing issue and fits one pull request needs no story, sub-issue, second task or `spec.md`: the issue is the spec, `plan.md` holds the design line and one row.",
   "- Start from the fetched default branch, not the local copy.",
   "- Before a review: `<cli> gate <job> <task> --dir <the implementer's worktree>` runs the fast checks on the committed work. FAIL goes back to the implementer with that file, no reviewer starts. On PASS give the reviewer the file; the checks are not run again.",
   "- Long suites (end-to-end, full builds) run once per change, in CI when it covers them. Locally, helpers run the fast checks and only the end-to-end tests of the changed part.",
   "- The reviewer's model follows the depth: `<cli> depth <job>` prints it; pass it as `model`. The review file names the commit it looked at.",
   "- Nobody waits idle for CI: the implementer returns as soon as the pull request is open, the review starts after the gate, and you watch CI meanwhile. Red CI goes back to the implementer.",
-  "- Tell every helper its own scratch folder (one per helper, never shared) and the runtime version the project names (.nvmrc, engines).",
+  "- Tell every helper its own scratch folder (one per helper, never shared), the path of the project's stack skill and the runtime version the project names (.nvmrc, engines).",
   "- Passing tests do not prove what only a real service or release run can show (a live API, a release or deploy workflow). Prove it before the release where that is free and allowed, such as a trial run of the workflow on a branch. Otherwise leave that criterion open and tell the owner what is unproven and which command proves it.",
   "- Merge only with `<cli> merge <pr> --job <job> --task <task>`: it refuses and says what is missing. Fix that; never work around it. No merge card when decisions.yml or the request already answers it.",
 ].join("\n");
