@@ -41,8 +41,7 @@ describe("initProject", () => {
     expect(r.copied).toEqual(INIT_ITEMS);
     expect(existsSync(join(`${target}-home`, "decisions.yml"))).toBe(true);
     expect(existsSync(join(`${target}-home`, "templates", "spec.md"))).toBe(true);
-    expect(files(target)).toEqual([".claude/skills", ".claude/skills/README.md", "skills/README.md"]);
-    expect(readFileSync(join(target, "skills", "README.md"), "utf8")).not.toMatch(/factory|headless|job/i);
+    expect(files(target)).toEqual([]);
   });
 
   it("never overwrites the home's own files and is safe to run twice", () => {
@@ -166,15 +165,20 @@ describe("repoFromRemote", () => {
 });
 
 describe("linkSkills", () => {
-  it("creates skills/ and links .claude/skills to it, once", () => {
+  it("adds nothing to a project without skills", () => {
     const target = mkdtempSync(join(tmpdir(), "init-skills-"));
+    expect(linkSkills(target)).toMatch(/^none/);
+    expect(readdirSync(target)).toEqual([]);
+  });
+
+  it("links .claude/skills to skills/, once", () => {
+    const target = mkdtempSync(join(tmpdir(), "init-skills-"));
+    mkdirSync(join(target, "skills"));
     expect(linkSkills(target)).toMatch(/^linked/);
     expect(lstatSync(join(target, ".claude", "skills")).isSymbolicLink()).toBe(true);
     expect(readlinkSync(join(target, ".claude", "skills"))).toBe("../skills");
-    expect(existsSync(join(target, "skills", "README.md"))).toBe(true);
-    writeFileSync(join(target, "skills", "README.md"), "mine\n");
+    expect(readdirSync(join(target, "skills"))).toEqual([]);
     expect(linkSkills(target)).toMatch(/^kept/);
-    expect(readFileSync(join(target, "skills", "README.md"), "utf8")).toBe("mine\n");
   });
 
   it("leaves a real .claude/skills folder alone and says how to link it", () => {

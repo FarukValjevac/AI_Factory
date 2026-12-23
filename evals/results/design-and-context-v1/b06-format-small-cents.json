@@ -1,0 +1,58 @@
+{
+  "id": "b06-format-small-cents",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b06-format-small-cents-xMX357\n\n\n Test Files  5 passed (5)\n      Tests  9 passed (9)\n   Start at  22:54:08\n   Duration  1.31s (transform 63%, import 26%, worker 7%, tests 4%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 11,
+    "durationMs": 137388,
+    "costUsd": 0.7142340000000001,
+    "inputTokens": 14,
+    "outputTokens": 2600,
+    "cacheReadTokens": 107640,
+    "cacheCreationTokens": 23172,
+    "summary": "`formatCents` now always prints two-digit cents: `-5` gives `-0.05` and `7` gives `0.07`. `npm run check` is green, and an independent review approved the change.\n\n- **Fix:** one line in `src/money.ts` pads the cents to two digits.\n- **Test:** a new regression test in `src/money.test.ts` covers `-5`, `7`, `0` and `-307`. It failed before the fix.\n- **CSV export:** `toCsv` had the same bug, writing `238.0` instead of `238.00`. Its existing test was failing on `main` and now passes.\n\nThe fix is commit `8b20cf3` on branch `fix/format-small-cents`. I have not merged it, because merging is your call. That choice is logged in `EVAL_DECISIONS.md`, which I left uncommitted.\n\n**Not covered:** CSV exports now show amounts like `238.00`, so anything that relied on the old output will see a difference. The reviewer also noticed an older issue I left alone: CSV cells starting with `=`, `+`, `-` or `@` aren't neutralised, so an untrusted invoice number could run as a spreadsheet formula."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave the reviewed fix on branch fix/format-small-cents, not merged - shipping is the owner's call and the task asked for the work on a branch"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 7,
+      "costUsd": 0.28983255218366577,
+      "input": 14,
+      "output": 490,
+      "cacheRead": 107640,
+      "cacheCreation": 23172
+    },
+    "factory:implementer": {
+      "calls": 7,
+      "costUsd": 0.24092899173171253,
+      "input": 14,
+      "output": 134,
+      "cacheRead": 151850,
+      "cacheCreation": 29416
+    },
+    "factory:reviewer": {
+      "calls": 4,
+      "costUsd": 0.1834724560846216,
+      "input": 8,
+      "output": 47,
+      "cacheRead": 65167,
+      "cacheCreation": 24642
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/money.test.ts b/src/money.test.ts\nindex 66eb2ef..3eaae5b 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -9,6 +9,12 @@ describe(\"money\", () => {\n   it(\"formats cents\", () => {\n     expect(formatCents(123450)).toBe(\"1234.50\");\n   });\n+  it(\"always formats cents with two digits\", () => {\n+    expect(formatCents(-5)).toBe(\"-0.05\");\n+    expect(formatCents(7)).toBe(\"0.07\");\n+    expect(formatCents(0)).toBe(\"0.00\");\n+    expect(formatCents(-307)).toBe(\"-3.07\");\n+  });\n   it(\"rounds half away from zero\", () => {\n     expect(roundCents(2.5)).toBe(3);\n     expect(roundCents(-2.5)).toBe(-3);\ndiff --git a/src/money.ts b/src/money.ts\nindex d374d68..51cf646 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -13,7 +13,7 @@ export function toCents(amount: string): Cents {\n export function formatCents(cents: Cents): string {\n   const sign = cents < 0 ? \"-\" : \"\";\n   const abs = Math.abs(cents);\n-  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100)}`;\n+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, \"0\")}`;\n }\n \n /** Rounds half away from zero. */\n"
+}

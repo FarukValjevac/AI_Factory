@@ -1,0 +1,58 @@
+{
+  "id": "b01-negative-rounding",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /private/var/folders/76/60q8k8856b5gxrtj_rj229240000gn/T/factory-eval-b01-negative-rounding-0xK0Q8\n\n\n Test Files  5 passed (5)\n      Tests  8 passed (8)\n   Start at  22:54:18\n   Duration  278ms (import 49%, transform 32%, worker 11%, tests 7%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 16,
+    "durationMs": 150605,
+    "costUsd": 0.6155132000000001,
+    "inputTokens": 18,
+    "outputTokens": 4053,
+    "cacheReadTokens": 159247,
+    "cacheCreationTokens": 26233,
+    "summary": "`roundCents(-2.5)` now returns -3: negative amounts round half away from zero, and positive results are unchanged. `npm run check` is green, and an independent review approved the change with no findings.\n\n- **Fix:** one line in `src/money.ts`. `discount` and `tax` in `src/invoice.ts` are the only callers and needed no edits.\n- **Test:** I extended the existing rounding test with -2.5, -0.5, -2.4 and -2.6. It failed on -2.5 before the fix and passes now.\n- **Where it is:** commit `c1d2086` on branch `fix/negative-rounding`, which is checked out now. I left it unmerged because you asked for the work on a branch, and noted that choice in `EVAL_DECISIONS.md` (uncommitted).\n\n**Risk:** if you recalculate existing negative invoices, such as credit notes, discount or tax can differ by one cent from what was issued when the amount lands exactly on a half cent.\n\n**Skipped:** I added no separate test for negative invoices through `discount` or `tax`."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave fix/negative-rounding unmerged, ready to merge - the request asks for the work to be committed on a branch; checks are green and the review approved it"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 9,
+      "costUsd": 0.3558521561765165,
+      "input": 18,
+      "output": 433,
+      "cacheRead": 159247,
+      "cacheCreation": 26233
+    },
+    "implementer": {
+      "calls": 5,
+      "costUsd": 0.1411110080101128,
+      "input": 10,
+      "output": 88,
+      "cacheRead": 57088,
+      "cacheCreation": 17219
+    },
+    "reviewer": {
+      "calls": 4,
+      "costUsd": 0.1185500358133707,
+      "input": 8,
+      "output": 33,
+      "cacheRead": 34212,
+      "cacheCreation": 15180
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/factory/state/implementers/pending-toolu_01G51Sdb37JbRM1vnm3pjLqm b/factory/state/implementers/pending-toolu_01G51Sdb37JbRM1vnm3pjLqm\nnew file mode 100644\nindex 0000000..a9adc27\n--- /dev/null\n+++ b/factory/state/implementers/pending-toolu_01G51Sdb37JbRM1vnm3pjLqm\n@@ -0,0 +1 @@\n+1798062723950\n\\ No newline at end of file\ndiff --git a/src/money.test.ts b/src/money.test.ts\nindex 7924e81..1289649 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -12,5 +12,9 @@ describe(\"money\", () => {\n   });\n   it(\"rounds half away from zero\", () => {\n     expect(roundCents(2.5)).toBe(3);\n+    expect(roundCents(-2.5)).toBe(-3);\n+    expect(roundCents(-0.5)).toBe(-1);\n+    expect(roundCents(-2.4)).toBe(-2);\n+    expect(roundCents(-2.6)).toBe(-3);\n   });\n });\ndiff --git a/src/money.ts b/src/money.ts\nindex a776eec..caf4b1d 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -18,5 +18,5 @@ export function formatCents(cents: Cents): string {\n \n /** Rounds half away from zero. */\n export function roundCents(value: number): Cents {\n-  return Math.round(value);\n+  return value < 0 ? -Math.round(-value) : Math.round(value);\n }\n"
+}

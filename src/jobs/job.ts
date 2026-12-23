@@ -236,7 +236,7 @@ export function jobPrompt(
     ...(resume ? [RESUME_NOTE] : []),
     ...(skillsDir
       ? [
-          "Project skills: create and edit them under skills/<name>/SKILL.md (.claude/skills links there; jobs cannot write inside .claude/).",
+          "Project skills: create and edit them under skills/<name>/SKILL.md (.claude/skills links there; jobs cannot write inside .claude/; for a project's first skill also run `mkdir -p .claude && ln -s ../skills .claude/skills`).",
         ]
       : []),
   ].join("\n");
