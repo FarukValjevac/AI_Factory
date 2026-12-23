@@ -2,10 +2,11 @@
 // (so "set up from a fresh clone" is itself a check and the project is never touched), use the tools the
 // repository already has and report what is absent as skipped, never as failed. No model calls.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ciOnPullRequests } from "./ci.js";
+import { duplicateRules } from "../learning/garden.js";
 import { KEY_PATTERNS } from "../models/privacy.js";
 
 export type CheckStatus = "pass" | "fail" | "skipped" | "info";
@@ -81,6 +82,7 @@ export function runChecks(root: string, opts: ChecksOptions = {}): ChecksReport 
         ciConfigCheck(dir),
         ciStatusCheck(opts.repo, run, root),
         ...docsChecks(dir, files),
+        agentContextCheck(dir, files),
         sizesCheck(dir, files),
         hotspotsCheck(dir, run),
         todosCheck(dir, files),
@@ -280,6 +282,32 @@ function docsChecks(dir: string, files: string[]): CheckResult[] {
       detail: agents ?? "no AGENTS.md or CLAUDE.md for coding agents",
     },
   ];
+}
+
+/** Every session and helper reads these files in full: about 2,000 tokens. */
+const AGENT_FILE_WORDS = 1500;
+
+/** Files for coding agents that are too long, or say the same thing twice. */
+function agentContextCheck(dir: string, files: string[]): CheckResult {
+  const agentFiles = files.filter(
+    (f) =>
+      /(^|\/)(AGENTS|CLAUDE)\.md$|^\.claude\/(agents|rules)\/.+\.md$/.test(f) &&
+      !lstatSync(join(dir, f)).isSymbolicLink(),
+  );
+  const long = agentFiles
+    .map((f) => ({ f, words: (readText(join(dir, f)) ?? "").split(/\s+/).filter(Boolean).length }))
+    .filter((x) => x.words > AGENT_FILE_WORDS)
+    .map((x) => `${x.f} has ${x.words} words (over ${AGENT_FILE_WORDS})`);
+  const problems = [...long, ...duplicateRules(dir, agentFiles).map((d) => `said twice: ${d.summary}`)];
+  return {
+    id: "agent-context",
+    area: "docs",
+    status: problems.length ? "fail" : "pass",
+    detail: problems.length
+      ? problems.slice(0, 5).join("; ")
+      : `${agentFiles.length} file(s) for coding agents, none too long or repeating another`,
+    data: problems,
+  };
 }
 
 const BIG_FILE_LINES = 500;
