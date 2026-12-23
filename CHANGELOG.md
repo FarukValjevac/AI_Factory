@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.3](https://github.com/FarukValjevac/AI_Factory/compare/v0.18.2...v0.18.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* guards read variables and a cd on its own line ([#473](https://github.com/FarukValjevac/AI_Factory/issues/473)) ([40c8eb3](https://github.com/FarukValjevac/AI_Factory/commit/40c8eb3199b8357c821f6de598939031f08793df))
+
 ## [0.18.2](https://github.com/FarukValjevac/AI_Factory/compare/v0.18.1...v0.18.2) (2026-12-22)
 
 
