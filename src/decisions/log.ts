@@ -40,7 +40,11 @@ export function logDecision(home: string, card: Card, result: DecisionResult, ch
       .filter(Number.isFinite)
       .reduce((a, b) => Math.max(a, b), 0) + 1;
   const file = `${String(next).padStart(4, "0")}-${slugify(card.title)}.md`;
-  const by = "by" in result ? `owner (user ${result.by})` : "nobody";
+  const by = !("by" in result)
+    ? "nobody"
+    : result.by === "factory"
+      ? "the factory, not the owner"
+      : `owner (user ${result.by})`;
   const lines = [
     `# ${String(next).padStart(4, "0")}: ${card.title}`,
     "",

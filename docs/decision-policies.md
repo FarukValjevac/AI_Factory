@@ -11,21 +11,39 @@ made by `factory init`). Moving an event from `ask` to `fyi` hands it to the fac
 reads a note. Moving it to `never` hands it over silently. Delegation is per project; the factory's own file is the
 default for new projects.
 
-| Kind                                    | Delegable | Why                                                                     |
-| --------------------------------------- | --------- | ----------------------------------------------------------------------- |
-| `deploy`                                | never     | Changes what real users get                                             |
-| `delete_data`                           | never     | Irreversible                                                            |
-| `security_exception`                    | never     | A baseline item is skipped; only the owner can accept that risk         |
-| `merge_to_main`                         | yes       | CI and the Reviewer gate every merge; the kickoff already offers it     |
-| `new_dependency`, `architecture_choice` | yes       | Reviewed in the pull request; reversible                                |
-| `spend_over_limit`                      | yes       | The daily and per-job caps in `activation.yml` still stop runaway spend |
-| `agent_or_skill_change`                 | yes       | In a project these are the project's own agents and skills              |
-| `design_choice`, `scope_change`         | possible  | Usually the owner's taste or intent: delegate only on small projects    |
-| `escalation`, `context_contradiction`   | possible  | The factory then picks the safer side and reports it                    |
+| Kind                            | Delegable | Why                                                                     |
+| ------------------------------- | --------- | ----------------------------------------------------------------------- |
+| `deploy`                        | never     | Changes what real users get                                             |
+| `delete_data`                   | never     | Irreversible                                                            |
+| `security_exception`            | never     | A baseline item is skipped; only the owner can accept that risk         |
+| `merge_to_main`                 | yes       | CI and the Reviewer gate every merge; the kickoff already offers it     |
+| `new_dependency`                | yes       | Reviewed in the pull request; reversible                                |
+| `spend_over_limit`              | yes       | The daily and per-job caps in `activation.yml` still stop runaway spend |
+| `agent_or_skill_change`         | yes       | In a project these are the project's own agents and skills              |
+| `design_choice`, `scope_change` | possible  | Usually the owner's taste or intent: delegate only on small projects    |
 
 The three "never" kinds are enforced: a policy that moves `deploy`, `delete_data` or `security_exception` out of `ask`
 fails to load (`NEVER_DELEGATED` in [`src/decisions/policy.ts`](../src/decisions/policy.ts)), so every command and job
 using that project stops with the reason. Timeouts still never pick an option.
+
+## Technical questions: the factory decides
+
+`architecture_choice`, `escalation` and `context_contradiction` are questions about how to build. By default they are in
+`fyi`, and the factory answers them itself, day and night, so no job waits for morning over them
+([#475](https://github.com/FarukValjevac/AI_Factory/issues/475)). The Lead still writes the card, and `decide` takes the
+recommended option, logs it as decided by "the factory, not the owner" and sends a short note. The work itself still
+needs its tests, its review and green CI.
+
+The card goes to the owner after all when
+
+- `owner_needed` gives a reason: the option lowers security, touches secrets or a protection rule, or needs the
+  owner's account, key or money (the field is required, so the question is always asked),
+- it recommends nothing, or
+- the same job has already answered three escalations itself.
+
+A card the owner gets never decides itself: when its time runs out, the work pauses. To answer these questions yourself
+in a project, move them back to `ask` in its `decisions.yml`. `factory init` brings this default to an existing home
+whose `decisions.yml` you never edited; in an edited one, move them to `fyi` yourself.
 
 ## Batching open cards
 

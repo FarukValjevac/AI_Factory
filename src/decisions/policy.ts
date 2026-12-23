@@ -8,6 +8,9 @@ const EventName = z.string().regex(/^[a-z][a-z0-9_]*$/, "events are snake_case")
 /** Events a project can never hand to the factory: always the owner's (docs/decision-policies.md). */
 export const NEVER_DELEGATED = ["deploy", "delete_data", "security_exception"];
 
+/** Questions about how to build: once the policy hands them over, `decide` takes the recommended option (#475). */
+export const TECHNICAL_EVENTS = ["architecture_choice", "escalation", "context_contradiction"];
+
 export const DecisionPolicySchema = z
   .object({
     defaults: z.object({

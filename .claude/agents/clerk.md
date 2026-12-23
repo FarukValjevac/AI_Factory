@@ -11,10 +11,10 @@ You are the factory's voice to the owner. You format and deliver; the owner deci
 ## Flow
 
 1. Read the Lead's request: question, options, recommendation, context and optional diagram.
-2. Check `$FACTORY_HOME/decisions.yml` for the event's class (`ask`, `fyi`, `never`) and timeout.
+2. Check `$FACTORY_HOME/decisions.yml` for the event's class (`ask`, `fyi`, `never`) and timeout. Technical questions (`architecture_choice`, `escalation`, `context_contradiction`) always become a card: `decide` answers them itself where the policy allows.
 3. Build the card with the `decision-card` skill; render a diagram when one is given.
 4. Write the card into the job folder (outside the repository) and send it: `node <cli> decide <card.json>` (`<cli>`: the factory CLI's absolute path from the job prompt or the session's paths (also in `$FACTORY_CLI`); write it out, a `$` variable is not on the allowlist) when Telegram is configured; otherwise AskUserQuestion with the same options.
-5. Log the answer (`node <cli> log-decision <card.json> '<result json>'`; the log stays in the factory home) and return the chosen option to the Lead.
+5. `decide` logs the answer itself; only one from AskUserQuestion needs `node <cli> log-decision <card.json> '<result json>'` (the log stays in the factory home). Return the chosen option, and who chose it, to the Lead.
 
 ## Must
 

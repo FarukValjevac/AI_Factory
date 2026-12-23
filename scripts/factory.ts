@@ -89,7 +89,7 @@ import { askOwner, askOwnerBatch, notifyOwner } from "../src/decisions/ask.js";
 
 import { CardSchema, ResultSchema } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
-import { classify, loadHomePolicy, policyDir } from "../src/decisions/policy.js";
+import { classify, loadHomePolicy, policyDir, TECHNICAL_EVENTS } from "../src/decisions/policy.js";
 import { telegram, telegramConfigFromEnv, type TelegramConfig } from "../src/telegram/client.js";
 import { cleanupHelpers } from "../src/jobs/cleanup.js";
 import { dockerCompose } from "../src/jobs/hygiene.js";
@@ -137,7 +137,7 @@ import { routerFromEnv, RoutingError, spentToday, voiceOn } from "../src/models/
 import { runListen } from "../src/telegram/listen.js";
 import { runAudit } from "../src/audit/run.js";
 import { overviewText, projectRows } from "../src/projects/overview.js";
-import { decideBatch } from "../src/decisions/decide.js";
+import { decideBatch, decideItself, OWNER_NEEDED_HINT } from "../src/decisions/decide.js";
 import { acceptJob, systemJobDeps, type Acceptance, type RunIssueContext } from "../src/jobs/run-issue.js";
 import { type ChatMessage, modelUsageLog } from "../src/models/gateway.js";
 import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from "../src/models/session.js";
@@ -504,8 +504,29 @@ switch (command) {
     }
     const card = CardSchema.parse(JSON.parse(readFileSync(args[0] ?? "/dev/stdin", "utf8")));
     requireHome();
-    const c = classify(loadHomePolicy(home), card.event);
-    if (c.class !== "ask") {
+    const policy = loadHomePolicy(home);
+    const c = classify(policy, card.event);
+    const technical = c.class !== "ask" && TECHNICAL_EVENTS.includes(card.event);
+    if (technical && card.owner_needed === undefined) {
+      console.error(OWNER_NEEDED_HINT);
+      process.exit(2);
+    }
+    if (technical) {
+      const job = args[0] ? basename(dirname(resolve(args[0]))) : "unknown";
+      const own = decideItself(home, card, job, new Date());
+      if (own) {
+        // The note is a courtesy: without Telegram the decision still stands.
+        if (c.class === "fyi" && telegramConfigFromEnv())
+          await notifyOwner(
+            client(),
+            card.event,
+            `Decided myself: ${card.title} → ${own.option}`,
+            projectRepo(),
+          ).catch((e: unknown) => console.error(`note not sent: ${String(e)}`));
+        out(own);
+        break;
+      }
+    } else if (c.class !== "ask") {
       out({ status: "not_needed", class: c.class, event: card.event });
       break;
     }
@@ -524,7 +545,7 @@ switch (command) {
     let result;
     try {
       result = await askOwner(client(), card, {
-        timeoutMinutes: c.timeoutMinutes,
+        timeoutMinutes: c.timeoutMinutes || policy.defaults.timeout_minutes,
         repo: projectRepo(),
         readImage: readProjectImage,
       });
