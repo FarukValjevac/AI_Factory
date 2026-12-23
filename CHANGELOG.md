@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.21.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.20.0...v0.21.0) (2026-12-23)
+
+
+### Features
+
+* a clean install says what is missing ([#494](https://github.com/FarukValjevac/AI_Factory/issues/494)) ([6164931](https://github.com/FarukValjevac/AI_Factory/commit/6164931b8d83c7cb9e8179a6c3a60160397bde1c))
+* the audit names agent files that are too long or repeat each other ([#496](https://github.com/FarukValjevac/AI_Factory/issues/496)) ([0ab1300](https://github.com/FarukValjevac/AI_Factory/commit/0ab1300fdd4822d23859611898e11faa930918d8))
+
+
+### Bug Fixes
+
+* the project register belongs to the user ([#492](https://github.com/FarukValjevac/AI_Factory/issues/492)) ([0b8aae5](https://github.com/FarukValjevac/AI_Factory/commit/0b8aae56049bbff6c11cc6ee536ec87e761e413d))
+
 ## [0.20.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.19.0...v0.20.0) (2026-12-23)
 
 

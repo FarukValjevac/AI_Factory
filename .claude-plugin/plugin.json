@@ -1,6 +1,6 @@
 {
   "name": "factory",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "AI factory: a Lead plans, Implementers build in worktrees, a Reviewer checks, a Clerk takes the owner's decisions to Telegram. Hooks enforce the gates.",
   "agents": [
     "./.claude/agents/clerk.md",
