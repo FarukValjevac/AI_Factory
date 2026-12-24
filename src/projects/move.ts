@@ -47,11 +47,12 @@ export function movedAway(home: string): string | undefined {
     : undefined;
 }
 
-/** Implementers a session has running: their slots, stale after 3 hours (.claude/hooks/guard-implementers.mjs). */
+/** Implementers a session has running: their slots, counted as in .claude/hooks/guard-implementers.mjs. */
 export function runningHelpers(home: string, now: Date): number {
   const dir = join(homePaths.state(home), "implementers");
   if (!existsSync(dir)) return 0;
-  return readdirSync(dir).filter((f) => now.getTime() - statSync(join(dir, f)).mtimeMs < 3 * 3600_000).length;
+  const limit = (f: string) => (f.startsWith("pending-") ? 5 * 60_000 : 3 * 3600_000);
+  return readdirSync(dir).filter((f) => now.getTime() - statSync(join(dir, f)).mtimeMs < limit(f)).length;
 }
 
 /** What stays: running state of this machine, and raw output of jobs (large, and full of local paths). */

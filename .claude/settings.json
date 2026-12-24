@@ -99,6 +99,16 @@
         ]
       }
     ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${FACTORY_PINNED_HOOKS:-$CLAUDE_PROJECT_DIR/.claude/hooks}/guard-implementers.mjs\""
+          }
+        ]
+      }
+    ],
     "SubagentStop": [
       {
         "hooks": [

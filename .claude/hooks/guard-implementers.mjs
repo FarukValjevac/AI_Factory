@@ -2,9 +2,11 @@
 // Caps parallel implementers (activation.yml in the factory home → caps.max_parallel_implementers) and makes
 // parallel ones work in their own git worktree.
 //   PreToolUse(Agent)  reserve a slot for an implementer, or block (exit 2) when the cap is reached
-//   PostToolUse(Agent) tie the slot to the launched agent's id (subagents run in the background)
+//   SubagentStart      tie the slot to the agent's id: the implementer really runs
+//   PostToolUse(Agent) the same for a launch in the background, or free the slot of one that already finished
 //   SubagentStop       free the agent's slot
-// Slots older than 3 hours are treated as stale and freed.
+// A reserved slot whose implementer has not started after 5 minutes is freed (the start was refused after this hook),
+// and any slot after 3 hours. src/projects/move.ts counts the same way.
 import {
   existsSync,
   mkdirSync,
@@ -46,13 +48,17 @@ function active() {
   if (!existsSync(dir)) return [];
   const now = Date.now();
   return readdirSync(dir).filter((f) => {
-    if (now - statSync(join(dir, f)).mtimeMs > 3 * 3600_000) {
-      rmSync(join(dir, f), { force: true });
-      return false;
-    }
-    return true;
+    const limit = f.startsWith("pending-") ? 5 * 60_000 : 3 * 3600_000;
+    // Another hook may take the file away in between.
+    const file = statSync(join(dir, f), { throwIfNoEntry: false });
+    if (file && now - file.mtimeMs <= limit) return true;
+    rmSync(join(dir, f), { force: true });
+    return false;
   });
 }
+
+/** When the slot was reserved; 0 when it is gone. */
+const readTime = (f) => statSync(join(dir, f), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 
 if (event === "SubagentStop") {
   if (input.agent_id) rmSync(join(dir, String(input.agent_id)), { force: true });
@@ -60,8 +66,23 @@ if (event === "SubagentStop") {
 }
 
 // Installed as a plugin, the role is namespaced: factory:implementer.
-const type = String(input.tool_input?.subagent_type ?? "");
-if (input.tool_name !== "Agent" || !/^(factory:)?implementer$/.test(type)) process.exit(0);
+const isImplementer = (type) => /^(factory:)?implementer$/.test(String(type ?? ""));
+
+if (event === "SubagentStart") {
+  if (!input.agent_id || !isImplementer(input.agent_type)) process.exit(0);
+  const slot = join(dir, String(input.agent_id));
+  if (existsSync(slot)) process.exit(0); // PostToolUse was faster
+  mkdirSync(dir, { recursive: true });
+  // The event does not say which call it belongs to; the reserved slots are alike, so the oldest one goes.
+  const [reserved] = active()
+    .filter((f) => f.startsWith("pending-"))
+    .sort((a, b) => readTime(a) - readTime(b));
+  writeFileSync(slot, String(Date.now()));
+  if (reserved) rmSync(join(dir, reserved), { force: true });
+  process.exit(0);
+}
+
+if (input.tool_name !== "Agent" || !isImplementer(input.tool_input?.subagent_type)) process.exit(0);
 const pending = join(dir, `pending-${input.tool_use_id}`);
 
 /** The project moved to another place (src/projects/move.ts): a session still open here starts nothing. */
