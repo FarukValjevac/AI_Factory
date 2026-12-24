@@ -1,9 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { factoryHome, homesBase, isInside, projectName, projectRoot, readRegisterEntries } from "./home.js";
+import {
+  factoryHome,
+  homesBase,
+  isInside,
+  projectName,
+  projectRoot,
+  readRegisterEntries,
+  storageProblem,
+} from "./home.js";
 // The hooks' copy of the same logic (plain JS).
 import * as hooks from "../../.claude/hooks/lib/home.mjs";
 
@@ -17,6 +25,25 @@ function repo(dir: string, remote?: string): string {
   if (remote) git("remote", "add", "origin", remote);
   return dir;
 }
+
+describe("storageProblem", () => {
+  it("stops a cloud session whose home is outside the project's storage", () => {
+    const storage = tmp();
+    const { stop } = storageProblem("/root/homes/app", true, storage);
+    expect(stop).toContain(`Set FACTORY_HOMES=${join(storage, "factory", "projects")}`);
+    expect(storageProblem(join(storage, "factory", "projects", "app"), true, storage)).toEqual({});
+    const link = join(tmp(), "homes");
+    symlinkSync(storage, link);
+    expect(storageProblem(join(link, "new", "app"), true, storage)).toEqual({});
+  });
+
+  it("only warns without any storage, and says nothing on a computer", () => {
+    expect(storageProblem("/root/homes/app", true, "/nowhere/files")).toEqual({
+      warn: expect.stringMatching(/no lasting storage/) as string,
+    });
+    expect(storageProblem("/root/homes/app", false, tmp())).toEqual({});
+  });
+});
 
 describe("factory home", () => {
   const base = { FACTORY_HOMES: "/homes" };

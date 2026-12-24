@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { addProject, loadRegister } from "../projects/register.js";
-import { refreshHome } from "./refresh.js";
+import { followDefaults } from "../kickoff/defaults.js";
 
 export { repoFromRemote } from "../projects/home.js";
 
@@ -31,8 +31,10 @@ export interface InitReport {
   home: string;
   copied: string[];
   kept: string[];
-  /** Newer factory defaults a kept home took over: see refreshHome. */
+  /** Newer defaults of the factory and the owner that the home took over: see followDefaults. */
   updated: string[];
+  /** Owner defaults that were ignored, or kept out by the project's own choice. */
+  notes: string[];
   /** What happened with the project register (projects.yml next to the homes): see registerTarget. */
   register: string;
   /** What happened with the project skills folder: see linkSkills. */
@@ -48,8 +50,14 @@ export interface RegisterTarget {
 }
 
 /** Fills the project's factory home from `source` (the factory/ folder of the factory checkout). */
-export function initProject(source: string, target: string, home: string, reg?: RegisterTarget): InitReport {
-  const report: InitReport = { home, copied: [], kept: [], updated: [], register: "", skills: "" };
+export function initProject(
+  source: string,
+  target: string,
+  home: string,
+  reg?: RegisterTarget,
+  ownerDefaults?: string,
+): InitReport {
+  const report: InitReport = { home, copied: [], kept: [], updated: [], notes: [], register: "", skills: "" };
   mkdirSync(home, { recursive: true });
   for (const item of INIT_ITEMS) {
     const from = join(source, item);
@@ -62,7 +70,10 @@ export function initProject(source: string, target: string, home: string, reg?: 
     cpSync(from, to, { recursive: true, filter: (src) => !OS_JUNK.has(basename(src)) });
     report.copied.push(item);
   }
-  report.updated = refreshHome(source, home);
+  Object.assign(
+    report,
+    followDefaults(source, home, ownerDefaults, reg?.today ?? new Date().toISOString().slice(0, 10)),
+  );
   report.register = registerTarget(target, reg);
   report.skills = linkSkills(target);
   return report;

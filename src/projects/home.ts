@@ -108,6 +108,32 @@ export function factoryHome(
   return join(homesBase(env), projectName(root, registerFile));
 }
 
+/** Where a Claude project keeps files between its cloud sessions. */
+const PROJECT_STORAGE = "/mnt/project-files";
+
+/**
+ * Is the home kept after a cloud session? `stop`: the project has storage but the home is outside it, so settings and
+ * notes would be lost; `warn`: this cloud session has no storage at all.
+ */
+export function storageProblem(
+  home: string,
+  cloud: boolean,
+  storage = process.env.FACTORY_STORAGE ?? PROJECT_STORAGE,
+): { stop?: string; warn?: string } {
+  if (!cloud) return {};
+  if (!existsSync(storage))
+    return {
+      warn: `This cloud session has no lasting storage: the settings and notes in ${home} are gone when it ends.`,
+    };
+  let there = resolve(home); // may not exist yet
+  while (!existsSync(there) && dirname(there) !== there) there = dirname(there);
+  if (isInside(storage, home) || isInside(real(storage), real(there))) return {};
+  const set = `${process.env.FACTORY_HOME ? "Remove FACTORY_HOME and set" : "Set"} FACTORY_HOMES`;
+  return {
+    stop: `The settings and notes would be lost after this session: ${home} is outside this project's storage. ${set}=${join(storage, "factory", "projects")} in the cloud environment's variables and start a new session.`,
+  };
+}
+
 /** Paths inside a home. */
 export const home = {
   activation: (h: string) => join(h, "activation.yml"),
