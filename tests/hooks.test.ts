@@ -144,6 +144,77 @@ describe("guard-main: merges need green checks", () => {
   });
 });
 
+describe("guard-main: merges with gh api need green checks too", () => {
+  const MERGE = "gh api -X PUT repos/o/r/pulls/9/merge -f merge_method=squash";
+  /** A gh that answers the three REST reads; check runs and statuses as `gh -q` prints them. */
+  const run = (
+    command: string,
+    runs: string[],
+    statuses: string[] = [],
+    total = runs.length,
+    headless = "",
+  ) => {
+    const dir = mkdtempSync(join(tmpdir(), "gh-api-"));
+    const lines = (l: (string | number)[]) => l.map((x) => `echo ${x}`).join("; ") || ":";
+    const gh = [
+      "#!/bin/sh",
+      'case "$2" in',
+      "repos/o/r/pulls/9) echo abc123;;",
+      `repos/o/r/commits/abc123/check-runs*) ${lines([total, ...runs])};;`,
+      `repos/o/r/commits/abc123/status*) ${lines(statuses)};;`,
+      '*) echo "not found" >&2; exit 1;;',
+      "esac",
+    ].join("\n");
+    writeFileSync(join(dir, "gh"), gh, { mode: 0o755 });
+    return runHook(
+      "guard-main.mjs",
+      { cwd: repoOn("7-feature"), tool_input: { command } },
+      { PATH: `${dir}:${process.env.PATH}`, FACTORY_HEADLESS: headless },
+    );
+  };
+
+  it.each([
+    [["success", "skipped"], [], 0],
+    [["success"], ["success"], 0],
+    [["success", "pending"], [], 2],
+    [["success", "failure"], [], 2],
+    [["success"], ["failure"], 2],
+    [["success"], ["pending"], 2],
+    [["skipped"], [], 2],
+    [[], [], 2],
+  ])("check runs %j and statuses %j: exit %i", (runs, statuses, status) => {
+    expect(run(MERGE, runs, statuses).status).toBe(status);
+  });
+
+  it.each([
+    "gh api --method=PUT /repos/o/r/pulls/9/merge",
+    "gh api repos/o/r/pulls/9/merge \\\n  -X PUT",
+    'git status && gh api "repos/o/r/pulls/9/merge" -X PUT',
+    "N=9; gh api -X PUT repos/o/r/pulls/$N/merge",
+  ])("sees every way to write it: %s", (command) => {
+    expect(run(command, ["failure"]).stderr).toMatch(/a check failed/);
+    expect(run(command, ["success"]).status).toBe(0);
+  });
+
+  it("checks every merge in the command", () => {
+    expect(run(`${MERGE}; gh api -X PUT repos/o/r/pulls/10/merge`, ["success"]).status).toBe(2);
+  });
+
+  it("blocks what it cannot read", () => {
+    expect(run("gh api -X PUT repos/o/r/pulls/$N/merge", ["success"]).status).toBe(2);
+    expect(run(MERGE, ["success"], [], 101).stderr).toMatch(/not every check/);
+  });
+
+  it("blocks it in headless jobs, which use the factory's merge command", () => {
+    expect(run(MERGE, ["success"], [], 1, "1").status).toBe(2);
+  });
+
+  it("leaves reads and texts alone", () => {
+    expect(run("gh api repos/o/r/pulls/9/merge", ["failure"]).status).toBe(0);
+    expect(run('echo "use gh api -X PUT repos/o/r/pulls/9/merge"', ["failure"]).status).toBe(0);
+  });
+});
+
 describe("guard-main", () => {
   it("blocks git commit on main", () => {
     const r = runHook("guard-main.mjs", { cwd: repoOn("main"), tool_input: { command: "git commit -m x" } });

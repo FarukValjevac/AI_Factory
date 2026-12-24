@@ -2,7 +2,8 @@
 // PreToolUse(Bash): block `git commit` and `git push` on main, pushes that target main, and force pushes.
 // In headless jobs (FACTORY_HEADLESS=1) also block `gh pr merge` into the default branch: a job may merge its
 // task pull requests into its own integration branch, but main is merged by the owner or operator after the job.
-// Everywhere else `gh pr merge` runs only when every GitHub check of that pull request is green.
+// Everywhere else `gh pr merge` runs only when every GitHub check of that pull request is green. The same goes for a
+// merge with `gh api -X PUT …/pulls/<n>/merge`, the only direct way in a cloud session.
 // Exit code 2 blocks the tool call and shows stderr to the agent.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -120,6 +121,54 @@ if (merge && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
     process.stderr.write(
       `Blocked: no merge before every GitHub check is green (${why}). ` +
         "Wait with `gh pr checks <number> --watch`, then merge in a separate command.\n",
+    );
+    process.exit(2);
+  }
+}
+/** Why the pull request at this REST path (repos/<owner>/<repo>/pulls/<n>) may not be merged; undefined when it may. */
+function apiMergeBlocked(path) {
+  if (process.env.FACTORY_HEADLESS === "1") return "a job merges only with the factory's merge command";
+  if (path.includes("$")) return "write the pull request and repository out, without variables";
+  const gh = (...a) =>
+    execFileSync("gh", ["api", ...a], {
+      cwd: startDir,
+      encoding: "utf8",
+      timeout: 30_000,
+      stdio: "pipe",
+    }).trim();
+  try {
+    const commit = `${path.split("/pulls/")[0]}/commits/${gh(path, "-q", ".head.sha")}`;
+    const [total, ...runs] = gh(
+      `${commit}/check-runs?per_page=100`,
+      "-q",
+      '.total_count, (.check_runs[] | if .status == "completed" then .conclusion else "pending" end)',
+    ).split("\n");
+    if (Number(total) !== runs.length) return "not every check could be read";
+    const statuses = gh(`${commit}/status?per_page=100`, "-q", ".statuses[].state")
+      .split("\n")
+      .filter(Boolean);
+    const results = [...runs, ...statuses];
+    if (results.some((r) => !/^(success|neutral|skipped|pending)$/.test(r))) return "a check failed";
+    if (results.includes("pending")) return "its checks are still running";
+    return results.includes("success") ? undefined : "no check has passed on its last commit";
+  } catch (e) {
+    return (
+      String(e.stderr || "")
+        .trim()
+        .split("\n")[0] || "its checks could not be read"
+    );
+  }
+}
+const apiCalls = command
+  .replace(/\\\n/g, " ")
+  .matchAll(/(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*gh\s+api\b([^;&|\n]*)/g);
+for (const [, args] of apiCalls) {
+  const path = /(?:^|[\s"'/])(repos\/[^\s"']+\/pulls\/[^\s"'/]+)\/merge(?=["'\s?)]|$)/.exec(args)?.[1];
+  if (!path || !/\s(?:-X|--method)[\s=]*["']?PUT\b/i.test(args)) continue;
+  const why = apiMergeBlocked(path);
+  if (why) {
+    process.stderr.write(
+      `Blocked: no merge before every GitHub check is green (${why}). Merge in a separate command once they are.\n`,
     );
     process.exit(2);
   }

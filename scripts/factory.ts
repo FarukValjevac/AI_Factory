@@ -98,6 +98,7 @@ import {
   type TelegramConfig,
 } from "../src/telegram/client.js";
 import { cleanupHelpers } from "../src/jobs/cleanup.js";
+import { headlessProblem } from "../src/jobs/cloud.js";
 import { dockerCompose } from "../src/jobs/hygiene.js";
 import { ciRule } from "../src/audit/ci.js";
 import { runSession } from "../src/telegram/session.js";
@@ -642,6 +643,12 @@ switch (command) {
     if (!Number.isInteger(n) || n <= 0) {
       console.error("usage: npm run factory -- run-issue <issue-number>");
       process.exit(2);
+    }
+    const refused = headlessProblem();
+    if (refused) {
+      console.error(refused);
+      out({ issue: n, status: "refused_cloud" });
+      process.exit(1);
     }
     currentHome();
     // No job before the owner has settled the project's formalities (kickoff.md in the home). Only the owner hears
@@ -1407,6 +1414,11 @@ switch (command) {
       args,
       options: { days: { type: "string", default: "7" }, "dry-run": { type: "boolean", default: false } },
     });
+    const refused = values["dry-run"] ? undefined : headlessProblem();
+    if (refused) {
+      console.error(refused);
+      process.exit(1);
+    }
     const role: WeeklyRole = command === "coach" ? "coach" : "gardener";
     const items: WeeklyItem[] = role === "coach" ? collectFailures(Number(values.days)) : collectFindings();
     if (values["dry-run"]) {

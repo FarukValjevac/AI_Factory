@@ -21,6 +21,7 @@ describe("eventFor", () => {
     ["rm -rf /tmp/a && git push origin main", "merge_to_main"],
     ["git push origin main", "merge_to_main"],
     ["gh pr merge 12 --squash", "merge_to_main"],
+    ["gh api -X PUT repos/o/r/pulls/12/merge", "merge_to_main"],
     ["npm install left-pad", "new_dependency"],
     ["pip install requests", "new_dependency"],
     ["terraform apply", "deploy"],
