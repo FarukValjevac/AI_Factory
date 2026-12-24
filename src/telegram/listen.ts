@@ -12,6 +12,8 @@ import {
   classifyIncoming,
   handOver,
   HELP_TEXT,
+  isSpooled,
+  replaced,
   spoolUpdate,
   loadSaid,
   saveSaid,
@@ -112,6 +114,10 @@ export async function runListen(deps: ListenDeps): Promise<never> {
       process.exit(0);
     }
     const now = new Date();
+    if (replaced(dir, now)) {
+      console.log("HUB stopping: another one took over");
+      process.exit(0);
+    }
     writeHeartbeat(dir, now);
     let batch;
     try {
@@ -123,6 +129,7 @@ export async function runListen(deps: ListenDeps): Promise<never> {
     }
     offset = batch.nextOffset;
     for (const u of batch.updates) {
+      if (isSpooled(dir, u)) continue;
       spoolUpdate(dir, u);
       const c = classifyIncoming(u);
       if (c.kind === "prompt") {

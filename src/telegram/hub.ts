@@ -27,14 +27,26 @@ export function writeHeartbeat(dir: string, now: Date, pid = process.pid): void 
   });
 }
 
-/** True while a hub has written its heartbeat recently. */
-export function hubAlive(dir: string, now: Date): boolean {
+/** The process id of the hub that has written its heartbeat recently. */
+function hubPid(dir: string, now: Date): number | undefined {
   try {
-    const { at } = JSON.parse(readFileSync(file(dir, "hub.json"), "utf8")) as { at: string };
-    return now.getTime() - Date.parse(at) < HEARTBEAT_MAX_AGE_MS;
+    const { pid, at } = JSON.parse(readFileSync(file(dir, "hub.json"), "utf8")) as {
+      pid: number;
+      at: string;
+    };
+    return now.getTime() - Date.parse(at) < HEARTBEAT_MAX_AGE_MS ? pid : undefined;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** True while a hub has written its heartbeat recently. */
+export const hubAlive = (dir: string, now: Date): boolean => hubPid(dir, now) !== undefined;
+
+/** True when another hub took over, for example while this computer slept: two would answer every message twice. */
+export function replaced(dir: string, now: Date, pid = process.pid): boolean {
+  const current = hubPid(dir, now);
+  return current !== undefined && current !== pid;
 }
 
 /**
@@ -65,6 +77,10 @@ function spooled(dir: string): Update[] {
     .filter(Boolean)
     .map((l) => JSON.parse(l) as Update);
 }
+
+/** Was this update handled before? Telegram hands it out again to a second hub, or when it was not confirmed. */
+export const isSpooled = (dir: string, u: Update): boolean =>
+  spooled(dir).some((s) => s.update_id === u.update_id);
 
 /**
  * A getUpdates that reads the hub's spool instead of Telegram. Offsets are line numbers; -1 means "from now".
