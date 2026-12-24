@@ -1285,6 +1285,98 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
       expect(bash(`${c} && git push -u origin HEAD`, onClaude).status).toBe(0);
   });
 
+  it("reads the branch name only where a pull request or a branch is made", () => {
+    for (const c of [
+      "gh pr list --head claude/totals",
+      "gh pr list -H claude/totals --json number",
+      "gh api -X GET repos/me/app/pulls -f head=me:claude/totals",
+      "gh api --method=GET repos/me/app/pulls -f head=claude/totals",
+    ])
+      expect([c, bash(c).status]).toEqual([c, 0]);
+    for (const c of [
+      "gh pr new --title Totals --body x --head claude/totals",
+      "gh pr --repo=me/app create --title Totals --body x --head=claude/totals",
+      "gh pr create --title Totals --body x -Hclaude/totals",
+      'gh api repos/me/app/pulls -f title="Drop -X GET" -f head=claude/totals -f base=main',
+    ])
+      expect([c, bash(c).status]).toEqual([c, 2]);
+  });
+
+  it("tells a request header from a head and splits owner:branch", () => {
+    for (const c of [
+      'gh api -H "Accept: application/json" repos/me/app/pulls -f title=Totals -f head=claude/totals',
+      "gh api -H Accept:text/plain repos/me/app/pulls -f head=me:claude/totals -f base=main",
+      "gh pr create --title Totals --body x --head me:claude/totals",
+      "gh pr create --title Totals --body x -H me:claude/totals",
+    ])
+      expect([c, bash(c).status]).toEqual([c, 2]);
+    for (const c of [
+      "gh api -H claude/totals:1 repos/me/app/pulls -f title=Totals -f head=4-totals",
+      "gh pr create --title Totals --body x --head claude:4-totals",
+    ])
+      expect([c, bash(c).status]).toEqual([c, 0]);
+  });
+
+  it("reads a nested shell where one runs, in the folder it runs in", () => {
+    const onClaude = repoOn("claude/totals");
+    for (const c of [
+      "echo bash -c 'git push origin claude/totals'",
+      "gh issue create --title Guard --body \"Run bash -c 'git push origin claude/totals'\"",
+      "ls # bash -c 'git push origin claude/totals'",
+      "git commit -m \"$(cat <<'EOF'\ndocs: run bash -c 'git push origin claude/totals'\nEOF\n)\"",
+      "cat > /tmp/s.sh <<'EOF'\nbash -c 'git push origin claude/totals'\nEOF",
+      `bash -c 'cd ${onClaude} && ls'; git push`,
+    ])
+      expect([c, bash(c).status]).toEqual([c, 0]);
+    for (const c of [
+      `cd ${onClaude} && bash -c 'git push -u origin HEAD'`,
+      `cd ${onClaude} && bash -c "bash -c 'git push'"`,
+      `bash -c "cd ${onClaude} && git push"`,
+      'bash -c "cd $(pwd) && git push origin claude/totals"',
+      `true && eval "git commit -m '${footer}'"`,
+      "ls | xargs -I{} bash -c 'git push origin claude/totals'",
+      "ssh host \"bash -c 'git push origin claude/totals'\"",
+      "echo \"bash -c 'git push origin claude/totals'\" | sh",
+      "bash <<'EOF'\nbash -c 'git push origin claude/totals'\nEOF",
+      "cat <<'EOF' | bash\nbash -c 'git push origin claude/totals'\nEOF",
+    ])
+      expect([c, bash(c).status]).toEqual([c, 2]);
+    expect(bash(`cd ${project} && bash -c 'git push'`, onClaude).status).toBe(0);
+    expect(bash("cd /tmp && bash -c 'git push'", onClaude).status).toBe(2);
+  });
+
+  it("knows the branch of a worktree the same command adds", () => {
+    const onClaude = repoOn("claude/totals");
+    const w = join(mkdtempSync(join(tmpdir(), "worktrees-")), "w");
+    for (const c of [
+      `git worktree add -b 4-totals ${w} origin/main && cd ${w} && git push -u origin HEAD`,
+      `git worktree add ${w} -b 4-totals && cd ${w}/src && git push`,
+      `git worktree add -b 4-totals ${w} && git -C ${w} push -u origin HEAD`,
+      `git worktree add -b 4-totals ${w} && cd ${w} && bash -c 'git push'`,
+      `git worktree add ${w} && cd ${w} && git push`,
+    ])
+      expect([c, bash(c, onClaude).status]).toEqual([c, 0]);
+    for (const c of [
+      `git worktree add -b 4-totals ${w} && git push`,
+      `git worktree add -b 4-totals ${w} && cd ${onClaude} && git push`,
+      'git worktree add -b 4-totals "$(mktemp -d)" && cd "$(git rev-parse --show-toplevel)" && git push',
+      `git worktree add -b 4-totals ${onClaude}; cd ${onClaude}; git push`,
+    ])
+      expect([c, bash(c, onClaude).status]).toEqual([c, 2]);
+    expect(bash(`git worktree add ${w} claude/totals && cd ${w} && git push`).status).toBe(2);
+  });
+
+  it("sees the command behind a timeout whose limit is a variable", () => {
+    for (const c of [
+      'timeout "$LIMIT" git push origin claude/totals',
+      "timeout -k 5 ${LIMIT}s git push origin claude/totals",
+      `timeout "\${LIMIT:-60}" git commit -m "${footer}"`,
+      "timeout $LIMIT bash -c 'git push origin claude/totals'",
+    ])
+      expect([c, bash(c).status]).toEqual([c, 2]);
+    expect(bash('timeout "$LIMIT" git push origin 4-totals').status).toBe(0);
+  });
+
   it("answers fast, whatever the command looks like", () => {
     const parts = Array.from({ length: 40 }, (_, i) => `"k${i}":"v"`).join(",");
     for (const c of [
