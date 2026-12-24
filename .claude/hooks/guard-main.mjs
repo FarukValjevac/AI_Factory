@@ -21,12 +21,14 @@ const command = expandVariables(
     ? typed
     : typed
         .replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3")
-        .replace(/\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|(?<=^|[\s;&|(])#[^\n]*/g, (q) =>
-          q[0] === "#"
-            ? "" // a comment: its apostrophe opens no quote
-            : q[0] !== "\\" && /\s/.test(q) && !/\$\(|(?<!\\)`/.test(q)
-              ? '"text"'
-              : q,
+        .replace(
+          /\\[\s\S]|\$?'(?:(?<=\$')(?:\\[\s\S]|[^'\\])*|[^']*)'|"(?:\\[\s\S]|[^"\\])*"|(?<=^|[\s;&|(])#[^\n]*/g,
+          (q) =>
+            q[0] === "#"
+              ? q.replace(/["'`]/g, "") // a comment's apostrophe opens no quote; its text stays, in case it is none
+              : q[0] !== "\\" && /\s/.test(q) && !/\$\(|(?<!\\)`/.test(q)
+                ? '"text"'
+                : q,
         ),
 );
 const cwd = input?.cwd || process.cwd();
@@ -71,7 +73,7 @@ if (isMerge && process.env.FACTORY_HEADLESS === "1") {
 }
 // At the start of a command, so a text that only mentions it passes.
 const merge = /(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*gh\s+pr\s+merge\b([^;&|\n]*)/.exec(command);
-if (merge && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
+if (merge && process.env.FACTORY_HEADLESS !== "1" && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
   const words = (merge[1].match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((w) => w.replace(/^["']|["']$/g, ""));
   const withValue =
     /^(-R|--repo|-t|--subject|-b|--body|-F|--body-file|-A|--author-email|--match-head-commit)$/;

@@ -54,6 +54,10 @@ describe("guard-main: merges in headless jobs", () => {
     return { ...r, log };
   };
 
+  it("lets a job read after a task merge", () => {
+    expect(run("gh pr merge 5 && gh api repos/o/r/pulls/5 -q .merged", "2-m0-foundation").status).toBe(0);
+  });
+
   it("does not let a REST merge ride along with a task merge", () => {
     const r = run("gh pr merge 5; gh api -X PUT repos/o/r/pulls/6/merge", "2-m0-foundation");
     expect(r.status).toBe(2);
@@ -286,6 +290,40 @@ describe("guard-main: merges with gh api need green checks too", () => {
     expect(run('echo "use gh api -X PUT repos/o/r/pulls/9/merge"', named("failure")).status).toBe(0);
     const quoted = 'git commit -m "fix: guard \\`gh api -X PUT repos/o/r/pulls/9/merge\\`"';
     expect(run(quoted, named("failure")).status).toBe(0);
+  });
+});
+
+describe("guard-main: no text before a command hides it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "gh-red-"));
+  writeFileSync(join(dir, "gh"), "#!/bin/sh\necho 'a check failed' >&2\nexit 1\n", { mode: 0o755 });
+  const project = repoOn("7-x");
+  const before = [
+    'git commit -m "$(echo "fix #12")" && ',
+    'git commit -m "$(printf "x\\n\\nCloses #5")" && ',
+    "# it's green\n",
+    "echo a\\ #b; ",
+    'git commit -m "it\'s #3 ok" && ',
+    "git commit -m $'don\\'t x' && ",
+    "echo 'a'\\''b c'; ",
+    'gh issue comment 5 --body "say \\"hi\\" #2" && ',
+    "git commit -F- <<'E'\nit's #1\nE\n",
+  ];
+  const commands = [
+    "git push origin main",
+    "git push --force origin 7-x",
+    "gh pr merge 9",
+    "gh api -X PUT repos/o/r/pulls/9/merge",
+  ];
+  it.each(before)("%s", (text) => {
+    for (const command of commands)
+      for (const after of ["", " && echo 'all done'", "\n# that's all"]) {
+        const r = runHook(
+          "guard-main.mjs",
+          { cwd: project, tool_input: { command: text + command + after } },
+          { PATH: `${dir}:${process.env.PATH}`, FACTORY_HEADLESS: "" },
+        );
+        expect(r.status, text + command + after).toBe(2);
+      }
   });
 });
 
