@@ -1,7 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claimIssue } from "../jobs/waiting.js";
 import { enqueue, listQueue } from "../queue/queue.js";
 import { openState } from "../state/db.js";
 import { localBackend, runArgs } from "./backend.js";
@@ -105,6 +106,18 @@ describe("local Docker worker", () => {
     enqueue(db, { project: "app", repo: "me/app", issue: 8 }, new Date());
     expect(workOne(db, localBackend(), opts(home))).toMatchObject({ status: "failed", exitCode: 4 });
     expect(listQueue(db)).toEqual([]);
+  });
+
+  it("frees the issue after a container that was killed, not one that a process here works on", () => {
+    const { db, home } = setup();
+    const claim = join(home, "state", "running", "7");
+    mkdirSync(dirname(claim), { recursive: true });
+    writeFileSync(claim, "1 0a1b2c3d4e5f"); // as the container leaves it: process 1, its id as the host name
+    workOne(db, localBackend(), opts(home));
+    expect(claimIssue(home, 7)).toBe(true);
+    enqueue(db, { project: "app", repo: "me/app", issue: 7 }, new Date());
+    workOne(db, localBackend(), opts(home));
+    expect(existsSync(claim)).toBe(true);
   });
 
   it("tells a job that Telegram is switched off, with the value SSH needs", () => {

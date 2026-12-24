@@ -11,7 +11,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { uptime } from "node:os";
+import { hostname, uptime } from "node:os";
 import { dirname, join } from "node:path";
 import { home as homePaths } from "../projects/home.js";
 import { jsonLines } from "../runtimes/runtime.js";
@@ -131,25 +131,53 @@ export function stoppedByLimit(
 
 /** The work on an issue belongs to one process: false when another one has it. Given back when this process ends. */
 export function claimIssue(home: string, issue: number, alive = isAlive, uptimeS = uptime()): boolean {
-  const file = join(homePaths.state(home), "running", String(issue));
+  const file = claimFile(home, issue);
   mkdirSync(dirname(file), { recursive: true });
   for (let i = 0; i < 2; i++) {
     try {
-      writeFileSync(file, String(process.pid), { flag: "wx" });
+      writeFileSync(file, `${process.pid} ${hostname()}`, { flag: "wx" });
       process.on("exit", () => rmSync(file, { force: true }));
       return true;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
+    const left = readClaim(file);
     if (claimed(file, alive, uptimeS)) return false;
-    rmSync(file, { force: true }); // left by a process that was killed
+    // Left by a process that was killed. Another start may have replaced it since: then that one has the issue.
+    const aside = `${file}.${process.pid}`;
+    try {
+      renameSync(file, aside);
+    } catch {
+      continue; // gone already
+    }
+    if (readClaim(aside) !== left) {
+      renameSync(aside, file);
+      return false;
+    }
+    rmSync(aside, { force: true });
   }
   return false;
 }
 
+const claimFile = (home: string, issue: number) => join(homePaths.state(home), "running", String(issue));
+
+function readClaim(file: string): string | undefined {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/** After a worker's container ended, also when it was killed: gives back what a process in it had, not one of this machine. */
+export function releaseContainerClaim(home: string, issue: number): void {
+  const claim = readClaim(claimFile(home, issue));
+  if (claim && claim.split(" ")[1] !== hostname()) rmSync(claimFile(home, issue), { force: true });
+}
+
 function claimed(file: string, alive: (pid: number) => boolean, uptimeS: number): boolean {
   try {
-    const pid = Number(readFileSync(file, "utf8"));
+    const pid = Number(readFileSync(file, "utf8").split(" ")[0]);
     // Empty: being written now. From before the computer started: the number belongs to another program.
     return !pid || (alive(pid) && Date.now() - statSync(file).mtimeMs < uptimeS * 1000);
   } catch {
@@ -159,7 +187,7 @@ function claimed(file: string, alive: (pid: number) => boolean, uptimeS: number)
 
 /** Another process works on this issue now. */
 export const runningJob = (home: string, issue: number, alive = isAlive): boolean =>
-  claimed(join(homePaths.state(home), "running", String(issue)), alive, uptime());
+  claimed(claimFile(home, issue), alive, uptime());
 
 export interface WaitDeps {
   now: () => Date;

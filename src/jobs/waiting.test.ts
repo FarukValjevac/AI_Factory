@@ -226,6 +226,10 @@ describe("claimIssue", () => {
     expect(claimIssue(home, 42, () => false)).toBe(true);
     claim(7);
     expect(claimIssue(home, 42, () => true, -10)).toBe(true);
+    // Another start replaced the old one just now.
+    claim(7);
+    expect(claimIssue(home, 42, (pid) => (claim(8), pid === 8))).toBe(false);
+    expect(runningJob(home, 42, (pid) => pid === 8)).toBe(true);
   });
 });
 
