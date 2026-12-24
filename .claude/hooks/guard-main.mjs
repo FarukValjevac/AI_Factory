@@ -2,7 +2,8 @@
 // PreToolUse(Bash): block `git commit` and `git push` on main, pushes that target main, and force pushes.
 // In headless jobs (FACTORY_HEADLESS=1) also block `gh pr merge` into the default branch: a job may merge its
 // task pull requests into its own integration branch, but main is merged by the owner or operator after the job.
-// Everywhere else `gh pr merge` runs only when every GitHub check of that pull request is green.
+// Everywhere else `gh pr merge` runs only when every GitHub check of that pull request is green. The same goes for a
+// merge (or an auto-merge) with `gh api -X PUT`, the direct way in a cloud session.
 // Exit code 2 blocks the tool call and shows stderr to the agent.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -13,16 +14,13 @@ import { guardsApply } from "./lib/home.mjs";
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
 if (!guardsApply(input)) process.exit(0); // a project that does not use the factory
 const typed = String(input?.tool_input?.command ?? "");
+const shell = /\b(?:(?:ba|z|da)?sh|eval)\b/.test(typed);
+const withoutHeredocs = typed.replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3");
+const dropText = (q) => (/\s/.test(q) && !/\$\(|`/.test(q) ? '"text"' : q);
 // Texts are no commands: drop here-documents and quoted text with spaces (messages, pull request bodies), unless a
 // shell gets them to run.
 const command = expandVariables(
-  /\b(?:(?:ba|z|da)?sh|eval)\b/.test(typed)
-    ? typed
-    : typed
-        .replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3")
-        .replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g, (q) =>
-          /\s/.test(q) && !/\$\(|`/.test(q) ? '"text"' : q,
-        ),
+  shell ? typed : withoutHeredocs.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g, dropText),
 );
 const cwd = input?.cwd || process.cwd();
 /** The folder a leading `cd <dir>` moves to (after plain assignments); without `&&` a failed cd stays here. */
@@ -62,11 +60,11 @@ if (isMerge && process.env.FACTORY_HEADLESS === "1") {
   }
   if (!base || !main || base === main)
     blockMerge(`this pull request targets ${base || "an unknown branch"}.`);
-  process.exit(0);
+  if (!/\bgh\s+api\b/.test(command)) process.exit(0);
 }
 // At the start of a command, so a text that only mentions it passes.
 const merge = /(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*gh\s+pr\s+merge\b([^;&|\n]*)/.exec(command);
-if (merge && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
+if (merge && process.env.FACTORY_HEADLESS !== "1" && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
   const words = (merge[1].match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((w) => w.replace(/^["']|["']$/g, ""));
   const withValue =
     /^(-R|--repo|-t|--subject|-b|--body|-F|--body-file|-A|--author-email|--match-head-commit)$/;
@@ -120,6 +118,91 @@ if (merge && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
     process.stderr.write(
       `Blocked: no merge before every GitHub check is green (${why}). ` +
         "Wait with `gh pr checks <number> --watch`, then merge in a separate command.\n",
+    );
+    process.exit(2);
+  }
+}
+/** Why the pull request at this REST path (repos/<owner>/<repo>/pulls/<n>) may not be merged; undefined when it may. */
+function apiMergeBlocked(path) {
+  const repo = path.split("/pulls/")[0];
+  const lines = (api, q) =>
+    execFileSync("gh", ["api", api, "-q", q], {
+      cwd: startDir,
+      encoding: "utf8",
+      timeout: 30_000,
+      stdio: "pipe",
+    })
+      .split("\n")
+      .filter(Boolean);
+  try {
+    const [sha, state] = lines(path, ".head.sha, .mergeable_state");
+    // The REST merge does not stop for branch protection by itself (protectionBlocker in src/github/rest.ts).
+    if (/^(blocked|behind)$/.test(state)) return `GitHub reports the pull request as ${state}`;
+    // The rule of newestRuns in src/github/rest.ts: only a later result of the same check in the same pull request
+    // workflow replaces one, never a skipped check. In doubt both count.
+    const workflows = new Map(
+      lines(
+        `${repo}/actions/runs?head_sha=${sha}&per_page=100`,
+        '.workflow_runs[] | "\\(.check_suite_id) \\(.workflow_id)/\\(.event)/\\(.head_branch)"',
+      ).map((l) => l.split(" ")),
+    );
+    const [total, ...runs] = lines(
+      `${repo}/commits/${sha}/check-runs?per_page=100`,
+      '.total_count, (.check_runs[] | "\\(.id) \\(.check_suite.id) \\(if .status == "completed" then .conclusion else "pending" end) \\(.name)")',
+    );
+    if (Number(total) !== runs.length) return "not every check could be read";
+    const results = runs.map((run) => {
+      const [, id, suite, result, name] = /^(\d+) (\S+) (\S+) (.*)$/.exec(run);
+      const workflow = workflows.get(suite);
+      const check = workflow && /^\d+\/pull_request/.test(workflow) ? `${workflow} ${name}` : undefined;
+      return { id: Number(id), suite, result, check };
+    });
+    const replaced = (old) =>
+      old.check &&
+      results.some(
+        (r) => r.check === old.check && r.id > old.id && r.suite !== old.suite && r.result !== "skipped",
+      );
+    const statuses = lines(`${repo}/commits/${sha}/status?per_page=100`, ".statuses[].state");
+    const counted = [...results.filter((r) => !replaced(r)).map((r) => r.result), ...statuses];
+    if (counted.some((r) => !/^(success|neutral|skipped|pending)$/.test(r))) return "a check failed";
+    if (counted.includes("pending")) return "its checks are still running";
+    return counted.includes("success") ? undefined : "no check has passed on its last commit";
+  } catch (e) {
+    return (
+      String(e.stderr || "")
+        .trim()
+        .split("\n")[0] || "its checks could not be read"
+    );
+  }
+}
+// Anywhere in the command, behind any prefix. A merge whose pull request is not written out is blocked, not skipped.
+// No single reading gets every quote right (an apostrophe in a comment, \' or $'…'), so a second one that knows
+// comments and escapes looks too, and either can block.
+const second = expandVariables(
+  shell
+    ? typed
+    : withoutHeredocs.replace(
+        /\\[\s\S]|\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|(?<=^|[\s;&|(])#[^\n]*/g,
+        (q) => (q[0] === "#" ? q.replace(/["'`]/g, "") : q[0] === "\\" ? q : dropText(q)),
+      ),
+);
+for (const reading of new Set([command, second])) {
+  const api = reading.replace(/\\\n/g, " ");
+  if (!/\bgh\s+api\b/.test(api) || !/\s(?:-X|--method)[\s=]*["']?PUT\b/i.test(api)) continue;
+  const merges = api.match(/\/(?:auto_)?merge(?![\w/.-])/g) ?? [];
+  if (!merges.length) continue;
+  const paths = [
+    ...api.matchAll(/(repos\/[^\s"'/$`{]+\/[^\s"'/$`{]+\/pulls\/\d+)\/(?:ccr\/auto_)?merge(?![\w/.-])/g),
+  ].map((m) => m[1]);
+  let why;
+  if (process.env.FACTORY_HEADLESS === "1") why = "a job merges only with the factory's merge command";
+  else if (isPush) why = "the push starts new checks: merge in a later command";
+  else if (paths.length < merges.length)
+    why = "write it out as repos/<owner>/<repo>/pulls/<number>/merge, without variables, {owner} or $(...)";
+  else for (const path of new Set(paths)) why ??= apiMergeBlocked(path);
+  if (why) {
+    process.stderr.write(
+      `Blocked: no merge before every GitHub check is green (${why}). Merge in a separate command once they are.\n`,
     );
     process.exit(2);
   }
