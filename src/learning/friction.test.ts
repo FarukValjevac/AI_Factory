@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   addNote,
   dueFindings,
+  isBug,
   issueBody,
   leftThisWeek,
   markHandled,
@@ -96,7 +97,7 @@ describe("findings from notes", () => {
 });
 
 describe("privateDetails", () => {
-  const words = ["blue-shop", "acme", "AI_Factory", "root"];
+  const words = ["blue-shop", "acme", "AI_Factory", "root", "x-1", "red-kite-api"];
   it.each([
     "The gate failed in Blue Shop",
     "The gate failed in blue_shop twice",
@@ -121,6 +122,9 @@ describe("privateDetails", () => {
     "customer.internal is down",
     "localhost:3000 is taken",
     "fe80::1 is down",
+    "x-1 hangs",
+    "In Red Kite the gate hangs",
+    "same as in some/shop#12",
   ])("keeps back: %s", (text) => {
     expect(privateDetails(text, words)).not.toEqual([]);
   });
@@ -132,6 +136,15 @@ describe("privateDetails", () => {
     "`refused_plan_usage` ends the job; version 1.3.1 did not.",
   ])("lets pass: %s", (text) => {
     expect(privateDetails(text, words)).toEqual([]);
+  });
+});
+
+describe("isBug", () => {
+  it("is an error of our own code, not of the input or the network", () => {
+    expect(isBug(new TypeError("x is undefined"))).toBe(true);
+    expect(isBug(new Error("No such file"))).toBe(false);
+    expect(isBug(Object.assign(new TypeError("Unknown option"), { code: "ERR_PARSE_ARGS" }))).toBe(false);
+    expect(isBug(new TypeError("fetch failed", { cause: new Error("offline") }))).toBe(false);
   });
 });
 
@@ -255,9 +268,30 @@ describe("factory findings", () => {
     expect(work()).toContain("1 problem(s) of the factory itself keep coming back");
   });
 
+  it("hears from the gate about a check that passes only the second time", { timeout: 60_000 }, () => {
+    const { dir, project, command } = setUp("fyi");
+    const git = (...a: string[]) => spawnSync("git", ["-C", project, ...a]);
+    const once = join(dir, "once");
+    writeFileSync(
+      join(project, "package.json"),
+      JSON.stringify({ scripts: { test: `test -f ${once} || { touch ${once}; exit 1; }` } }),
+    );
+    git("add", ".");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "x");
+    writeFileSync(join(home, "activation.yml"), readFileSync("factory/activation.yml", "utf8"));
+    const kinds = () => readFileSync(join(home, "state", "friction.jsonl"), "utf8").match(/"kind":"\w+"/g);
+    expect(command({}, "gate", "7", "1").status).toBe(0);
+    expect(kinds()).toEqual(['"kind":"gate_second_run"']);
+    expect(command({}, "gate", "7", "1").status).toBe(0);
+    expect(kinds()).toHaveLength(1);
+  });
+
   it("does not take a mistyped flag for a crash", { timeout: 60_000 }, () => {
     const { command } = setUp("fyi");
     expect(command({}, "gate", "--nope").status).toBe(1);
     expect(dueFindings(home, new Date())).toEqual([]);
+    mkdirSync(join(home, "state"), { recursive: true });
+    writeFileSync(join(home, "state", "findings.json"), "{}");
+    expect(command({}, "findings").status).toBe(0);
   });
 });

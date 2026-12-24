@@ -250,6 +250,7 @@ import {
   FACTORY_REPO,
   type Finding,
   FINDING_LABEL,
+  isBug,
   issueBody,
   type KnownIssue,
   leftThisWeek,
@@ -282,9 +283,7 @@ process.on("uncaughtException", (e) => {
     process.exit(3);
   }
   console.error(e?.constructor === Error ? `factory: ${e.message}` : e);
-  // A wrong flag, a file that does not fit or no network are no bugs: those carry a code or a cause.
-  const bug = /^(Type|Reference|Range)Error$/.test(e?.name) && !("code" in e) && !e.cause;
-  if (bug && command) addNote(home, { kind: "command_crashed", what: command });
+  if (e instanceof Error && isBug(e) && command) addNote(home, { kind: "command_crashed", what: command });
   process.exit(1);
 });
 

@@ -109,7 +109,8 @@ export function readNotes(home: string, now: Date): Note[] {
 
 function readHandled(home: string): Handled[] {
   try {
-    return JSON.parse(readFileSync(handledFile(home), "utf8")) as Handled[];
+    const all: unknown = JSON.parse(readFileSync(handledFile(home), "utf8"));
+    return Array.isArray(all) ? (all as Handled[]) : [];
   } catch {
     return []; // none yet, or damaged: the issues on GitHub still show what was published
   }
@@ -200,6 +201,7 @@ const LEAKS: [string, RegExp][] = [
       "i",
     ),
   ],
+  ["another repository", /[\w.-]+\/[\w.-]+#\d/],
   ["an IP address", /\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,}/i],
   ["a path outside the repository", /~\/|\$\{?[A-Z_]{3,}|(?<![\w.-])\/[\w.-]+\/|\b[A-Za-z]:\\/],
   [
@@ -207,6 +209,13 @@ const LEAKS: [string, RegExp][] = [
     /\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{24,}|\b(?=\w*\d)(?=\w*[A-Z])\w{14,}|\b(?:sk|ghp|gho|xox[a-z])[-_]\w|(?:passw(?:or)?d|secret|token|key)\s*[=:]\s*\S/i,
   ],
 ];
+
+/**
+ * A bug of the factory's own command. A wrong flag, a file that does not fit or no network are none: those carry a code
+ * or a cause.
+ */
+export const isBug = (e: Error): boolean =>
+  /^(Type|Reference|Range)Error$/.test(e.name) && !("code" in e) && !e.cause;
 
 /** Account and folder names that say nothing about anybody. */
 const COMMON = new Set(["root", "user", "users", "home", "ubuntu", "runner", "node", "claude", "app"]);
@@ -218,13 +227,31 @@ const COMMON = new Set(["root", "user", "users", "home", "ubuntu", "runner", "no
 export function privateDetails(text: string, words: string[]): string[] {
   const rest = text.replace(new RegExp(FACTORY_REPO, "gi"), "");
   const found = LEAKS.filter(([, pattern]) => pattern.test(rest)).map(([what]) => what);
-  // `blue-shop` is also Blue Shop, blueshop and blue_shops; a short name counts only as a word of its own.
-  const squeeze = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-  const all = squeeze(rest);
-  const single = new Set(rest.toLowerCase().split(/[^\p{L}\p{N}]+/u));
-  const factory = squeeze(FACTORY_REPO.split("/")[1]!); // the factory itself is no secret here
-  const names = [...new Set(words.map(squeeze))].filter(
-    (w) => w && w !== factory && !COMMON.has(w) && (w.length > 3 ? all.includes(w) : single.has(w)),
-  );
+  // `blue-shop-api` is also Blue Shop, blueshop and blue_shops; a short name counts only as a word of its own.
+  const parts = (s: string) =>
+    s
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+  const all = parts(rest).join("");
+  const spaced = ` ${parts(rest).join(" ")} `;
+  const factory = parts(FACTORY_REPO.split("/")[1]!).join(""); // the factory itself is no secret here
+  const forms = words.flatMap((word) => {
+    const p = parts(word);
+    return p.length > 2 ? [p, p.slice(0, 2)] : [p];
+  });
+  const names = [
+    ...new Set(
+      forms
+        .filter((p) => {
+          const w = p.join("");
+          if (!w || w === factory || COMMON.has(w)) return false;
+          return w.length > 3
+            ? all.includes(w)
+            : spaced.includes(` ${w} `) || spaced.includes(` ${p.join(" ")} `);
+        })
+        .map((p) => p.join("")),
+    ),
+  ];
   return [...found, ...(names.length ? [`a name from your projects (${names.join(", ")})`] : [])];
 }
