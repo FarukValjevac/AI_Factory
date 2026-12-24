@@ -1,10 +1,11 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claimIssue } from "../jobs/waiting.js";
 import { enqueue, listQueue } from "../queue/queue.js";
 import { openState } from "../state/db.js";
-import { localBackend, runArgs } from "./backend.js";
+import { localBackend, runArgs, type Backend } from "./backend.js";
 import { jobSpec, workOne } from "./worker.js";
 
 // A stub docker on PATH: records each call's arguments, `wait` prints $STUB_EXIT, `run` fails when $STUB_RUN_FAIL.
@@ -104,6 +105,28 @@ describe("local Docker worker", () => {
     process.env.STUB_EXIT = "4";
     enqueue(db, { project: "app", repo: "me/app", issue: 8 }, new Date());
     expect(workOne(db, localBackend(), opts(home))).toMatchObject({ status: "failed", exitCode: 4 });
+    expect(listQueue(db)).toEqual([]);
+  });
+
+  it("frees the issue after a container that was killed, and starts none while a process here works on it", () => {
+    const { db, home } = setup();
+    const claim = join(home, "state", "running", "7");
+    const killed: Backend = {
+      ...localBackend(),
+      share: (d) => {
+        // As the container leaves it: process 1, its id as the host name.
+        mkdirSync(dirname(claim), { recursive: true });
+        writeFileSync(claim, "1 0a1b2c3d4e5f");
+        return d;
+      },
+    };
+    workOne(db, killed, opts(home));
+    expect(claimIssue(home, 7)).toBe(true);
+    const before = calls().length;
+    enqueue(db, { project: "app", repo: "me/app", issue: 7 }, new Date());
+    expect(workOne(db, killed, opts(home))).toMatchObject({ status: "already_running" });
+    expect(calls()).toHaveLength(before);
+    expect(readFileSync(claim, "utf8")).toMatch(new RegExp(`^${process.pid} `));
     expect(listQueue(db)).toEqual([]);
   });
 
