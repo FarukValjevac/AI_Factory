@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -371,6 +371,30 @@ describe("post-edit", () => {
     expect(r.status).toBe(0);
     expect(spawnSync("cat", [file], { encoding: "utf8" }).stdout).toBe('{ "a": 1, "b": 2 }\n');
   });
+
+  it("checks types in the edited file's project when the session's folder is its parent", () => {
+    const parent = mkdtempSync(join(tmpdir(), "factory-parent-"));
+    const project = join(parent, "app");
+    mkdirSync(join(project, "src"), { recursive: true });
+    symlinkSync(resolve("node_modules"), join(project, "node_modules"));
+    writeFileSync(join(project, "package.json"), "{}");
+    writeFileSync(join(project, "tsconfig.json"), '{"compilerOptions":{"strict":true,"types":[]}}');
+    const edit = (text: string, name = "src/a.ts") => {
+      writeFileSync(join(project, name), text);
+      return runHook(
+        "post-edit.mjs",
+        { cwd: parent, tool_input: { file_path: join(project, name) } },
+        { CLAUDE_PROJECT_DIR: parent, FACTORY_SKIP_TYPECHECK: "" },
+      );
+    };
+    giveHome(parent);
+    expect(edit("export const n: number = 1;\n").status).toBe(0);
+    const wrong = edit('export const n: number = "x";\n');
+    expect(wrong.status).toBe(2);
+    expect(wrong.stderr).toMatch(/a\.ts\(1,14\): error TS2322/);
+    rmSync(join(project, "tsconfig.json"));
+    expect(edit('export const n: number = "x";\n').status).toBe(0);
+  }, 30_000);
 });
 
 describe("permission-bridge", () => {
