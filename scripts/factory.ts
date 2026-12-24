@@ -633,7 +633,7 @@ function existingCode(): boolean {
   return hasExistingCode(tracked.split("\n").filter(Boolean));
 }
 
-/** Existing code and no finished or skipped audit: the audit runs before the first job. */
+/** Existing code and no finished or skipped audit: the audit runs before the first headless job. */
 function auditPending(): boolean {
   return existingCode() && !auditDone(homePaths.audit(home));
 }

@@ -39,6 +39,13 @@ describe("workingRules", () => {
     expect(workingRules(asks, false)).toContain("(architecture choice, context contradiction)");
   });
 
+  it("lets one session at a time work on a project, whatever the policy", () => {
+    for (const policy of [shipped, undefined])
+      expect(workingRules(policy, false)).toContain(
+        "One session at a time works on this project. When another session does, tell the owner and start nothing.",
+      );
+  });
+
   it("carries the attribution rule only when it is switched off", () => {
     expect(workingRules(shipped, true)).toContain("no trace of Claude");
     expect(workingRules(shipped, false)).not.toContain("trace of Claude");
