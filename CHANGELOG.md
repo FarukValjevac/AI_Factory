@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.4.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.3.0...v1.4.0) (2026-12-24)
+
+
+### Features
+
+* a job goes on by itself after a usage limit resets ([#560](https://github.com/FarukValjevac/AI_Factory/issues/560)) ([0f8af9d](https://github.com/FarukValjevac/AI_Factory/commit/0f8af9d73887a5cb331c07bfe2013b8bd4018ba2))
+* the factory notes what holds it up and turns what repeats into issues ([#559](https://github.com/FarukValjevac/AI_Factory/issues/559)) ([e80680d](https://github.com/FarukValjevac/AI_Factory/commit/e80680d14b5237aa28e99fc5090091e093fa3807))
+
+
+### Bug Fixes
+
+* a check that hits its time limit stops with everything it started ([#555](https://github.com/FarukValjevac/AI_Factory/issues/555)) ([b489f91](https://github.com/FarukValjevac/AI_Factory/commit/b489f9149c6eeb6b3e5a414e95b38625472353be))
+* a helper that never started frees its place after five minutes ([#551](https://github.com/FarukValjevac/AI_Factory/issues/551)) ([3ec448c](https://github.com/FarukValjevac/AI_Factory/commit/3ec448cc22d92a9ac36a819fe12544f8abeabcbc))
+* a push after a merge and prefixes before git and gh no longer get past the guard ([#556](https://github.com/FarukValjevac/AI_Factory/issues/556)) ([df59bc1](https://github.com/FarukValjevac/AI_Factory/commit/df59bc1a379aa9f5269c736cd804e057fea281dd))
+* the guard for main reads nested quotes and comments as a shell does ([#546](https://github.com/FarukValjevac/AI_Factory/issues/546)) ([d8b67fc](https://github.com/FarukValjevac/AI_Factory/commit/d8b67fc071123266f76330bea7da04ebe9b3c4e6))
+
 ## [1.3.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.2.0...v1.3.0) (2026-12-24)
 
 
