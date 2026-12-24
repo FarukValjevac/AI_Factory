@@ -51,7 +51,9 @@ describe("factory CLI", () => {
     }, 30_000);
 
     it("says so when the shell still switches it off", () => {
-      const r = run(newHome(), ["telegram", "on"], { FACTORY_TELEGRAM: "off" });
+      const home = newHome();
+      run(home, ["telegram", "off"]); // in the file too
+      const r = run(home, ["telegram", "on"], { FACTORY_TELEGRAM: "off" });
       expect(r.json()).toMatchObject({
         telegram: "off",
         note: expect.stringContaining("Still off") as string,

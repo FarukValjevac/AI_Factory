@@ -256,6 +256,7 @@ process.on("uncaughtException", (e) => {
 });
 
 const envFile = join(homedir(), ".config", "ai-factory", ".env");
+const offInShell = telegramOff();
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 // The file never overrides a variable that is set already, but off counts wherever it is said.
 if (switchedOff()) process.env.FACTORY_TELEGRAM = "off";
@@ -471,6 +472,14 @@ function client(...cards: Card[]) {
   return tgClient(cfg);
 }
 
+/** Nobody can answer a headless run without Telegram: marked, so its job reports `paused`, not `done`. */
+function markPaused(...cards: Card[]) {
+  if (process.env.FACTORY_HEADLESS !== "1") return;
+  const reason = `Decision needs the owner and Telegram is not configured: ${cards.map((c) => c.title).join("; ")}`;
+  mkdirSync(dirname(pauseMarker(home)), { recursive: true });
+  writeFileSync(pauseMarker(home), JSON.stringify({ reason }) + "\n");
+}
+
 /** A new issue in the project's GitHub repository; returns its URL. */
 function createProjectIssue(title: string, body: string): string {
   const repo = projectRepo();
@@ -550,12 +559,16 @@ switch (command) {
         );
         process.exit(2);
       }
+      if (!telegramConfigFromEnv()) markPaused(...cards);
       // Before the question is opened: without Telegram this ends the command.
       const tg = client(...cards);
       out(
         await decideBatch(home, cards, classes, (cs, timeoutMinutes) =>
           askOwnerBatch(tg, cs, { timeoutMinutes, repo: projectRepo() }),
-        ),
+        ).catch((e: unknown) => {
+          if (e instanceof SwitchedOffError) markPaused(...cards);
+          throw e;
+        }),
       );
       break;
     }
@@ -587,17 +600,7 @@ switch (command) {
       out({ status: "not_needed", class: c.class, event: card.event });
       break;
     }
-    // Nobody can answer a headless run then: mark it paused, so the job reports `paused`, not `done`.
-    const markPaused = () => {
-      if (process.env.FACTORY_HEADLESS !== "1") return;
-      mkdirSync(dirname(pauseMarker(home)), { recursive: true });
-      writeFileSync(
-        pauseMarker(home),
-        JSON.stringify({ reason: `Decision needs the owner and Telegram is not configured: ${card.title}` }) +
-          "\n",
-      );
-    };
-    if (!telegramConfigFromEnv()) markPaused();
+    if (!telegramConfigFromEnv()) markPaused(card);
     for (const ex of card.examples ?? []) readProjectImage(ex.image); // refuse before anything is sent
     // While the card waits, the watchdog knows the job waits for the owner (not stuck) and reminds after 1 h.
     const tg = client(card);
@@ -610,7 +613,7 @@ switch (command) {
         readImage: readProjectImage,
       });
     } catch (e) {
-      if (e instanceof SwitchedOffError) markPaused();
+      if (e instanceof SwitchedOffError) markPaused(card);
       throw e;
     } finally {
       closeQuestion(question);
@@ -1557,6 +1560,10 @@ switch (command) {
       log: (card, r) => logDecision(home, card, r, "telegram"),
       createIssue: createProjectIssue,
       visibility,
+    }).catch((e: unknown) => {
+      if (!(e instanceof SwitchedOffError)) throw e;
+      out({ status: "not_configured", hint: SWITCHED_OFF, ...reported });
+      process.exit(3);
     });
     out({ ...reported, ...pick });
     process.exit(pick.status === "paused" ? 5 : 0);
@@ -1767,17 +1774,15 @@ switch (command) {
       );
       process.exit(2);
     }
-    // Off, but not in the file: a variable set in the shell, which this command cannot change.
-    const elsewhere = telegramOff() && !switchedOff();
     if (to !== "status") switchTelegram(to === "off");
-    const off = switchedOff() || elsewhere;
+    const off = switchedOff() || offInShell;
     const configured = process.env.FACTORY_TELEGRAM_BOT_TOKEN && process.env.FACTORY_TELEGRAM_OWNER_ID;
     out({
       telegram: off ? "off" : configured ? "on" : "not_configured",
       ...(to === "off" ? { note: "A running hub stops within half a minute" } : {}),
       ...(to === "on"
         ? {
-            note: elsewhere
+            note: offInShell
               ? "Still off: FACTORY_TELEGRAM=off is set in this shell, remove it there"
               : "The next session you open starts the hub",
           }

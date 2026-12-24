@@ -52,7 +52,7 @@ export function jobSpec(
       `FACTORY_HOME=${CONTAINER_HOME}`,
       `FACTORY_GUARDS=${CONTAINER_GUARDS}`,
       "FACTORY_HEADLESS=1",
-      // With its value, looked up for each job: the worker may run since before, and SSH drops names without one.
+      // With its value, for each job: a worker that runs already follows too, and SSH drops names without one.
       ...(noTelegram ? ["FACTORY_TELEGRAM=off"] : []),
     ],
     mounts: [

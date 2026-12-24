@@ -98,7 +98,7 @@ the question is still asked in the session, and `decide` prints the reason as `a
 
 ## Switch it off and on
 
-`factory telegram off` switches Telegram off on a computer and `factory telegram on` switches it on again; `status` says which. It sets one line, `FACTORY_TELEGRAM=off`, in `~/.config/ai-factory/.env`. The bots, the token and your ID stay. A running hub stops within half a minute, and a card that was waiting is asked in the session; after `on`, the next session you open starts it again.
+`factory telegram off` switches Telegram off on a computer and `factory telegram on` switches it on again; `status` says which. It sets one line, `FACTORY_TELEGRAM=off`, in `~/.config/ai-factory/.env`. The bots, the token and your ID stay. A running hub stops within half a minute, and a card that was waiting is asked in the session; after `on`, the next session you open starts it again (restart a `factory worker` that was started while it was off).
 
 In the cloud, add the variable `FACTORY_TELEGRAM=off` to the environment, and remove it to switch Telegram on. For the GitHub workflows, set it as a repository variable.
 
