@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readCommand } from "../.claude/hooks/lib/command.mjs";
 
 const hooks = resolve(".claude/hooks");
 /** The factory homes of the test projects: a project without one is left alone by the guards. */
@@ -23,6 +24,7 @@ function runHook(name: string, input: unknown, env: Record<string, string> = {})
   return spawnSync("node", [join(hooks, name)], {
     input: JSON.stringify(input),
     encoding: "utf8",
+    timeout: 20_000, // a guard that hangs fails its test
     env: { ...process.env, CLAUDE_PROJECT_DIR: "", FACTORY_HOMES: homes, ...env },
   });
 }
@@ -72,6 +74,47 @@ describe("guard-main: merges in headless jobs", () => {
   it("does not let a REST merge ride along with a task merge", () => {
     const r = run("gh pr merge 5; gh api -X PUT repos/o/r/pulls/6/merge", "2-m0-foundation");
     expect(r.status).toBe(2);
+  });
+
+  it.each([
+    "git push origin main",
+    "git push --force origin 2-m0",
+    "git push origin 2-m0; gh api -X PUT repos/o/r/pulls/6/merge",
+  ])("does not let another command ride along with a task merge: %s", (command) => {
+    for (const between of [" && ", "\n"])
+      expect(run("gh pr merge 5" + between + command, "2-m0-foundation").status).toBe(2);
+  });
+
+  it("asks about the right pull request next to redirections and the values of options", () => {
+    for (const [command, number] of [
+      ["gh pr merge 55 >log", "55"],
+      ["gh pr merge 55>log", "--json"], // the shell reads the number as the one of the file, not as a word
+      ["gh pr merge 5 2>&1", "5"],
+      ['gh pr merge --subject 6 --body "a b" 5', "5"],
+    ] as const)
+      expect(readFileSync(run(command, "2-m0-foundation").log, "utf8")).toMatch(`pr view ${number} `);
+  });
+
+  it("checks every merge in the command", () => {
+    const log = "gh pr merge 5 && gh pr merge 6";
+    expect(run(log, "main").status).toBe(2);
+    const r = run(log, "2-m0-foundation");
+    expect(r.status).toBe(0);
+    expect(readFileSync(r.log, "utf8")).toMatch(/^pr view 6 /);
+  });
+
+  it.each(["git fetch\ngh pr merge 5 --squash", "gh pr merge 5 && git push origin 2-m0"])(
+    "allows a task merge next to ordinary commands: %s",
+    (command) => {
+      const r = run(command, "2-m0-foundation");
+      expect(r.status).toBe(0);
+      expect(readFileSync(r.log, "utf8")).toMatch(/^pr view 5 /);
+    },
+  );
+
+  it("asks the repository that the merge names", () => {
+    const r = run("gh pr merge 5 --repo=o/r", "2-m0-foundation");
+    expect(readFileSync(r.log, "utf8")).toMatch(/^pr view 5 -R o\/r /);
   });
 
   it("allows merging a task PR into the job's own branch", () => {
@@ -348,15 +391,53 @@ describe("guard-main: no text before a command hides it", () => {
     "echo $$'a\\'; ",
     "# what's off\n[[ $l =~ ^(#|$) ]] || ",
     "# what's off\n[[ $l =~ a|#b ]] || ",
+    "cat <<\\E\nit's\nE\n",
+    "cat <<'END-X' > notes\nit's\nEND-X\n",
+    "cat <<-E\n\tit's\n\tE\n",
+    "cat <<A <<B # it's\nit's\nA\nit's\nB\n",
+    "cat <<E\nit's\n E \"\nE\n",
   ])("%s", (text) => {
     for (const command of all)
       for (const after of ["", " && echo 'all done'", ' && echo "all done"', ' # "see --help"'])
-        expect(guard(text + command + after), text + command + after).toBe(2);
+        expect(readCommand(text + command + after)).toContain(command);
+    expect(guard(`${text}git push origin main && echo 'all done'`)).toBe(2);
+    expect(guard(`${text}gh pr merge 9 && echo 'all done'`)).toBe(2);
   });
 
-  it("finds a command that runs inside a quoted text", () => {
-    expect(guard("echo \"it's $(git push origin main)\" 'a b'")).toBe(2);
-    expect(guard('echo "it\'s `gh pr merge 9` ok"')).toBe(2);
+  it.each([
+    "echo \"it's $(git push origin main)\" 'a b'",
+    'echo "it\'s `gh pr merge 9` ok"',
+    "cat <<E\nit's $(git push origin main)\nE",
+    "git -c a=b push origin main",
+    "git -c user.name='A B' -C . push origin main",
+    "git --no-pager push origin main",
+    "git --git-dir .git push origin main",
+    "git --no-pager push --force origin 7-x",
+    "git push 2>&1 origin main",
+    "git push &>log origin main",
+    "git push 2>&1 --force origin 7-x",
+    'git "push" origin main',
+    "git 'push' origin main",
+    "\\git p\\ush origin main",
+    "GH_TOKEN=x gh pr merge 9",
+    "GH_TOKEN=x GH_REPO='o/r' gh pr merge 9",
+    "{ gh pr merge 9; }",
+    "if gh pr merge 9; then :; fi",
+    "! gh pr merge 9",
+    "time gh pr merge 9",
+    "env A=b gh pr merge 9",
+    "gh pr -R o/r merge 9",
+    "gh pr merge --help; gh pr merge 9",
+    'GH_TOKEN="$(gh auth token)" gh pr merge 9',
+    "timeout 60 gh pr merge 9",
+    "git push origin main>/dev/null",
+    'git -C "$(pwd)" push origin main',
+    `git ${'-c "a=b" '.repeat(40)}push origin main`,
+    "git commit -m \"$(cat <<'EOF'\nfix: x\nEOF)\"\n# don't wait\ngit push origin main && echo 'all done'",
+    "a[1<<2]=3\n# don't wait\ngit push origin main && echo 'all done'",
+    "cat <<$'E'\nx\nE\n# don't wait\ngit push origin main && echo 'all done'",
+  ])("finds the command in: %s", (command) => {
+    expect(guard(command)).toBe(2);
   });
 
   it.each([
@@ -366,8 +447,12 @@ describe("guard-main: no text before a command hides it", () => {
     'gh issue comment 5 --body "$(printf "it\'s on\\ngit push origin main")"',
     "git push -u origin 7-x # not yet reviewed",
     'echo "${MSG:-never git push origin main yourself}"',
+    'echo "${A:-${B:-never git push origin main yourself}}"',
     "echo 'open quote",
     'echo "open $(quote',
+    "cat > notes <<\\E\nnever git push\nE",
+    "git --no-pager log main..HEAD && git -c a=b push origin 7-x 2>&1 | tail -3",
+    'gh pr comment 9 --body "gh pr merge 9"',
   ])("lets an ordinary command pass: %s", (command) => {
     expect(guard(command)).toBe(0);
   });
@@ -378,6 +463,18 @@ describe("guard-main", () => {
     const r = runHook("guard-main.mjs", { cwd: repoOn("main"), tool_input: { command: "git commit -m x" } });
     expect(r.status).toBe(2);
     expect(r.stderr).toMatch(/Blocked/);
+  });
+
+  it("looks at the branch of every folder that the command commits or pushes in", () => {
+    const [main, feature] = [repoOn("main"), repoOn("7-feature")];
+    const guard = (command: string) =>
+      runHook("guard-main.mjs", { cwd: feature, tool_input: { command } }).status;
+    expect(guard(`git commit -m x && git -C ${main} push`)).toBe(2);
+    expect(guard(`git push origin 7-x && git -C ${main} commit -m x`)).toBe(2);
+    expect(guard(`git commit -m "$(git -C ${main} push)"`)).toBe(2);
+    expect(guard(`git push origin $(git -C ${main} commit -m x)`)).toBe(2);
+    expect(guard(`git -C ${feature} commit -m x && git push origin 7-x`)).toBe(0);
+    expect(guard(`git -C ${main} log && git push origin 7-x`)).toBe(0);
   });
 
   it("allows git commit on a feature branch", () => {

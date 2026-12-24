@@ -5,7 +5,7 @@
 // Everywhere else `gh pr merge` runs only when every GitHub check of that pull request is green. The same goes for a
 // merge (or an auto-merge) with `gh api -X PUT`, the direct way in a cloud session.
 // Exit code 2 blocks the tool call and shows stderr to the agent.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expandVariables, readCommand } from "./lib/command.mjs";
@@ -22,6 +22,18 @@ const dropText = (q) => (/\s/.test(q) && !/\$\(|`/.test(q) ? '"text"' : q);
 const plain = shell ? typed : withoutHeredocs.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g, dropText);
 const cwd = input?.cwd || process.cwd();
 
+// `git` with its own options (`git -C dir`, `git -c a=b`, `git --no-pager`) and `gh pr` with a repository before `merge`.
+// A word: quoted parts match in one way only, or the time would double with every option.
+const WORD = String.raw`(?:"[^"]*"|'[^']*'|[^\s;&|"'])+(?=\s)`;
+const GIT = String.raw`\bgit\s+(?:(?:-[cC]|--(?:git-dir|work-tree|namespace))\s+${WORD}\s+|(?!(?:-[cC]|--(?:git-dir|work-tree|namespace))\s)-${WORD}\s+)*`;
+const GH_MERGE = String.raw`\bgh\s+pr\s+((?:-R\s*|--repo[\s=]+)${WORD}\s+)?merge\b`;
+// The arguments of a command up to its end; the \`&\` of a redirection (\`2>&1\`) does not end it.
+const ARGS = String.raw`(?=((?:[<>]&|&>|[^;&|\n])*))`; // only looked at: `$(…)` in them may hold the next one
+// Where a command can start: after what ends the one before, then words that only introduce one and variables set for it.
+const START = String.raw`(?:^|[;&|()\n]|\b(?:then|do|else)\s)\s*(?:(?:[{!]|time|command|exec|env|nohup|sudo|timeout\s+\S+|then|do|else|elif|if|while|until|\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*(?=\s))\s+)*`;
+const withoutRedirections = (args) =>
+  args.replace(/(?:(?<=^|\s)\d+)?(?:&>{1,2}|[<>]{1,3}&?)\s*[^\s;&|]+/g, " ");
+
 const answers = new Map();
 /** Runs `gh` once per question, also when both readings ask it. */
 function askGh(args, options) {
@@ -35,6 +47,16 @@ function askGh(args, options) {
   const { out, error } = answers.get(key);
   if (error) throw error;
   return out;
+}
+
+const branches = new Map();
+/** The branch checked out in `dir`; undefined when that is no git repository. */
+function branchOf(dir) {
+  if (!branches.has(dir)) {
+    const r = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: dir, encoding: "utf8" });
+    branches.set(dir, r.status === 0 ? r.stdout.trim() : undefined);
+  }
+  return branches.get(dir);
 }
 
 /** Why the pull request at this REST path (repos/<owner>/<repo>/pulls/<n>) may not be merged; undefined when it may. */
@@ -96,15 +118,39 @@ function read(command) {
   return {
     command,
     startDir,
-    isCommit: /\bgit\s+(-C\s+\S+\s+)?commit\b/.test(command),
-    isPush: /\bgit\s+(-C\s+\S+\s+)?push\b/.test(command),
-    isMerge: /\bgh\s+pr\s+merge\b/.test(command),
+    isCommit: new RegExp(`${GIT}commit\\b`).test(command),
+    isPush: new RegExp(`${GIT}push\\b`).test(command),
   };
+}
+
+/** The repository and the pull request that the words around `merge` name. */
+function mergeWords(args) {
+  const words = (withoutRedirections(args).match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((w) =>
+    w.replace(/^["']|["']$/g, ""),
+  );
+  const withValue =
+    /^(-R|--repo|-t|--subject|-b|--body|-F|--body-file|-A|--author-email|--match-head-commit)$/;
+  let repo, target;
+  for (let i = 0; i < words.length; i++) {
+    if (withValue.test(words[i])) {
+      const value = words[++i];
+      if (/^(-R|--repo)$/.test(words[i - 1])) repo = value;
+    } else if (/^(--repo=|-R)/.test(words[i])) repo = words[i].replace(/^(--repo=|-R)/, "");
+    else if (!words[i].startsWith("-")) target ??= words[i];
+  }
+  return { repo, target };
 }
 
 /** Headless jobs: no `gh pr merge` into the default branch. */
 function checkHeadlessMerge({ command }) {
-  const gh = (...a) => askGh(a, { cwd }).trim();
+  if (process.env.FACTORY_HEADLESS !== "1") return;
+  const askOr = (...a) => {
+    try {
+      return askGh(a, { cwd }).trim();
+    } catch {
+      return blockMerge("could not check the pull request's base branch.");
+    }
+  };
   const blockMerge = (why) => {
     process.stderr.write(
       `Blocked: ${why} A job never merges into the default branch: leave that pull request open and finish; ` +
@@ -112,41 +158,40 @@ function checkHeadlessMerge({ command }) {
     );
     process.exit(2);
   };
-  // The PR: first argument after `merge` that is not a flag (number, URL or branch); none = current branch's PR.
-  const rest = command
-    .replace(/^.*?\bgh\s+pr\s+merge\b/, "")
-    .split(/[;&|]/)[0]
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const target = rest.find((a) => !a.startsWith("-"));
-  let base, main;
-  try {
-    base = gh("pr", "view", ...(target ? [target] : []), "--json", "baseRefName", "-q", ".baseRefName");
-    main = gh("repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name");
-  } catch {
-    blockMerge("could not check the pull request's base branch.");
+  for (const [, before = "", args] of command.matchAll(new RegExp(GH_MERGE + ARGS, "g"))) {
+    // The PR: first argument after `merge` that is not a flag (number, URL or branch); none = current branch's PR.
+    const { repo, target } = mergeWords(before + args);
+    const base = askOr(
+      "pr",
+      "view",
+      ...(target ? [target] : []),
+      ...(repo ? ["-R", repo] : []),
+      "--json",
+      "baseRefName",
+      "-q",
+      ".baseRefName",
+    );
+    const main = askOr(
+      "repo",
+      "view",
+      ...(repo ? [repo] : []),
+      "--json",
+      "defaultBranchRef",
+      "-q",
+      ".defaultBranchRef.name",
+    );
+    if (!base || !main || base === main)
+      blockMerge(`this pull request targets ${base || "an unknown branch"}.`);
   }
-  if (!base || !main || base === main)
-    blockMerge(`this pull request targets ${base || "an unknown branch"}.`);
 }
 
 /** Interactive sessions: `gh pr merge` only with green checks. */
 function checkMerge({ command, startDir }) {
+  if (process.env.FACTORY_HEADLESS === "1") return;
   // At the start of a command, so a text that only mentions it passes.
-  const merge = /(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*gh\s+pr\s+merge\b([^;&|\n]*)/.exec(command);
-  if (merge && process.env.FACTORY_HEADLESS !== "1" && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
-    const words = (merge[1].match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((w) => w.replace(/^["']|["']$/g, ""));
-    const withValue =
-      /^(-R|--repo|-t|--subject|-b|--body|-F|--body-file|-A|--author-email|--match-head-commit)$/;
-    let repo, target;
-    for (let i = 0; i < words.length; i++) {
-      if (withValue.test(words[i])) {
-        const value = words[++i];
-        if (/^(-R|--repo)$/.test(words[i - 1])) repo = value;
-      } else if (words[i].startsWith("--repo=")) repo = words[i].slice(7);
-      else if (!words[i].startsWith("-") && !/^\d?[<>]/.test(words[i])) target ??= words[i];
-    }
+  for (const [, before = "", given] of command.matchAll(new RegExp(START + GH_MERGE + ARGS, "g"))) {
+    if (/(^|\s)(--help|-h|--disable-auto)\b/.test(given)) continue;
+    const { repo, target } = mergeWords(before + given);
     const args = ["pr", "checks", ...(target ? [target] : []), ...(repo ? ["-R", repo] : [])];
     let why;
     if ([repo, target].some((v) => v?.includes("$")))
@@ -231,7 +276,7 @@ function checkPush({ command, startDir, isCommit, isPush }) {
 
   // Never rewrite published history: conflicts are resolved by merging main into the branch.
   // The arguments of every push in the command, each up to its end.
-  const pushes = [...command.matchAll(/\bgit\s+(?:-C\s+\S+\s+)?push\b([^;&|\n]*)/g)].map((m) => m[1]);
+  const pushes = [...command.matchAll(new RegExp(`${GIT}push\\b${ARGS}`, "g"))].map((m) => m[1]);
   const pushArgs = pushes.join("\n");
   if (isPush && /(^|\s)(--force(-with-lease|-if-includes)?\b|-[a-zA-Z]*f[a-zA-Z]*\b|\+\S)/.test(pushArgs)) {
     process.stderr.write(
@@ -240,43 +285,39 @@ function checkPush({ command, startDir, isCommit, isPush }) {
     process.exit(2);
   }
 
-  let branch;
-  try {
-    // The repository the command names (`git -C <dir>` or a leading `cd <dir>`), else the session's directory.
-    const named = /\bgit\s+-C\s+(\S+)\s+(?:commit|push)\b/.exec(command);
-    const dir = named ? resolve(startDir, named[1].replace(/^["']|["']$/g, "")) : startDir;
-    branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
-      cwd: dir,
-      encoding: "utf8",
-    }).trim();
-  } catch {
-    return; // not a git repo: nothing to protect
-  }
-
-  const pushesToMain = /(^|[\s:/"'+])(main|master)(?=["'\s:)]|$)/m.test(pushArgs);
-  // On main, a push that names other branches (deleting a merged one) does not touch main.
-  const namesOthers = pushes.every((p) => {
-    const refs = p.split(/\s+/).filter((w) => w && !w.startsWith("-") && !/^\d?[<>]/.test(w));
-    return (
-      refs.length > 1 && !/--(all|mirror)\b/.test(p) && !refs.some((r) => /^["']?(HEAD|@)["']?$|\$/.test(r))
+  const pushesToMain = /(^|[\s:/"'+])(main|master)(?=["'\s:)<>]|$)/m.test(pushArgs);
+  // Each commit and push in the repository it names (`git -C <dir>` or a leading `cd <dir>`), else the session's.
+  for (const [call, verb, args] of command.matchAll(new RegExp(`${GIT}(commit|push)\\b${ARGS}`, "g"))) {
+    const dir = [...call.matchAll(new RegExp(`\\s-C\\s+(${WORD})`, "g"))].reduce(
+      (d, m) => resolve(d, m[1].replace(/^["']|["']$/g, "")),
+      startDir,
     );
-  });
-  const onMain = branch === "main" || branch === "master";
-  if (pushesToMain || (onMain && (isCommit || !namesOthers))) {
-    process.stderr.write(
-      `Blocked: no commits or pushes on ${branch === "main" || branch === "master" ? branch : "main"}. ` +
-        "Create a branch for the issue first: git switch -c <issue>-<slug>\n",
-    );
-    process.exit(2);
+    const branch = branchOf(dir);
+    // Not a git repository: nothing to protect. A folder that cannot be read (`-C $DIR`) may be one.
+    if (branch === undefined && existsSync(dir)) continue;
+    const onMain = branch === "main" || branch === "master";
+    // On main, a push that names other branches (deleting a merged one) does not touch main.
+    const refs = withoutRedirections(args)
+      .split(/\s+/)
+      .filter((w) => w && !w.startsWith("-"));
+    const namesOthers =
+      verb === "push" &&
+      refs.length > 1 &&
+      !/--(all|mirror)\b/.test(args) &&
+      !refs.some((r) => /^["']?(HEAD|@)["']?$|\$/.test(r));
+    if (pushesToMain || (onMain && !namesOthers)) {
+      process.stderr.write(
+        `Blocked: no commits or pushes on ${onMain ? branch : "main"}. ` +
+          "Create a branch for the issue first: git switch -c <issue>-<slug>\n",
+      );
+      process.exit(2);
+    }
   }
 }
 
 /** Blocks (exit 2) when this reading of the command holds something forbidden. */
 function check(reading) {
-  if (reading.isMerge && process.env.FACTORY_HEADLESS === "1") {
-    checkHeadlessMerge(reading);
-    if (!/\bgh\s+api\b/.test(reading.command)) return;
-  }
+  checkHeadlessMerge(reading);
   checkMerge(reading);
   checkApiMerge(reading);
   checkPush(reading);
@@ -293,6 +334,6 @@ if (!shell) {
     (q) => (q[0] === "#" ? q.replace(/["'`]/g, "") : q[0] === "\\" ? q : dropText(q)),
   );
   checkApiMerge({ ...simple, command: expandVariables(escapes) });
-  // Reads quotes, comments and nesting as a shell does.
-  check(read(expandVariables(readCommand(withoutHeredocs))));
+  // Reads quotes, comments, here-documents and nesting as a shell does.
+  for (const source of new Set([withoutHeredocs, typed])) check(read(expandVariables(readCommand(source))));
 }
