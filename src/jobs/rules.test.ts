@@ -104,6 +104,7 @@ describe("lead-prompt", () => {
     expect(text).toContain("Merge without asking");
     expect(text).toContain("no trace of Claude");
     expect(text).toContain("## Set up first");
+    expect(text).toContain("use the new folder beside the old one");
     expect(text).not.toMatch(/Open formalities.*approvals/);
     expect(text).not.toContain("Telegram alerts them");
     const on = run(["lead-prompt"], { CLAUDE_CODE_REMOTE: "true" }).stdout;

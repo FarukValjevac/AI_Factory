@@ -1048,7 +1048,7 @@ switch (command) {
         "",
         `- Factory home (FACTORY_HOME): ${home}`,
         `- Job notes: ${homePaths.jobs(home)}/<job>/ (outside the repository; never commit them)`,
-        `- Factory CLI (<cli> in the instructions): \`node ${cliPath()} <command>\`, with the path written out.`,
+        `- Factory CLI (<cli> in the instructions): \`node ${cliPath()} <command>\`, with the path written out. When the file is gone in the middle of the session, the plugin was updated: use the new folder beside the old one.`,
         ...(isCloudSession()
           ? [
               telegramOff()
