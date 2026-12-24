@@ -53,6 +53,7 @@
 //                                             factory starts nothing for it here until it comes back (exit 6)
 //   npm run factory -- move-in <file.tgz> [--replace]  puts it in place there; what it replaces is kept aside
 //   npm run factory -- work [numbers] [--json]  the open issues in order: resume, start, wait (owner) or skip
+//   npm run factory -- findings [note|publish|drop]  what keeps coming back in the factory itself, as an issue in its repository
 //   npm run factory -- cost [job] [--json]    time and list-price cost of the helpers, per job or of one job
 //   npm run factory -- delegate <capability> [--input file|-] [--image file]... [--audio file]... [--out file] [--task t] [--product p] [--project-data] [--session id]
 //                                             one task to the model routed for it (factory/routing.yml): the
@@ -250,8 +251,27 @@ import {
   evalFailures,
   overrideFailures,
   reviewFailures,
+  useFailures,
   type WorkflowRun,
 } from "../src/learning/failures.js";
+import {
+  addNote,
+  approvalCode,
+  dueFindings,
+  FACTORY_REPO,
+  type Finding,
+  FINDING_LABEL,
+  isBug,
+  issueBody,
+  type KnownIssue,
+  leftThisWeek,
+  madeThisWeek,
+  MAX_PER_WEEK,
+  markHandled,
+  ownNotes,
+  privateDetails,
+  reported,
+} from "../src/learning/friction.js";
 import { runWeekly, type PullRequest, type WeeklyItem, type WeeklyRole } from "../src/learning/weekly.js";
 import {
   ablationFindings,
@@ -274,6 +294,7 @@ process.on("uncaughtException", (e) => {
     process.exit(3);
   }
   console.error(e?.constructor === Error ? `factory: ${e.message}` : e);
+  if (e instanceof Error && isBug(e) && command) addNote(home, { kind: "command_crashed", what: command });
   process.exit(1);
 });
 
@@ -507,6 +528,32 @@ function collectFailures(days: number): WeeklyItem[] {
     ),
     ...reviewFailures(home, recentInHome),
     ...overrideFailures(home, recentInHome),
+    ...useFailures(openFindings()),
+  ];
+}
+
+interface FindingIssue {
+  number: number;
+  title: string;
+  html_url: string;
+  body: string | null;
+}
+/** The open issues in the factory's repository that report a finding. */
+const openFindings = () =>
+  ghPages<FindingIssue>(`repos/${FACTORY_REPO}/issues?state=open&labels=${FINDING_LABEL}`);
+
+/** Everything that would tell which project a text is about: names of projects and repositories on this machine. */
+function privateNames(): string[] {
+  const entries = [
+    ...readRegisterEntries(register()),
+    { name: projectName(root, register()), repo: projectRepo() },
+  ];
+  const homes = existsSync(homesBase()) ? readdirSync(homesBase()) : [];
+  return [
+    ...entries.flatMap((e) => [e.name, ...(e.repo?.split("/") ?? [])]),
+    ...homes,
+    basename(root),
+    basename(homedir()),
   ];
 }
 
@@ -1353,11 +1400,14 @@ switch (command) {
       only,
     );
     const missing = only.filter((n) => !work.some((w) => w.issue === n));
-    if (values.json) out({ work, notOpen: missing });
+    const findings = dueFindings(home, new Date()).length;
+    if (values.json) out({ work, notOpen: missing, findings });
     else {
       for (const w of work) console.log(`${w.action.padEnd(6)} #${w.issue} ${w.title} (${w.why})`);
       if (missing.length) console.log(`Not open: ${missing.map((n) => `#${n}`).join(", ")}`);
       if (!work.length) console.log("No open issues to work on.");
+      if (findings)
+        console.log(`${findings} problem(s) of the factory itself keep coming back: see \`<cli> findings\`.`);
     }
     break;
   }
@@ -1398,7 +1448,10 @@ switch (command) {
       console.error("No checks found: set jobs.final_check in the home's activation.yml.");
       process.exit(2);
     }
+    const started = Date.now();
     const checks = await runGateChecks(commands, dir);
+    if (Date.now() - started > 600_000) addNote(home, { kind: "gate_slow" });
+    if (checks.some((c) => c.secondRun)) addNote(home, { kind: "gate_second_run" });
     const report: GateReport = {
       task,
       commit: gitIn(dir, "rev-parse", "HEAD") ?? "",
@@ -1508,6 +1561,7 @@ switch (command) {
     const held = pull.state === "open" ? protectionBlocker(pull) : undefined;
     if (held) blockers.push(held);
     if (blockers.length || values["dry-run"]) {
+      if (blockers.length && !values["dry-run"]) addNote(home, { kind: "merge_refused" });
       out({ status: blockers.length ? "refused" : "ready", pr: number, missing: blockers });
       process.exit(blockers.length ? 9 : 0);
     }
@@ -1522,7 +1576,102 @@ switch (command) {
       ),
     );
     if (!view.isCrossRepository) gitIn(root, "push", "--quiet", "origin", "--delete", view.headRefName);
+    if (Number(/^Round: (\d+)/m.exec(read(`review-${values.task}.md`) ?? "")?.[1]) >= 3)
+      addNote(home, { kind: "review_rounds" });
     out({ status: "merged", pr: number });
+    break;
+  }
+  case "findings": {
+    // What keeps coming back in the factory itself (src/learning/friction.ts), and what becomes an issue of it.
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        title: { type: "string" },
+        "body-file": { type: "string" },
+        approved: { type: "string" },
+      },
+    });
+    const [action, what] = positionals;
+    const now = new Date();
+    requireHome();
+    const due = dueFindings(home, now);
+    const own = ownNotes(home, now);
+    if (!action) {
+      for (const f of due) console.log(`${f.id}: ${f.title}\n${f.body}\n`);
+      if (own.length)
+        console.log(`Own notes, private:\n${own.map((n) => `${n.id}: ${n.text}`).join("\n")}\n`);
+      console.log(
+        due.length || own.length
+          ? `Next: findings publish <id>, or in own words without anything of the project: findings publish <own:id> --title <t> --body-file <f>. Not worth it: findings drop <id>. Issues left this week: ${leftThisWeek(home, now)}.`
+          : "Nothing keeps coming back.",
+      );
+      break;
+    }
+    if (action === "note" && what) {
+      addNote(home, { kind: "own", text: positionals.slice(1).join(" ") }, now);
+      break;
+    }
+    if (action === "drop" && what) {
+      markHandled(home, what, undefined, now);
+      break;
+    }
+    // Only what is still open here, so nothing goes out twice and an id is never a free text.
+    const written = own.some((n) => n.id === what);
+    const finding: Finding | undefined =
+      written && what && values.title && values["body-file"]
+        ? { id: what, title: values.title, body: readFileSync(values["body-file"], "utf8") }
+        : due.find((f) => f.id === what);
+    if (action !== "publish" || !finding) {
+      console.error(
+        "usage: factory findings [note <text> | drop <id> | publish <id> | publish <own:id> --title <t> --body-file <f>] [--approved <code>]",
+      );
+      process.exit(2);
+    }
+    if (written) {
+      const details = privateDetails(`${finding.title}\n${issueBody(finding)}`, privateNames());
+      if (details.length) {
+        out({ status: "kept_back", because: details });
+        process.exit(8);
+      }
+    }
+    const since = new Date(now.getTime() - 7 * 86_400_000).toISOString();
+    const all = `repos/${FACTORY_REPO}/issues`;
+    const week = ghPages<KnownIssue>(`${all}?state=all&since=${since}`);
+    if (!leftThisWeek(home, now) || madeThisWeek(week, now) >= MAX_PER_WEEK) {
+      out({ status: "limit", hint: "No more findings this week; it stays here." });
+      process.exit(9);
+    }
+    // A job without a person watching cannot have asked anybody.
+    const approved = values.approved === approvalCode(finding) && process.env.FACTORY_HEADLESS !== "1";
+    if (classify(loadHomePolicy(home), "publish_finding").class === "ask" && !approved) {
+      out({
+        status: "ask_owner",
+        repo: FACTORY_REPO,
+        title: finding.title,
+        body: issueBody(finding),
+        hint: `Show the owner this text; after their yes run it again with --approved ${approvalCode(finding)}.`,
+      });
+      process.exit(3);
+    }
+    const open = reported(finding.id, ghPages<KnownIssue>(`${all}?state=open`));
+    const number: number =
+      open ??
+      (
+        JSON.parse(
+          ghApi(
+            `repos/${FACTORY_REPO}/issues`,
+            "-f",
+            `title=${finding.title}`,
+            "-f",
+            `body=${issueBody(finding)}`,
+            "-f",
+            `labels[]=${FINDING_LABEL}`,
+          ),
+        ) as { number: number }
+      ).number;
+    markHandled(home, finding.id, number, now);
+    out({ status: open ? "already_reported" : "published", issue: number });
     break;
   }
   case "delegate": {
@@ -2074,7 +2223,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | wait-job <n> [--stop] | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | move-out <file> | move-in <file> [--replace] | migrate-out | home | lead-prompt | telegram off|on|status | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | wait-job <n> [--stop] | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | move-out <file> | move-in <file> [--replace] | migrate-out | home | lead-prompt | telegram off|on|status | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | findings [note|publish|drop] | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
     );
     process.exit(2);
 }

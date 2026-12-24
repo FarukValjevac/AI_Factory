@@ -7,6 +7,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { noteTrouble } from "./lib/note.mjs";
 
 const base = process.env.FACTORY_HOLDOUTS
   ? resolve(process.env.FACTORY_HOLDOUTS)
@@ -29,6 +30,7 @@ try {
 } catch {
   // Unparseable input: nothing to check.
 }
+noteTrouble("guard-holdout", input);
 const tool = input?.tool_input ?? {};
 const cwd = typeof input?.cwd === "string" ? input.cwd : process.cwd();
 
