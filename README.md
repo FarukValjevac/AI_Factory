@@ -4,7 +4,7 @@
 
 One entry orchestrator, today Claude Code, plans the work and hands it to the other roles. Checks that run as code decide whether the work is done. Decisions that belong to the owner (money, accounts, security, deletions, releases) reach the owner's phone as Telegram cards and wait for an answer. Technical questions the factory answers itself, logs as its own decision and reports.
 
-> **Status:** early, and used by one person on one machine. [LIMITATIONS.md](LIMITATIONS.md) lists what does not work yet, [ROADMAP.md](ROADMAP.md) shows where it is going. Work is tracked on the [project board](https://github.com/users/FarukValjevac/projects/16) and in [issues](https://github.com/FarukValjevac/AI_Factory/issues).
+> **Status:** version 1.0. It has built one app end to end and works on a second project, both by one owner on one machine. Nobody else has installed it yet, as far as we know: if you try it, [tell us what broke](https://github.com/FarukValjevac/AI_Factory/issues/493). [LIMITATIONS.md](LIMITATIONS.md) lists what does not work yet, [ROADMAP.md](ROADMAP.md) shows where it is going. Work is tracked on the [project board](https://github.com/users/FarukValjevac/projects/16) and in [issues](https://github.com/FarukValjevac/AI_Factory/issues).
 
 ```
 request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ implement ─▶ review ─▶ pull request
