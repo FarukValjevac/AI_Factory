@@ -1,9 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { DecisionResult } from "../decisions/card.js";
+import { classify, loadHomePolicy } from "../decisions/policy.js";
 import {
+  applyPolicy,
   KICKOFF_FILE,
   kickoffBatches,
   loadQuestions,
@@ -68,6 +70,80 @@ describe("answers", () => {
       /here\.\n\n- \*\*stack\*\*.*\n- \*\*purpose\*\*.*\n$/,
     );
     expect(() => recordAnswer(root, qs[0]!, "  ", "session", "2026-12-18")).toThrow(/empty/);
+  });
+});
+
+describe("the approvals answer sets who merges", () => {
+  const approvals = () => shipped().find((q) => q.id === "approvals")!;
+  const newHome = () => {
+    const home = tmp();
+    cpSync(resolve("factory/decisions.yml"), join(home, "decisions.yml"));
+    return home;
+  };
+  const merges = (home: string) => classify(loadHomePolicy(home), "merge_to_main").class;
+
+  it("recommends merging without asking, and says what it needs", () => {
+    const q = approvals();
+    expect(q.options[q.recommended!]).toMatchObject({
+      label: "Only product choices",
+      detail: "The factory merges on green CI + review",
+      policy: { merge_to_main: "fyi" },
+    });
+  });
+
+  it("follows the picked option, and a changed answer", () => {
+    const home = newHome();
+    expect(merges(home)).toBe("ask");
+    expect(applyPolicy(home, approvals(), "Only product choices (Recommended)")).toMatch(
+      /merge_to_main is now fyi/,
+    );
+    expect(merges(home)).toBe("fyi");
+    expect(applyPolicy(home, approvals(), "Only product choices")).toMatch(/already matches/);
+    expect(applyPolicy(home, approvals(), "Merges and product choices")).toMatch(/merge_to_main is now ask/);
+    expect(merges(home)).toBe("ask");
+    expect(readFileSync(join(home, "decisions.yml"), "utf8")).toContain("Technical questions: still write");
+  });
+
+  it("leaves only the crucial events with the owner", () => {
+    const home = newHome();
+    applyPolicy(home, approvals(), "Only crucial decisions");
+    const asks = loadHomePolicy(home).ask.map((e) => e.event);
+    expect(asks.sort()).toEqual(
+      [
+        "audit_pick",
+        "delete_data",
+        "deploy",
+        "project_kickoff",
+        "security_exception",
+        "spend_over_limit",
+      ].sort(),
+    );
+    expect(classify(loadHomePolicy(home), "something_new").class).toBe("ask");
+  });
+
+  it.each(["Only product choices (but ask me before merges)", "Only product choices, and merges on Fridays"])(
+    "changes nothing for the owner's own words: %s",
+    (answer) => {
+      const home = newHome();
+      const before = readFileSync(join(home, "decisions.yml"), "utf8");
+      expect(applyPolicy(home, approvals(), answer)).toMatch(/unchanged/);
+      expect(readFileSync(join(home, "decisions.yml"), "utf8")).toBe(before);
+    },
+  );
+
+  it("says nothing for a question without a policy", () => {
+    expect(applyPolicy(newHome(), shipped()[0]!, "x")).toBeUndefined();
+  });
+
+  it("applies an answer given on Telegram", async () => {
+    const home = newHome();
+    const r = await runKickoff(home, [approvals()], {
+      ask: async (q) => ({ status: "answered", option: q.options[1]!.label, index: 1, by: 1, at }),
+      log: () => undefined,
+      day: () => "2026-12-18",
+    });
+    expect(r).toMatchObject({ status: "complete", policy: ["decisions.yml: merge_to_main is now fyi"] });
+    expect(merges(home)).toBe("fyi");
   });
 });
 

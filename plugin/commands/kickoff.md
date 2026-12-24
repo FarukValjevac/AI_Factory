@@ -13,6 +13,8 @@ If the status is `complete` and `audit` is not `pending`, say so and stop. If th
 
 `node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" kickoff-answer <id> "<answer>"`
 
+For a picked option pass its label unchanged. When the output has `policy`, tell the owner what it says.
+
 When the owner wants to answer on the phone instead, run `node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" kickoff` (sends each open question to Telegram as a decision card). The answers are kept in `kickoff.md` in the project's factory home (the `file` in the JSON), never in the repository: there is nothing to commit. Finally tell the owner to put the budget answer into `activation.yml` in that home: jobs do not start before the kickoff is complete.
 
 **Audit step**, only when `audit` was `pending` (the repository already has code): once every question has an answer, run `node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" audit` (checks, then one model review; it takes a few minutes). With Telegram the owner picks on the phone. If it ends with status `not_configured`, read the `report` file it names, show the owner its ranked list. If `visibility` is not `private`, say before asking that everyone can read the issues, and that the 🔒 findings (`security`) are kept out of them. Then ask which numbers should become issues (or all, or none), then run `node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" audit-pick <numbers|all|none>`. If the owner does not want an audit, run `node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" audit --skip`. Jobs do not start before one of these.

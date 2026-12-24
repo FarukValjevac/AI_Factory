@@ -181,7 +181,13 @@ import { enqueue, listQueue } from "../src/queue/queue.js";
 import { simulationReport } from "../src/queue/simulate.js";
 import { localBackend, sshBackend } from "../src/workers/backend.js";
 import { workOne } from "../src/workers/worker.js";
-import { loadQuestions, openQuestions, recordAnswer, runKickoff } from "../src/kickoff/kickoff.js";
+import {
+  applyPolicy,
+  loadQuestions,
+  openQuestions,
+  recordAnswer,
+  runKickoff,
+} from "../src/kickoff/kickoff.js";
 import {
   addProject,
   jobStats,
@@ -852,9 +858,10 @@ switch (command) {
       console.error("usage: factory kickoff-answer <question-id> <answer>  (ids: factory kickoff --list)");
       process.exit(2);
     }
+    const policy = applyPolicy(home, q, words.join(" "));
     recordAnswer(home, q, words.join(" "), "session", today());
     const open = openQuestions(home, loadQuestions(home, cliFactoryDir())).map((x) => x.id);
-    out({ status: open.length ? "recorded" : "complete", id, open });
+    out({ status: open.length ? "recorded" : "complete", id, open, ...(policy ? { policy } : {}) });
     break;
   }
   case "listen": {

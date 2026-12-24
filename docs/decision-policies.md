@@ -11,12 +11,20 @@ made by `factory init`). Moving an event from `ask` to `fyi` hands it to the fac
 reads a note. Moving it to `never` hands it over silently. Delegation is per project; the factory's own file is the
 default for new projects.
 
+The kickoff question "What needs your approval?" does this for you. _Only product choices_ (recommended) moves
+`merge_to_main` to `fyi`. _Only crucial decisions_ also moves releases, new dependencies, design and scope choices and
+agent or skill changes there; deploys, deleting data, security exceptions and spending over the limit still wait for
+you, and so do the kickoff and the audit pick. An answer in your own words changes nothing; edit the file.
+To change your mind later: `kickoff-answer approvals "Merges and product choices"`. An option in the home's
+`templates/kickoff.yml` sets such classes with `policy: { <event>: ask | fyi | never }`.
+
 | Kind                            | Delegable | Why                                                                     |
 | ------------------------------- | --------- | ----------------------------------------------------------------------- |
 | `deploy`                        | never     | Changes what real users get                                             |
 | `delete_data`                   | never     | Irreversible                                                            |
 | `security_exception`            | never     | A baseline item is skipped; only the owner can accept that risk         |
 | `merge_to_main`                 | yes       | CI and the Reviewer gate every merge; the kickoff already offers it     |
+| `release`                       | yes       | A published version stays public, but a newer one can fix it            |
 | `new_dependency`                | yes       | Reviewed in the pull request; reversible                                |
 | `spend_over_limit`              | yes       | The daily and per-job caps in `activation.yml` still stop runaway spend |
 | `agent_or_skill_change`         | yes       | In a project these are the project's own agents and skills              |
