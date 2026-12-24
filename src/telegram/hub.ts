@@ -78,9 +78,14 @@ function spooled(dir: string): Update[] {
     .map((l) => JSON.parse(l) as Update);
 }
 
-/** Was this update handled before? Telegram hands it out again to a second hub, or when it was not confirmed. */
-export const isSpooled = (dir: string, u: Update): boolean =>
-  spooled(dir).some((s) => s.update_id === u.update_id);
+/**
+ * Was this update received before? Telegram hands it out again to a second hub, or when it was not confirmed. Looks at
+ * the text, so a line cut off by a full disk or a crash does not stop the hub.
+ */
+export function isSpooled(dir: string, u: Update): boolean {
+  const f = file(dir, "updates.jsonl");
+  return existsSync(f) && new RegExp(`^\\{"update_id":${u.update_id}\\b`, "m").test(readFileSync(f, "utf8"));
+}
 
 /**
  * A getUpdates that reads the hub's spool instead of Telegram. Offsets are line numbers; -1 means "from now".
