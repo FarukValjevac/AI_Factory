@@ -7,6 +7,7 @@ import { home as homePaths } from "../projects/home.js";
 import { claimNext, finishJob, type QueuedJob } from "../queue/queue.js";
 import { readLedger } from "../jobs/job.js";
 import { PINNED_DIR, pinGuards } from "../jobs/pin.js";
+import { attributionOff } from "../jobs/rules.js";
 import { switchedOff, telegramOff } from "../telegram/switch.js";
 import { runInContainer, type Backend, type JobSpec } from "./backend.js";
 
@@ -43,7 +44,7 @@ export function jobSpec(
   there: { home: string; guards: string; policy: string[] },
   image = RUNNER_IMAGE,
   noTelegram = telegramOff() || switchedOff(),
-  attribution = process.env.FACTORY_ATTRIBUTION,
+  noAttribution = attributionOff(),
 ): JobSpec {
   return {
     name: `factory-job-${job.id}`,
@@ -57,7 +58,7 @@ export function jobSpec(
       // With its value, for each job: a worker that runs already follows too, and SSH drops names without one.
       ...(noTelegram ? ["FACTORY_TELEGRAM=off"] : []),
       // The guard in the container refuses texts that credit Claude, as here.
-      ...(attribution?.trim().toLowerCase() === "off" ? ["FACTORY_ATTRIBUTION=off"] : []),
+      ...(noAttribution ? ["FACTORY_ATTRIBUTION=off"] : []),
     ],
     mounts: [
       { source: there.home, target: CONTAINER_HOME },
