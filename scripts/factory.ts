@@ -870,7 +870,11 @@ switch (command) {
             .map((j) => `the job for #${j.marker.issue} runs`),
           ...queued.map((j) => `job ${j.id} (#${j.issue}) is ${j.status} in the queue`),
           ...readQuestions(home).map((q) => `a question waits for an answer: ${q.title}`),
-          ...(helpers ? [`${helpers} implementer(s) run in a session`] : []),
+          ...(helpers
+            ? [
+                `${helpers} implementer(s) run in a session (one that a closed session left counts for up to 3 hours)`,
+              ]
+            : []),
           ...(currentPreview(home) ? ["a preview runs (preview --stop)"] : []),
         ];
         if (busy.length) throw new Error(`Not moved, work goes on here: ${busy.join("; ")}`);

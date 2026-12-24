@@ -192,6 +192,7 @@ describe("the commands", () => {
       /the job for #7 runs/,
     ],
     ["state/implementers/a1", () => "1", /1 implementer\(s\) run in a session/],
+    ["runs/preview.json", () => JSON.stringify({ pid: process.pid }), /a preview runs/],
   ])("refuse to move while work goes on: %s", (file, text, why) => {
     put(cloud, file, text());
     const r = cli(cloud, checkout("app", "me/app"), "move-out", join(dir, "app.tgz"));
