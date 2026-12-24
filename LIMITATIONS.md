@@ -10,7 +10,10 @@ What the AI Factory cannot do yet, stated plainly. Where it is going is in [ROAD
 
 ## Evidence
 
-- **Two projects, one owner.** [sharexp](https://github.com/FarukValjevac/sharexp) (Next.js, Postgres) was built end to end; [TerLLM](https://github.com/FarukValjevac/TerLLM) (Python) existed before and got features and fixes. Other stacks, kinds of software and other people's machines are untested.
+- **Two projects, one owner.** [sharexp](https://github.com/FarukValjevac/sharexp) (Next.js, Postgres) was built end to end; [TerLLM](https://github.com/FarukValjevac/TerLLM) (Python) existed before and got features and fixes. Other stacks and kinds of software are untested.
+- **Nobody else has installed it yet, as far as we know.** The install steps of the README run on a clean Linux machine and a clean Mac in CI, up to reading a project's open issues. A first job on another person's computer has not been seen ([#493](https://github.com/FarukValjevac/AI_Factory/issues/493)).
+- **Not repeated on the current version.** sharexp went from an empty repository through seven milestones with versions before 0.15, and jobs have run overnight, but with someone stepping in. A new project from the first question to a release, and a whole night without help, have not been shown since ([#479](https://github.com/FarukValjevac/AI_Factory/issues/479), [#478](https://github.com/FarukValjevac/AI_Factory/issues/478)).
+- **Design rules are new.** Agents plan, build and review the design since 0.19. In a trial with 11 prepared changes the reviewer found the same problems as before at half the cost; that the code itself gets better is not measured.
 - **Small evals.** The coding eval set has 28 small tasks on one sample codebase, and the capability sets (summaries, translation) a handful of cases each. Enough to catch regressions and compare models on cheap tasks, too few to show small improvements reliably.
 
 ## Environment
