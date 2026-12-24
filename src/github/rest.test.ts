@@ -8,6 +8,7 @@ import { ciState } from "../jobs/gate.js";
 import {
   closingIssues,
   mergeArgs,
+  newestRuns,
   protectionBlocker,
   toOpenPull,
   toPullRequest,
@@ -23,7 +24,7 @@ const pull = (over: Partial<RestPull> = {}): RestPull => ({
   merged: false,
   mergeable: true,
   head: { ref: "7-thing", sha: "abc123", repo: { full_name: "o/r" } },
-  base: { ref: "main", repo: { full_name: "o/r" } },
+  base: { ref: "main", repo: { full_name: "o/r", default_branch: "main" } },
   ...over,
 });
 
@@ -45,7 +46,7 @@ describe("closingIssues", () => {
 });
 
 it("reads an open pull request for the queue", () => {
-  expect(toOpenPull(pull({ draft: true }), "o/r", "main")).toEqual({
+  expect(toOpenPull(pull({ draft: true }), "o/r")).toEqual({
     number: 9,
     headRefName: "7-thing",
     isDraft: true,
@@ -80,8 +81,8 @@ describe("toPullRequest", () => {
 });
 
 it("counts closing words only in pull requests into the default branch", () => {
-  const intoJob = pull({ base: { ref: "7-job", repo: { full_name: "o/r" } } });
-  expect(toOpenPull(intoJob, "o/r", "main").closingIssuesReferences).toEqual([]);
+  const intoJob = pull({ base: { ref: "7-job", repo: { full_name: "o/r", default_branch: "main" } } });
+  expect(toOpenPull(intoJob, "o/r").closingIssuesReferences).toEqual([]);
 });
 
 it.each([
@@ -95,6 +96,26 @@ it.each([
   else expect(held).toBeUndefined();
 });
 
+it("counts only the newest run of a workflow", () => {
+  const run = (suite: number, conclusion: string) => ({
+    name: "gate",
+    status: "completed",
+    conclusion,
+    check_suite: { id: suite },
+  });
+  const workflow = (check_suite_id: number, workflow_id: number, event = "pull_request") => ({
+    check_suite_id,
+    workflow_id,
+    event,
+  });
+  const ran = [run(1, "failure"), run(2, "success")];
+  expect(newestRuns(ran, [workflow(2, 5), workflow(1, 5)])).toEqual([ran[1]]);
+  // Another workflow or event with a check of the same name, and an app without workflows, still count.
+  expect(newestRuns(ran, [workflow(2, 5), workflow(1, 6)])).toEqual(ran);
+  expect(newestRuns(ran, [workflow(2, 5), workflow(1, 5, "push")])).toEqual(ran);
+  expect(newestRuns(ran, [workflow(2, 5)])).toEqual(ran);
+});
+
 describe("mergeArgs", () => {
   it("merges only the commit that was checked", () => {
     const args = mergeArgs("o/r", pull());
@@ -105,19 +126,19 @@ describe("mergeArgs", () => {
 
   it("keeps the footers that count out of a cloud session's commits, not the session's own", () => {
     const args = mergeArgs("o/r", pull(), [
-      "feat: a\n\nBREAKING CHANGE: b is gone\nRelease-As: 2.0.0\nCo-Authored-By: Claude <noreply@anthropic.com>",
-      "fix: c\n\nCo-authored-by: Ann <ann@example.com>\nSession: https://example.com/1",
+      "feat: a\n\nBREAKING CHANGE: b is gone;\nuse c\nRelease-As: 2.0.0\nCo-Authored-By: Claude <noreply@anthropic.com>",
+      "fix: c\n\nCo-authored-by: Claude Monet <monet@example.com>\nSession: https://example.com/1",
     ]);
     expect(args).toContain("commit_title=fix: a thing (#9)");
     expect(args).toContain(
-      "commit_message=BREAKING CHANGE: b is gone\nRelease-As: 2.0.0\nCo-authored-by: Ann <ann@example.com>",
+      "commit_message=BREAKING CHANGE: b is gone;\nuse c\nRelease-As: 2.0.0\nCo-authored-by: Claude Monet <monet@example.com>",
     );
   });
 });
 
 describe("factory merge", () => {
   // The built CLI against a stub gh: it logs each call and answers from the files below.
-  const merge = (single: object) => {
+  const merge = (single: object, policy: "ask" | "fyi" = "fyi") => {
     const dir = mkdtempSync(join(tmpdir(), "merge-"));
     const git = (...a: string[]) => spawnSync("git", ["-C", dir, ...a]);
     git("init", "-q", "-b", "main");
@@ -125,7 +146,7 @@ describe("factory merge", () => {
     const home = join(dir, "home");
     mkdirSync(join(home, "jobs", "7"), { recursive: true });
     for (const f of ["decisions.yml", "activation.yml"]) cpSync(resolve("factory", f), join(home, f));
-    setEventClasses(home, { merge_to_main: "fyi" }, "test");
+    if (policy === "fyi") setEventClasses(home, { merge_to_main: "fyi" }, "test");
     writeFileSync(join(home, "jobs", "7", "plan.md"), "| # | Depth |\n| - | - |\n| 1 | light |\n");
     const answers = {
       pull: pull(single),
@@ -140,6 +161,7 @@ describe("factory merge", () => {
       'case "$*" in',
       `  *PUT*) echo "{}";;`,
       `  *check-runs*) cat "${dir}/runs";;`,
+      `  *actions/runs*) echo '[{"workflow_runs":[]}]';;`,
       `  */status*) cat "${dir}/status";;`,
       `  */commits*) cat "${dir}/commits";;`,
       `  *) cat "${dir}/pull";;`,
@@ -157,6 +179,7 @@ describe("factory merge", () => {
           FACTORY_HOME: home,
           FACTORY_HEADLESS: "",
           CLAUDE_CODE_REMOTE: "true",
+          GIT_ALLOW_PROTOCOL: "file", // the remote is not ours
         },
       },
     );
@@ -176,6 +199,14 @@ describe("factory merge", () => {
     const r = merge({ mergeable_state: "blocked" });
     expect(r.status).toBe(9);
     expect(r.out).toMatch(/branch protection/);
+    expect(r.calls).not.toContain("PUT");
+  });
+
+  it("asks the owner for the default branch, whatever its name", () => {
+    const base = { ref: "master", repo: { full_name: "o/r", default_branch: "master" } };
+    const r = merge({ mergeable_state: "clean", base }, "ask");
+    expect(r.status).toBe(9);
+    expect(r.out).toMatch(/asks the owner first/);
     expect(r.calls).not.toContain("PUT");
   });
 });

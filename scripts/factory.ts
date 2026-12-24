@@ -153,10 +153,12 @@ import { FACTORY_VERSION, newerInstalled } from "../src/version.js";
 import { jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
 import {
   mergeArgs,
+  newestRuns,
   protectionBlocker,
   type RestCheckRun,
   type RestPull,
   type RestStatus,
+  type RestWorkflowRun,
   toOpenPull,
   toPullRequest,
 } from "../src/github/rest.js";
@@ -1079,9 +1081,7 @@ switch (command) {
       process.exit(2);
     }
     const issues = ghPages<OpenIssue>(`repos/${repo}/issues?state=open`);
-    const pulls = ghPages<RestPull>(`repos/${repo}/pulls?state=open`).map((p) =>
-      toOpenPull(p, repo, defaultBranch()),
-    );
+    const pulls = ghPages<RestPull>(`repos/${repo}/pulls?state=open`).map((p) => toOpenPull(p, repo));
     const work = planWork(
       issues,
       pulls,
@@ -1193,12 +1193,18 @@ switch (command) {
     const runs = JSON.parse(ghApi("--paginate", "--slurp", `${commit}/check-runs?per_page=100`)) as {
       check_runs: RestCheckRun[];
     }[];
+    const workflows = JSON.parse(
+      ghApi("--paginate", "--slurp", `repos/${repo}/actions/runs?head_sha=${pull.head.sha}&per_page=100`),
+    ) as { workflow_runs: RestWorkflowRun[] }[];
     const statuses = JSON.parse(ghApi("--paginate", "--slurp", `${commit}/status?per_page=100`)) as {
       statuses: RestStatus[];
     }[];
     const view = toPullRequest(
       pull,
-      runs.flatMap((page) => page.check_runs),
+      newestRuns(
+        runs.flatMap((page) => page.check_runs),
+        workflows.flatMap((page) => page.workflow_runs),
+      ),
       statuses.flatMap((page) => page.statuses),
     );
     gitIn(root, "fetch", "--quiet", "origin");
@@ -1226,7 +1232,7 @@ switch (command) {
     };
     const blockers = mergeBlockers({
       pr: view,
-      defaultBranch: defaultBranch(),
+      defaultBranch: pull.base.repo.default_branch,
       depth: planDepths(read("plan.md") ?? "").find((t) => t.task === values.task)?.depth,
       reviews:
         notes && existsSync(notes)

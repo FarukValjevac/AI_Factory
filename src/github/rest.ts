@@ -18,13 +18,40 @@ export interface RestPull {
   mergeable_state?: string;
   /** `repo` is null when the fork was deleted. */
   head: { ref: string; sha: string; repo: { full_name: string } | null };
-  base: { ref: string; repo: { full_name: string } };
+  base: { ref: string; repo: { full_name: string; default_branch: string } };
 }
 
 export interface RestCheckRun {
+  id?: number;
+  check_suite?: { id: number };
   name?: string;
   status: string;
   conclusion: string | null;
+}
+
+/** A run of a GitHub Actions workflow; each one has a check suite of its own. */
+export interface RestWorkflowRun {
+  check_suite_id: number;
+  workflow_id: number;
+  event: string;
+}
+
+/**
+ * Without the results a later run replaced: when an event starts a workflow again on the same commit (an edited pull
+ * request text), GitHub lists the checks of both runs. Checks of other apps have no workflow and all count.
+ */
+export function newestRuns(runs: RestCheckRun[], workflows: RestWorkflowRun[]): RestCheckRun[] {
+  const bySuite = new Map(workflows.map((w) => [w.check_suite_id, `${w.workflow_id} ${w.event}`]));
+  const newest = new Map<string, number>();
+  for (const w of workflows) {
+    const key = `${w.workflow_id} ${w.event}`;
+    newest.set(key, Math.max(newest.get(key) ?? 0, w.check_suite_id));
+  }
+  return runs.filter((r) => {
+    const suite = r.check_suite?.id;
+    const key = suite === undefined ? undefined : bySuite.get(suite);
+    return key === undefined || newest.get(key) === suite;
+  });
 }
 
 export interface RestStatus {
@@ -44,12 +71,14 @@ export function closingIssues(body: string | null, repo: string): number[] {
 }
 
 /** GitHub closes issues only from pull requests into the default branch. A link set in its sidebar is not in REST. */
-export const toOpenPull = (p: RestPull, repo: string, defaultBranch: string): OpenPull => ({
+export const toOpenPull = (p: RestPull, repo: string): OpenPull => ({
   number: p.number,
   headRefName: p.head.ref,
   isDraft: p.draft ?? false,
   closingIssuesReferences:
-    p.base.ref === defaultBranch ? closingIssues(p.body, repo).map((number) => ({ number })) : [],
+    p.base.ref === p.base.repo.default_branch
+      ? closingIssues(p.body, repo).map((number) => ({ number }))
+      : [],
 });
 
 /** A pull request with the results of its last commit, as the merge rules read it. */
@@ -83,19 +112,19 @@ export const protectionBlocker = (p: RestPull): string | undefined =>
       ? "it is behind its base branch, which must be merged in first"
       : undefined;
 
-/** Lines of the commits that tools or people read later: release notes, and authors other than Claude. */
-export const keptFooters = (messages: string[]): string =>
-  [
-    ...new Set(
-      messages
-        .flatMap((m) => m.split("\n"))
-        .filter(
-          (l) =>
-            /^(BREAKING[ -]CHANGE|Release-As|Co-authored-by): /i.test(l) &&
-            !/@anthropic\.com>|^Co-authored-by: Claude\b/i.test(l),
-        ),
-    ),
-  ].join("\n");
+/** Footers of the commits that tools or people read later: release notes, and authors other than Claude. */
+export function keptFooters(messages: string[]): string {
+  const kept = messages.flatMap((m) => {
+    // A footer goes on over the next lines, up to an empty line or the next footer.
+    const footers = m.split(/\n(?=\n|BREAKING CHANGE: |[\w-]+: )/).map((f) => f.trim());
+    return footers.filter(
+      (f) =>
+        /^(BREAKING[ -]CHANGE|Release-As|Co-authored-by): /i.test(f) &&
+        !/^Co-authored-by: .*@anthropic\.com>/i.test(f),
+    );
+  });
+  return [...new Set(kept)].join("\n");
+}
 
 /**
  * Arguments of the squash merge. GitHub refuses when the head is no longer `sha`. In a cloud session, commits carry
