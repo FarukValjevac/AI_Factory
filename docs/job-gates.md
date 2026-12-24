@@ -21,6 +21,7 @@ Merges only when nothing is missing, else says what is (`--dry-run` only asks):
 - every check on its latest commit finished and none failed, runs started by hand included. No CI at all counts as missing; only for a pull request into a job's own branch the green gate at the same commit is enough
 - an approving review of exactly this change. Merging the base branch in keeps the review valid, any other change does not. Tasks of light depth need none
 - the owner's yes in the decision log, where `decisions.yml` asks for `merge_to_main`
+- nothing that branch protection still blocks, also for an administrator, and not behind the base where protection asks for that
 - not a headless job merging into the default branch
 
 ## Typed by hand

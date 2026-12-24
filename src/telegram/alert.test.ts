@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -55,8 +55,12 @@ describe("alerts from a cloud session", () => {
   });
 });
 
-describe("factory decide in a cloud session", () => {
-  it("alerts through the proxy, then leaves the question to the session", async () => {
+describe("questions of the CLI in a cloud session", () => {
+  it.each([
+    ["decide", ["decide", "card.json"]],
+    ["decide with several cards", ["decide", "card.json", "card.json"]],
+    ["kickoff", ["kickoff"]],
+  ])("%s alerts through the proxy, then leaves the question to the session", async (_, args) => {
     const seen: string[] = [];
     const proxy = createServer().on("connect", (req, socket) => {
       seen.push(req.url ?? "");
@@ -68,7 +72,7 @@ describe("factory decide in a cloud session", () => {
     writeFileSync(join(home, "card.json"), JSON.stringify({ ...card, event: "delete_data" }));
     const run = spawn(
       process.execPath,
-      [resolve("factory/bin/factory.mjs"), "decide", join(home, "card.json")],
+      [resolve("factory/bin/factory.mjs"), ...args.map((a) => (a.endsWith(".json") ? join(home, a) : a))],
       {
         env: {
           ...process.env,
@@ -91,5 +95,7 @@ describe("factory decide in a cloud session", () => {
     expect(seen).toEqual(["api.telegram.org:443"]);
     expect(JSON.parse(out)).toMatchObject({ status: "not_configured", alerted: false });
     expect(out).not.toContain("SECRET");
+    // No question stays open that nobody waits for.
+    expect(existsSync(join(home, "state", "questions"))).toBe(false);
   });
 });
