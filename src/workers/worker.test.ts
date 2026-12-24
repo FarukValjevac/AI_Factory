@@ -107,6 +107,13 @@ describe("local Docker worker", () => {
     expect(listQueue(db)).toEqual([]);
   });
 
+  it("tells a job that Telegram is switched off, with the value SSH needs", () => {
+    const job = { id: 1, project: "a", repo: "me/a", issue: 1, priority: 0, enqueued_at: "" };
+    const there = { home: "/h", guards: "/g", policy: [] };
+    expect(runArgs(jobSpec(job, there, "i", true))).toContain("FACTORY_TELEGRAM=off");
+    expect(runArgs(jobSpec(job, there, "i", false)).join(" ")).not.toContain("FACTORY_TELEGRAM=");
+  });
+
   it("passes secrets by name only and refuses mount paths docker would misread", () => {
     const spec = jobSpec(
       { id: 1, project: "a", repo: "me/a", issue: 1, priority: 0, enqueued_at: "" },

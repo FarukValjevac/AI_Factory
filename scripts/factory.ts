@@ -102,7 +102,13 @@ import { cleanupHelpers } from "../src/jobs/cleanup.js";
 import { dockerCompose } from "../src/jobs/hygiene.js";
 import { ciRule } from "../src/audit/ci.js";
 import { runSession } from "../src/telegram/session.js";
-import { switchedOff, switchTelegram, telegramOff } from "../src/telegram/switch.js";
+import {
+  SwitchedOffError,
+  switchedOff,
+  switchTelegram,
+  telegramOff,
+  untilSwitchedOff,
+} from "../src/telegram/switch.js";
 import { ackInbox, ensureSpool, hubAlive, spoolDir, spoolGetUpdates } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadSelfcheck, selfcheck } from "../src/selfcheck/selfcheck.js";
@@ -230,12 +236,19 @@ import { githubProblem, missingRequirements, NO_REMOTE } from "../src/plugin/req
 
 // An expected failure is one sentence; only a bug (TypeError and the like) shows its stack in the bundled code.
 process.on("uncaughtException", (e) => {
+  if (e instanceof SwitchedOffError) {
+    // Switched off while a card waited: the session asks instead.
+    out({ status: "not_configured", hint: SWITCHED_OFF });
+    process.exit(3);
+  }
   console.error(e?.constructor === Error ? `factory: ${e.message}` : e);
   process.exit(1);
 });
 
 const envFile = join(homedir(), ".config", "ai-factory", ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
+// The file never overrides a variable that is set already, but off counts wherever it is said.
+if (switchedOff()) process.env.FACTORY_TELEGRAM = "off";
 
 const argv = process.argv.slice(2);
 // Commands ignore flags they do not know: without this, `audit --help` ran a real audit.
@@ -303,11 +316,13 @@ function readProjectImage(path: string): Uint8Array {
   return readFileSync(full);
 }
 
+const SWITCHED_OFF = "Telegram is switched off: ask the owner in this session";
+
 /** A Telegram client; while the hub runs, updates come from its spool (a bot allows only one poller). */
 function tgClient(cfg: TelegramConfig) {
   const tg = telegram(cfg);
   const dir = spoolDir();
-  return hubAlive(dir, new Date()) ? { ...tg, getUpdates: spoolGetUpdates(dir) } : tg;
+  return untilSwitchedOff(hubAlive(dir, new Date()) ? { ...tg, getUpdates: spoolGetUpdates(dir) } : tg);
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -431,7 +446,7 @@ function client(...cards: Card[]) {
       status: "not_configured",
       ...alertHere(cards),
       hint: telegramOff()
-        ? "Telegram is switched off: ask the owner in this session"
+        ? SWITCHED_OFF
         : isCloudSession()
           ? "Ask the owner in this session"
           : "Set FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID (docs/telegram.md)",
@@ -568,15 +583,17 @@ switch (command) {
       out({ status: "not_needed", class: c.class, event: card.event });
       break;
     }
-    if (!telegramConfigFromEnv() && process.env.FACTORY_HEADLESS === "1") {
-      // Nobody can answer this run: mark it paused, so the job reports `paused`, not `done`.
+    // Nobody can answer a headless run then: mark it paused, so the job reports `paused`, not `done`.
+    const markPaused = () => {
+      if (process.env.FACTORY_HEADLESS !== "1") return;
       mkdirSync(dirname(pauseMarker(home)), { recursive: true });
       writeFileSync(
         pauseMarker(home),
         JSON.stringify({ reason: `Decision needs the owner and Telegram is not configured: ${card.title}` }) +
           "\n",
       );
-    }
+    };
+    if (!telegramConfigFromEnv()) markPaused();
     for (const ex of card.examples ?? []) readProjectImage(ex.image); // refuse before anything is sent
     // While the card waits, the watchdog knows the job waits for the owner (not stuck) and reminds after 1 h.
     const tg = client(card);
@@ -588,6 +605,9 @@ switch (command) {
         repo: projectRepo(),
         readImage: readProjectImage,
       });
+    } catch (e) {
+      if (e instanceof SwitchedOffError) markPaused();
+      throw e;
     } finally {
       closeQuestion(question);
     }
@@ -1734,20 +1754,31 @@ switch (command) {
       );
       process.exit(2);
     }
+    // Off, but not in the file: a variable set in the shell, which this command cannot change.
+    const elsewhere = telegramOff() && !switchedOff();
     if (to !== "status") switchTelegram(to === "off");
-    // This command loaded the file before it changed it, so a switch is read back from the file.
-    const off = to === "status" ? telegramOff() : switchedOff();
+    const off = switchedOff() || elsewhere;
     const configured = process.env.FACTORY_TELEGRAM_BOT_TOKEN && process.env.FACTORY_TELEGRAM_OWNER_ID;
     out({
       telegram: off ? "off" : configured ? "on" : "not_configured",
       ...(to === "off" ? { note: "A running hub stops within half a minute" } : {}),
-      ...(to === "on" ? { note: "The next session you open starts the hub" } : {}),
+      ...(to === "on"
+        ? {
+            note: elsewhere
+              ? "Still off: FACTORY_TELEGRAM=off is set in this shell, remove it there"
+              : "The next session you open starts the hub",
+          }
+        : {}),
     });
     break;
   }
   case "telegram-whoami": {
     if (isCloudSession()) {
       console.error("telegram-whoami reads the bot's messages: run it on the computer that sets the bot up");
+      process.exit(2);
+    }
+    if (telegramOff()) {
+      console.error("Telegram is switched off: `factory telegram on` first");
       process.exit(2);
     }
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;

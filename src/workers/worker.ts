@@ -6,6 +6,7 @@ import { home as homePaths } from "../projects/home.js";
 import { claimNext, finishJob, type QueuedJob } from "../queue/queue.js";
 import { readLedger } from "../jobs/job.js";
 import { PINNED_DIR, pinGuards } from "../jobs/pin.js";
+import { switchedOff, telegramOff } from "../telegram/switch.js";
 import { runInContainer, type Backend, type JobSpec } from "./backend.js";
 
 /** Default image tag (docker/runner, `docker build -t ai-factory-runner -f docker/runner/Dockerfile .`). */
@@ -20,8 +21,8 @@ export const JOB_SECRETS = [
   "FACTORY_TELEGRAM_OWNER_ID",
 ];
 
-/** In a cloud session, or with Telegram switched off, a job in the container must not wait on Telegram either. */
-export const SESSION_VARIABLES = ["FACTORY_TELEGRAM", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID"];
+/** Whether this is a cloud session, and which: a job in the container must not wait on Telegram there either. */
+export const SESSION_VARIABLES = ["CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID"];
 
 /** Where the project's factory home is mounted inside the container. */
 export const CONTAINER_HOME = "/home/node/factory-home";
@@ -40,6 +41,7 @@ export function jobSpec(
   job: QueuedJob,
   there: { home: string; guards: string; policy: string[] },
   image = RUNNER_IMAGE,
+  noTelegram = telegramOff() || switchedOff(),
 ): JobSpec {
   return {
     name: `factory-job-${job.id}`,
@@ -50,6 +52,8 @@ export function jobSpec(
       `FACTORY_HOME=${CONTAINER_HOME}`,
       `FACTORY_GUARDS=${CONTAINER_GUARDS}`,
       "FACTORY_HEADLESS=1",
+      // With its value, looked up for each job: the worker may run since before, and SSH drops names without one.
+      ...(noTelegram ? ["FACTORY_TELEGRAM=off"] : []),
     ],
     mounts: [
       { source: there.home, target: CONTAINER_HOME },
