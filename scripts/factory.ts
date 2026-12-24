@@ -159,7 +159,18 @@ import { compact, openSession, saveSession, sessionsDir, summaryPrompt } from ".
 import { currentPreview, startPreview, stopPreview } from "../src/preview/preview.js";
 import { FACTORY_VERSION, newerInstalled } from "../src/version.js";
 import { jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
-import { type OpenIssue, type OpenPull, planWork } from "../src/jobs/work.js";
+import {
+  mergeArgs,
+  newestRuns,
+  protectionBlocker,
+  type RestCheckRun,
+  type RestPull,
+  type RestStatus,
+  type RestWorkflowRun,
+  toOpenPull,
+  toPullRequest,
+} from "../src/github/rest.js";
+import { type OpenIssue, planWork } from "../src/jobs/work.js";
 import { readHelperCosts, renderCosts } from "../src/usage/job-cost.js";
 import { checksFor, EFFORT_RULES, planDepths, REVIEW_MODEL } from "../src/jobs/depth.js";
 import {
@@ -167,7 +178,6 @@ import {
   type GateReport,
   mergeBlockers,
   ownerApprovedMerge,
-  type PullRequest as MergeRequest,
   renderGate,
   runChecks as runGateChecks,
   watchFiles,
@@ -337,6 +347,14 @@ function ghApi(...a: string[]): string {
   return r.stdout;
 }
 
+/** Every item of a REST list, all pages. */
+const ghPages = <T>(path: string): T[] =>
+  (
+    JSON.parse(
+      ghApi("--paginate", "--slurp", `${path}${path.includes("?") ? "&" : "?"}per_page=100`),
+    ) as T[][]
+  ).flat();
+
 /** Repo paths changed in commits of the last `days` days. */
 function changedInLastDays(days: number): Set<string> {
   const r = spawnSync("git", ["log", `--since=${days} days ago`, "--name-only", "--pretty=format:"], {
@@ -410,15 +428,12 @@ function collectFailures(days: number): WeeklyItem[] {
 
 /** The repository's closed issue numbers; empty when GitHub cannot be read (the status check then finds nothing). */
 function closedIssues(): Set<number> {
-  const r = spawnSync(
-    "gh",
-    ["issue", "list", "--state", "closed", "--limit", "2000", "--json", "number", "-q", ".[].number"],
-    {
-      cwd: root,
-      encoding: "utf8",
-    },
-  );
-  return new Set(r.status === 0 ? r.stdout.split("\n").filter(Boolean).map(Number) : []);
+  try {
+    const issues = ghPages<{ number: number }>(`repos/${projectRepo()}/issues?state=closed`);
+    return new Set(issues.map((i) => i.number));
+  } catch {
+    return new Set();
+  }
 }
 
 /** The Gardener's input: stale paths and dead commands in context and docs, duplicate rules, ablation verdicts. */
@@ -460,25 +475,20 @@ function client(...cards: Card[]) {
 function createProjectIssue(title: string, body: string): string {
   const repo = projectRepo();
   if (!repo) throw new Error(NO_REMOTE);
-  const r = spawnSync("gh", ["issue", "create", "-R", repo, "--title", title, "--body", body], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  if (r.status !== 0) throw ghError("gh issue create", r);
-  return r.stdout.trim();
+  const issue = ghApi(`repos/${repo}/issues`, "-f", `title=${title}`, "-f", `body=${body}`);
+  return (JSON.parse(issue) as { html_url: string }).html_url;
 }
 
 /** Who can read the project's issues, asked from GitHub. */
 function repoVisibility(): Visibility {
   const repo = projectRepo();
-  const r = repo
-    ? spawnSync("gh", ["repo", "view", repo, "--json", "visibility", "-q", ".visibility"], {
-        encoding: "utf8",
-        timeout: 30_000,
-      })
-    : undefined;
-  const v = r?.status === 0 ? r.stdout.trim() : "";
-  return v === "PUBLIC" ? "public" : v === "PRIVATE" ? "private" : "unknown";
+  if (!repo) return "unknown";
+  try {
+    const { visibility } = JSON.parse(ghApi(`repos/${repo}`)) as { visibility?: string };
+    return visibility === "public" || visibility === "private" ? visibility : "unknown";
+  } catch {
+    return "unknown";
+  }
 }
 
 /** Existing code and no finished or skipped audit: the audit runs before the first job. */
@@ -522,12 +532,6 @@ function defaultBranch(): string {
   return (
     gitIn(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")?.replace(/^origin\//, "") ?? "main"
   );
-}
-
-function ghJson<T>(command: string[], fields: string): T {
-  const r = spawnSync("gh", [...command, fields], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (r.status !== 0) throw ghError(`gh ${command.slice(0, 3).join(" ")}`, r);
-  return JSON.parse(r.stdout) as T;
 }
 
 keepAwake(command);
@@ -824,6 +828,7 @@ switch (command) {
         ...(isCloudSession()
           ? [
               "- Cloud session: send every question for the owner through `<cli> decide <card.json>` first (Telegram alerts them), then ask it here with the same options. Nothing else goes to Telegram.",
+              "- GitHub in a cloud session: `gh pr` and `gh issue` are refused; use `gh api repos/<owner>/<repo>/...` instead, and tell every helper so. Merge only with `<cli> merge <pr> --job <job> --task <task>`: it checks CI, the review and the owner's rules itself.",
             ]
           : []),
         "- When the job ends and no helper is running: `<cli> cleanup`. Remove your own scratch clones too, and name in the report what was kept and why.",
@@ -1099,14 +1104,8 @@ switch (command) {
       console.error("usage: factory work [issue numbers] [--json]   (GitHub projects)");
       process.exit(2);
     }
-    const issues = ghJson<OpenIssue[][]>(
-      ["api", "--paginate", "--slurp"],
-      `repos/${repo}/issues?state=open&per_page=100`,
-    ).flat();
-    const pulls = ghJson<OpenPull[]>(
-      ["pr", "list", "-R", repo, "--state", "open", "--limit", "200", "--json"],
-      "number,headRefName,isDraft,closingIssuesReferences",
-    );
+    const issues = ghPages<OpenIssue>(`repos/${repo}/issues?state=open`);
+    const pulls = ghPages<RestPull>(`repos/${repo}/pulls?state=open`).map((p) => toOpenPull(p, repo));
     const work = planWork(
       issues,
       pulls,
@@ -1207,19 +1206,31 @@ switch (command) {
       );
       process.exit(2);
     }
-    const view = ghJson<MergeRequest>(
-      ["pr", "view", String(number), "-R", repo, "--json"],
-      "number,state,isDraft,mergeable,headRefName,headRefOid,baseRefName,isCrossRepository,statusCheckRollup",
+    // GitHub works out conflicts only once somebody asks: ask again for a few seconds.
+    const readPull = () => JSON.parse(ghApi(`repos/${repo}/pulls/${number}`)) as RestPull;
+    let pull = readPull();
+    for (let i = 0; i < 5 && pull.state === "open" && pull.mergeable == null; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      pull = readPull();
+    }
+    const commit = `repos/${repo}/commits/${pull.head.sha}`;
+    const runs = JSON.parse(ghApi("--paginate", "--slurp", `${commit}/check-runs?per_page=100`)) as {
+      check_runs: RestCheckRun[];
+    }[];
+    const workflows = JSON.parse(
+      ghApi("--paginate", "--slurp", `repos/${repo}/actions/runs?head_sha=${pull.head.sha}&per_page=100`),
+    ) as { workflow_runs: RestWorkflowRun[] }[];
+    const statuses = JSON.parse(ghApi("--paginate", "--slurp", `${commit}/status?per_page=100`)) as {
+      statuses: RestStatus[];
+    }[];
+    const view = toPullRequest(
+      pull,
+      newestRuns(
+        runs.flatMap((page) => page.check_runs),
+        workflows.flatMap((page) => page.workflow_runs),
+      ),
+      statuses.flatMap((page) => page.statuses),
     );
-    // A run started by hand (release pull requests) is listed only on the commit.
-    if (!view.statusCheckRollup.length)
-      view.statusCheckRollup = ghJson<{ check_runs: { status: string; conclusion: string | null }[] }>(
-        ["api"],
-        `repos/${repo}/commits/${view.headRefOid}/check-runs`,
-      ).check_runs.map((c) => ({
-        status: c.status.toUpperCase(),
-        conclusion: c.conclusion?.toUpperCase(),
-      }));
     gitIn(root, "fetch", "--quiet", "origin");
     gitIn(root, "fetch", "--quiet", "origin", `pull/${number}/head`);
     const notes = values.job ? join(homePaths.jobs(home), values.job) : undefined;
@@ -1245,7 +1256,7 @@ switch (command) {
     };
     const blockers = mergeBlockers({
       pr: view,
-      defaultBranch: defaultBranch(),
+      defaultBranch: pull.base.repo.default_branch,
       depth: planDepths(read("plan.md") ?? "").find((t) => t.task === values.task)?.depth,
       reviews:
         notes && existsSync(notes)
@@ -1262,20 +1273,22 @@ switch (command) {
       ownerApproved: ownerApprovedMerge(homePaths.decisionLog(home), number),
       headless: process.env.FACTORY_HEADLESS === "1",
     });
+    const held = pull.state === "open" ? protectionBlocker(pull) : undefined;
+    if (held) blockers.push(held);
     if (blockers.length || values["dry-run"]) {
       out({ status: blockers.length ? "refused" : "ready", pr: number, missing: blockers });
       process.exit(blockers.length ? 9 : 0);
     }
-    // --match-head-commit: a push after these checks makes GitHub refuse.
-    const merged = spawnSync(
-      "gh",
-      ["pr", "merge", String(number), "-R", repo, "--squash", "--match-head-commit", view.headRefOid],
-      { encoding: "utf8" },
+    const commits = isCloudSession()
+      ? ghPages<{ commit: { message: string } }>(`repos/${repo}/pulls/${number}/commits`)
+      : undefined;
+    ghApi(
+      ...mergeArgs(
+        repo,
+        pull,
+        commits?.map((c) => c.commit.message),
+      ),
     );
-    if (merged.status !== 0) {
-      console.error(`gh pr merge failed: ${merged.stderr.trim()}`);
-      process.exit(1);
-    }
     if (!view.isCrossRepository) gitIn(root, "push", "--quiet", "origin", "--delete", view.headRefName);
     out({ status: "merged", pr: number });
     break;
