@@ -530,6 +530,10 @@ describe("guard-hygiene: the factory stays invisible in a project", () => {
     'gh pr edit 5 --body "see .factory/jobs/5"',
     'git tag -m "built by AI-Factory" v1',
     'gh pr comment 5 --body "set FACTORY_HOME first"',
+    'gh api repos/me/app/pulls -f title=Login -f body="Built by the AI Factory"',
+    'gh api repos/me/app/issues/3/comments --raw-field "body=The clerk asked the owner"',
+    'gh api -X PATCH repos/me/app/pulls/5 -fbody="see .factory/jobs/5"',
+    'gh api repos/me/app/issues --input - <<\'J\'\n{"title":"factory job"}\nJ',
   ])("blocks %s", (command) => {
     const r = bash(command);
     expect(r.status).toBe(2);
@@ -544,6 +548,9 @@ describe("guard-hygiene: the factory stays invisible in a project", () => {
     "git branch -D 4-factory-old",
     "git status",
     "npm run factory-reset",
+    'gh api repos/me/app/pulls -f title=Login -f body="Closes #4"',
+    "gh api repos/me/app/contents/src/factory/index.ts",
+    "gh api -X GET search/code -f q='factory repo:me/app'",
   ])("allows %s", (command) => {
     expect(bash(command).status).toBe(0);
   });
@@ -562,6 +569,26 @@ describe("guard-hygiene: the factory stays invisible in a project", () => {
     const missing = bash("git commit -F /nowhere/msg.txt");
     expect(missing.status).toBe(2);
     expect(missing.stderr).toMatch(/cannot read the message file/);
+  });
+
+  it("checks the files gh api sends by their content, not their path", () => {
+    const home = join(mkdtempSync(join(tmpdir(), "api-")), "ai-factory", "projects", "app");
+    mkdirSync(home, { recursive: true });
+    const ok = join(home, "pr.md");
+    writeFileSync(ok, "Adds the login form.\n\nCloses #4\n");
+    const bad = join(home, "bad.md");
+    writeFileSync(bad, "Planned by the factory lead.\n");
+    const api = "gh api repos/me/app/pulls -f title=Login";
+    for (const send of [
+      (f: string) => `-F body=@${f}`,
+      (f: string) => `-F "body=@${f}"`,
+      (f: string) => `--input ${f}`,
+    ]) {
+      expect(bash(`${api} ${send(ok)}`).status).toBe(0);
+      expect(bash(`${api} ${send(bad)}`).status).toBe(2);
+    }
+    expect(bash(`${api} -F body=@/nowhere/pr.md`).stderr).toMatch(/cannot read the message file/);
+    expect(bash(`${api} -F draft=true -F milestone=2`).status).toBe(0);
   });
 
   it("lets file commands name the factory home next to a git call, not published text", () => {
