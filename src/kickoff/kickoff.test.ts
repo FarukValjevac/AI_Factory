@@ -114,6 +114,7 @@ describe("the approvals answer sets who merges", () => {
         "delete_data",
         "deploy",
         "project_kickoff",
+        "publish_finding",
         "security_exception",
         "spend_over_limit",
       ].sort(),
