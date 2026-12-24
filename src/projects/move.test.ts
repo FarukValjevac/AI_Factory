@@ -24,7 +24,11 @@ beforeEach(() => {
   put(cloud, "jobs/7/plan.md", "plan");
   put(cloud, "runs/ledger.jsonl", "{}\n");
   put(cloud, "runs/7-1/attempt-1.jsonl", "raw");
+  put(cloud, "runs/container-1.log", "raw");
+  put(cloud, "runs/7-1/job.json", "{}");
   put(cloud, "state/questions/1.json", "{}");
+  put(cloud, "state/defaults/activation.yml", "jobs: {}\n");
+  put(cloud, "jobs/state/plan.md", "a job named state");
 });
 
 describe("moving a project", () => {
@@ -38,8 +42,15 @@ describe("moving a project", () => {
     expect(movedAway(mac)).toBeUndefined();
     expect(read(mac, "jobs/7/plan.md")).toBe("plan");
     expect(existsSync(join(mac, "runs/ledger.jsonl"))).toBe(true);
-    expect(existsSync(join(mac, "runs/7-1/attempt-1.jsonl"))).toBe(false);
-    expect(existsSync(join(mac, "state"))).toBe(false);
+    for (const raw of ["runs/7-1/attempt-1.jsonl", "runs/7-1/job.json", "runs/container-1.log"])
+      expect(existsSync(join(mac, raw))).toBe(false);
+    // The same file again here would make two places active.
+    expect(() => moveIn(cloud, "app", there, now)).toThrow(/not newer than what is here/);
+    expect(existsSync(join(mac, "state/questions"))).toBe(false);
+    // The defaults the home was last given: without them, what the owner removed would come back.
+    expect(existsSync(join(mac, "state/defaults/activation.yml"))).toBe(true);
+    // Only the home's own state folder stays, on every system.
+    expect(read(mac, "jobs/state/plan.md")).toBe("a job named state");
 
     put(mac, "jobs/7/plan.md", "changed on the Mac");
     const back = join(dir, "back.tgz");
@@ -51,7 +62,7 @@ describe("moving a project", () => {
     // What it replaced is still there, with the raw logs that never travel, and outside the homes folder.
     expect(read(kept!, "runs/7-1/attempt-1.jsonl")).toBe("raw");
     expect(dirname(kept!)).toBe(join(dir, "cloud", "replaced"));
-    expect(() => moveIn(cloud, "app", there, now, true)).toThrow(/older than what is here/);
+    expect(() => moveIn(cloud, "app", there, now)).toThrow(/not newer than what is here/);
   });
 
   it("never replaces a home in use, or takes another project's file, by itself", () => {
@@ -84,24 +95,77 @@ describe("moving a project", () => {
   });
 });
 
-it("the commands start nothing for a project that moved away", () => {
-  const app = join(dir, "app");
-  mkdirSync(app);
-  spawnSync("git", ["init", "-q", app]);
-  const cli = (...args: string[]) =>
+describe("the commands", () => {
+  const cli = (home: string, app: string, ...args: string[]) =>
     spawnSync(process.execPath, [resolve("factory/bin/factory.mjs"), "--project", app, ...args], {
       encoding: "utf8",
-      env: { ...process.env, FACTORY_HOME: cloud, FACTORY_HOMES: dirname(cloud), FACTORY_HEADLESS: "1" },
+      env: {
+        ...process.env,
+        FACTORY_HOME: home,
+        FACTORY_HOMES: dirname(home),
+        FACTORY_DB: join(dir, "factory.db"),
+        FACTORY_REGISTER: join(dir, "projects.yml"),
+        FACTORY_HEADLESS: "1",
+      },
     });
-  const file = join(dir, "app.tgz");
-  expect(cli("move-out", file).stdout).toContain('"status":"moved_out"');
-  for (const command of [["work"], ["merge", "1"], ["run-issue", "1"], ["audit"], ["init"]]) {
-    const r = cli(...command);
-    expect([command[0], r.status]).toEqual([command[0], 6]);
-    expect(r.stderr).toMatch(/moved to another place/);
-  }
-  // The session's Claude reads this output instead of its instructions.
-  expect(cli("lead-prompt").stdout).toMatch(/^STOP: app moved to another place/);
-  expect(cli("move-in", file).stdout).toContain('"status":"moved_in"');
-  expect(cli("lead-prompt").stdout).not.toMatch(/^STOP/);
+  const checkout = (name: string, repo: string) => {
+    const app = join(dir, name);
+    spawnSync("git", ["init", "-q", app]);
+    spawnSync("git", ["-C", app, "remote", "add", "origin", `https://github.com/${repo}.git`]);
+    return app;
+  };
+
+  it("do nothing for a project that moved away, until it comes back", () => {
+    const app = checkout("app", "me/app");
+    const file = join(dir, "app.tgz");
+    expect(cli(cloud, app, "move-out", file).stdout).toContain('"status":"moved_out"');
+    for (const args of [
+      ["work"],
+      ["merge", "1"],
+      ["run-issue", "1"],
+      ["audit"],
+      ["init"],
+      ["queue", "add", "1"],
+      ["decide", "card.json"],
+      ["log-decision", "card.json", "{}"],
+      ["kickoff-answer", "stack", "x"],
+      ["audit-pick", "1"],
+      ["gate", "1", "1"],
+    ]) {
+      const r = cli(cloud, app, ...args);
+      expect([args[0], r.status]).toEqual([args[0], 6]);
+      expect(r.stderr).toMatch(/moved to another place/);
+    }
+    expect(cli(cloud, app, "lead-prompt").stdout).toMatch(/^STOP: me\/app moved to another place/);
+    expect(cli(cloud, app, "session-listen")).toMatchObject({ status: 0, stdout: "", stderr: "" });
+    const hook = spawnSync(process.execPath, [resolve(".claude/hooks/guard-implementers.mjs")], {
+      encoding: "utf8",
+      env: { ...process.env, FACTORY_HOME: cloud, CLAUDE_PROJECT_DIR: app },
+      input: JSON.stringify({
+        hook_event_name: "PreToolUse",
+        tool_name: "Agent",
+        tool_use_id: "t",
+        tool_input: { subagent_type: "factory:implementer" },
+      }),
+    });
+    expect(hook.status).toBe(2);
+    expect(cli(cloud, app, "move-in", file).stderr).toMatch(/--replace takes this file back/);
+    expect(cli(cloud, app, "move-in", file, "--replace").stdout).toContain('"status":"moved_in"');
+    expect(cli(cloud, app, "lead-prompt").stdout).not.toMatch(/^STOP/);
+  }, 30_000); // starts the command many times
+
+  it("know a project by its repository, not its local name", () => {
+    const file = join(dir, "app.tgz");
+    cli(cloud, checkout("app", "me/app"), "move-out", file);
+    const other = cli(mac, checkout("other/app", "you/app"), "move-in", file);
+    expect(other.stderr).toMatch(/holds me\/app, this project is you\/app/);
+    expect(cli(mac, checkout("my-app", "Me/App"), "move-in", file).stdout).toContain("moved_in");
+  });
+
+  it("refuse to move while a job runs", () => {
+    put(cloud, "runs/7-1/job.json", JSON.stringify({ issue: 7, attempt: 1, pid: process.pid }));
+    const r = cli(cloud, checkout("app", "me/app"), "move-out", join(dir, "app.tgz"));
+    expect(r.stderr).toMatch(/finish or stop it first/);
+    expect(existsSync(join(dir, "app.tgz"))).toBe(false);
+  });
 });

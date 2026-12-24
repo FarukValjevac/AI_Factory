@@ -131,7 +131,13 @@ import {
   weeklyLog,
   weeklyState,
 } from "../src/schedule/weekly.js";
-import { closeQuestion, openQuestion, type WatchProject } from "../src/watchdog/watchdog.js";
+import {
+  closeQuestion,
+  openQuestion,
+  readJobs,
+  readQuestions,
+  type WatchProject,
+} from "../src/watchdog/watchdog.js";
 import { loadActivation } from "../src/config/activation.js";
 import {
   CAPABILITIES,
@@ -264,13 +270,19 @@ const register = () => registerFile();
 /** The project's factory home: config, notes, runs, state and decision log, outside the project. */
 const home = factoryHome(root, register());
 
-// A project works in one place at a time (src/projects/move.ts): what starts or finishes work stops here once it left.
-if (["init", "work", "lead-prompt", "run-issue", "merge", "audit", "kickoff"].includes(command ?? "")) {
+// A project works in one place at a time (src/projects/move.ts): once it left, everything stops here that is not listed.
+const WITHOUT_PROJECT = new Set(
+  "move-in move-out home status projects cost depth usage-check permission cleanup listen inbox-ack telegram-whoami agents models delegate schedule coach garden db worker".split(
+    " ",
+  ),
+);
+if (command && !WITHOUT_PROJECT.has(command)) {
   const away = movedAway(home);
   if (away) {
+    // The session's Claude reads the first one instead of its instructions; the second one runs unasked in every session.
     if (command === "lead-prompt") console.log(`STOP: ${away} Tell the owner this and start nothing.`);
-    else console.error(away);
-    process.exit(command === "lead-prompt" ? 0 : 6);
+    else if (command !== "session-listen") console.error(away);
+    process.exit(command === "lead-prompt" || command === "session-listen" ? 0 : 6);
   }
 }
 
@@ -834,14 +846,26 @@ switch (command) {
       console.error("usage: factory move-out <file.tgz> | factory move-in <file.tgz> [--replace]");
       process.exit(2);
     }
-    const name = projectName(root, register());
+    // The name can differ between places, the repository does not.
+    const name = projectRepo() ?? projectName(root, register());
     try {
       if (command === "move-out") {
         requireHome();
-        out({ status: "moved_out", project: name, ...moveOut(home, name, file, new Date()) });
+        const busy =
+          readJobs(home, name, name).some((j) => j.alive) ||
+          readQuestions(home).length > 0 ||
+          (existsSync(stateDb()) && listQueue(openState(stateDb())).some((j) => j.repo === name));
+        if (busy)
+          throw new Error("A job runs, is queued or waits for an answer here: finish or stop it first.");
+        out({
+          status: "moved_out",
+          project: name,
+          ...moveOut(home, name, file, new Date()),
+          stays: "raw job logs, queue and costs database, and the hidden acceptance scenarios",
+        });
       } else {
         const moved = moveIn(home, name, file, new Date(), values.replace);
-        // Registers the project here and adds what a newer factory expects; what came along stays as it is.
+        // Registers the project here and takes over newer defaults, never against what the owner changed.
         initProject(cliFactoryDir(), root, home, { file: register(), repo: projectRepo(), today: today() });
         out({ status: "moved_in", project: name, ...moved });
       }
@@ -1784,7 +1808,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | move-out <file> | move-in <file> [--replace] | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
     );
     process.exit(2);
 }
