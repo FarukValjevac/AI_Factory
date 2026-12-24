@@ -73,7 +73,7 @@ npm run factory -- worker --host factory@<server> --once
 
 Without `--once` the worker keeps taking jobs from the queue. Options: `--remote-dir` (default `/srv/ai-factory`, where homes and guards are copied), `--env-file` (default `/etc/ai-factory/job.env`), `--image` (default `ai-factory-runner`).
 
-Each job's output comes back in the project's home as `runs/container-<id>.log`, with the job's notes, runs and ledger; `npm run factory -- db summary` shows its status and cost.
+Each job's output comes back in the project's home as `runs/container-<id>-<start time>.log`, with the job's notes, runs and ledger; `npm run factory -- db summary` shows its status and cost.
 
 ## Check it worked
 

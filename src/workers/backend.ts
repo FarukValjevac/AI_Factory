@@ -1,5 +1,5 @@
 // Where a queued job runs: a container started through a worker backend. The local backend calls docker on this
-// machine. Each job gets its own container and workspace volume; both are removed when the job ends, whatever
+// machine. Each job gets its own container and workspace volume; the worker removes both when the job ends, whatever
 // happened. Secrets are passed by name (`-e NAME`): their values never appear on a command line.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -44,7 +44,7 @@ export interface Backend {
 }
 
 /** Mounted at /work: the job's clone and everything it builds. */
-export const workspaceVolume = (spec: JobSpec) => `${spec.name}-work`;
+export const workspaceVolume = (container: string) => `${container}-work`;
 
 /** `docker run` arguments for a job: detached, non-root, no added privileges, labelled for cleanup. */
 export function runArgs(spec: JobSpec): string[] {
@@ -62,7 +62,7 @@ export function runArgs(spec: JobSpec): string[] {
     "--cap-drop",
     "ALL",
     "--mount",
-    `type=volume,source=${workspaceVolume(spec)},target=/work`,
+    `type=volume,source=${workspaceVolume(spec.name)},target=/work`,
     ...spec.mounts.flatMap((m) => [
       "--mount",
       `type=bind,source=${m.source},target=${m.target}${m.readOnly ? ",readonly" : ""}`,
@@ -78,22 +78,32 @@ export interface ContainerResult {
   logs: string;
 }
 
-/** Starts the job, waits for it, keeps its logs, then removes its container and volume (also on failure). */
-export function runInContainer(backend: Backend, spec: JobSpec): ContainerResult {
-  const must = (args: string[]) => {
-    const r = backend.docker(args);
-    if (r.status !== 0) throw new Error(`docker ${args[0]} failed: ${r.stderr.trim()}`);
-    return r.stdout;
-  };
-  try {
-    must(runArgs(spec));
-    const exitCode = Number(must(["wait", spec.name]).trim());
-    const logs = backend.docker(["logs", spec.name]);
-    return { exitCode: Number.isInteger(exitCode) ? exitCode : 1, logs: logs.stdout + logs.stderr };
-  } finally {
-    backend.docker(["rm", "--force", "--volumes", spec.name]);
-    backend.docker(["volume", "rm", "--force", workspaceVolume(spec)]);
-  }
+function must(backend: Backend, args: string[]): string {
+  const r = backend.docker(args);
+  if (r.status !== 0) throw new Error(`docker ${args[0]} failed: ${r.stderr.trim()}`);
+  return r.stdout;
+}
+
+/** Starts the job's container; it goes on when this process ends. */
+export const startContainer = (backend: Backend, spec: JobSpec): void => void must(backend, runArgs(spec));
+
+/** Whether a container has run or runs still; throws when docker cannot be asked, e.g. without a network. */
+export function hasStarted(backend: Backend, name: string): boolean {
+  const state = must(backend, ["ps", "--all", "--filter", `name=^${name}$`, "--format", "{{.State}}"]).trim();
+  return !["", "created", "removing"].includes(state);
+}
+
+/** Waits until the container has ended. It stays until `removeContainer`. */
+export function waitForContainer(backend: Backend, name: string): ContainerResult {
+  const exitCode = Number(must(backend, ["wait", name]).trim());
+  const logs = backend.docker(["logs", name]);
+  return { exitCode: Number.isInteger(exitCode) ? exitCode : 1, logs: logs.stdout + logs.stderr };
+}
+
+/** Removes the container and its volume, if they are there. */
+export function removeContainer(backend: Backend, name: string): void {
+  backend.docker(["rm", "--force", "--volumes", name]);
+  backend.docker(["volume", "rm", "--force", workspaceVolume(name)]);
 }
 
 const exec = (cmd: string, args: string[]): ExecResult => {

@@ -1,11 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { keepAwakeArgs } from "../power/keep-awake.js";
 import { loadQuestions, recordAnswer } from "../kickoff/kickoff.js";
-import { enqueue } from "../queue/queue.js";
+import { claimNext, enqueue } from "../queue/queue.js";
 import { openState } from "../state/db.js";
 import {
   abandoned,
@@ -254,7 +254,7 @@ describe("factory run-issue and work", () => {
     const dir = mkdtempSync(join(tmpdir(), "run-issue-"));
     const project = join(dir, "checkout");
     spawnSync("git", ["init", "-q", "-b", "main", project]);
-    spawnSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/o/r.git"]);
+    spawnSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/o/checkout.git"]);
     const own = join(dir, "homes", "checkout");
     mkdirSync(join(own, "templates"), { recursive: true });
     for (const f of ["activation.yml", "decisions.yml", "templates/kickoff.yml"])
@@ -332,7 +332,7 @@ describe("factory run-issue and work", () => {
 
   const queued = (dir: string) => {
     const db = openState(join(dir, "db"));
-    const id = enqueue(db, { project: "checkout", repo: "o/r", issue: 42 }, now);
+    const id = enqueue(db, { project: "checkout", repo: "o/checkout", issue: 42 }, now);
     const statuses = () =>
       db
         .prepare("SELECT status FROM jobs WHERE issue = 42")
@@ -383,6 +383,104 @@ describe("factory run-issue and work", () => {
     expect(status(run({}, "wait-job", "42", "--stop").stdout)).toBe("already_running");
     expect(readWaiting(own, 42)).toBeDefined();
   });
+
+  it(
+    "takes a job out of the queue that cannot go on: issue closed, or kickoff open",
+    { timeout: 60_000 },
+    () => {
+      const { dir, own, answer, run } = setUp();
+      const closed = queued(dir);
+      writeWaiting(own, job({ queue: closed.id }));
+      answer({ state: "closed" });
+      expect(status(run({}, "run-issue", "42").stdout)).toBe("closed");
+      expect(closed.statuses()).toEqual(["stopped"]);
+
+      const open = queued(dir);
+      writeWaiting(own, job({ queue: open.id }));
+      rmSync(join(own, "kickoff.md"));
+      expect(status(run({}, "run-issue", "42").stdout)).toBe("needs_kickoff");
+      expect(open.statuses()).toEqual(["stopped", "stopped"]);
+    },
+  );
+
+  it("queue add gives an issue no second job", { timeout: 60_000 }, () => {
+    const { dir, own, run } = setUp();
+    const add = () => {
+      const r = run({}, "queue", "add", "42");
+      return { said: r.stderr, ...(JSON.parse(r.stdout) as { status: string; id?: number }) };
+    };
+    // Waits or runs on this machine, without the queue.
+    writeWaiting(own, job());
+    expect(add()).toMatchObject({ status: "waiting", said: expect.stringContaining("not queued again") });
+    clearWaiting(own, 42);
+    claimIssue(own, 42);
+    expect(add().status).toBe("already_running");
+    releaseIssue(own, 42);
+
+    const { id } = add();
+    expect(add()).toMatchObject({ status: "already_queued", id });
+    writeWaiting(own, job({ queue: id }));
+    expect(add()).toMatchObject({ status: "waiting", id });
+    const db = openState(join(dir, "db"));
+    claimNext(db, "w", now);
+    expect(add()).toMatchObject({ status: "already_running", id });
+    expect(db.prepare("SELECT count(*) AS n FROM jobs").get()).toEqual({ n: 1 });
+  });
+
+  it(
+    "starts nothing beside the container of a killed worker; the next worker brings the job to its end",
+    { timeout: 120_000 },
+    async () => {
+      const { dir, own, args, env, run } = setUp();
+      const { id, statuses } = queued(dir);
+      const file = (name: string) => join(dir, name);
+      // The container is a file: there from run to rm, and it ends when `ended` is there.
+      writeFileSync(
+        file("docker"),
+        `#!/bin/sh
+echo "$1" >> "${file("docker-calls")}"
+case "$1" in
+  run) touch "${file("container")}";;
+  ps) if [ -f "${file("container")}" ]; then echo running; fi;;
+  wait) while [ -d "${dir}" ] && [ ! -f "${file("ended")}" ]; do sleep 0.1; done; cat "${file("ended")}";;
+  rm) rm -f "${file("container")}";;
+esac
+`,
+        { mode: 0o755 },
+      );
+      onTestFinished(() => writeFileSync(file("ended"), "1")); // also after a failure: ends `docker wait`
+      const calls = () =>
+        existsSync(file("docker-calls")) ? readFileSync(file("docker-calls"), "utf8").split("\n") : [];
+      const worker = spawn(process.execPath, args("worker", "--once"), { env, stdio: "ignore" });
+      const gone = new Promise((done) => worker.on("close", done));
+      for (let i = 0; i < 200 && !calls().includes("wait"); i++)
+        await new Promise((done) => setTimeout(done, 100));
+      worker.kill("SIGKILL");
+      await gone;
+
+      const byHand = run({}, "run-issue", "42");
+      expect(status(byHand.stdout)).toBe("already_running");
+      expect(byHand.stderr).toContain("start it again");
+      expect(run({}, "work").stdout).toMatch(/^wait +#42/);
+      expect(statuses()).toEqual(["running"]);
+
+      // A usage limit stops the job while no worker is there.
+      const waits = (until: number) =>
+        writeWaiting(own, job({ queue: id, started: true, until: new Date(until).toISOString() }));
+      waits(Date.now() + 3_600_000);
+      expect(status(run({}, "wait-job", "42", "--stop").stdout)).toBe("already_running");
+      writeFileSync(file("ended"), "1");
+      expect(status(run({}, "worker", "--once").stdout)).toBe("waiting_usage");
+      expect(statuses()).toEqual(["queued"]);
+      expect(run({}, "worker", "--once").stdout).toBe("");
+
+      waits(Date.now() - 1000);
+      writeFileSync(file("ended"), "0");
+      expect(status(run({}, "worker", "--once").stdout)).toBe("done");
+      expect(statuses()).toEqual(["done"]);
+      expect(calls().filter((c) => c === "run")).toHaveLength(2);
+    },
+  );
 
   it.each<Record<string, string>>([
     { CI: "true" },

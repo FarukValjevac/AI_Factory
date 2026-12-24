@@ -89,7 +89,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { askOwner, askOwnerBatch, notifyOwner } from "../src/decisions/ask.js";
 
@@ -224,10 +224,10 @@ import {
 } from "../src/projects/home.js";
 import { movedAway, moveIn, moveOut, runningHelpers } from "../src/projects/move.js";
 import { backupState, importHome, openState, summary } from "../src/state/db.js";
-import { dropQueued, enqueue, listQueue } from "../src/queue/queue.js";
+import { dropQueued, enqueue, listQueue, type ListedJob } from "../src/queue/queue.js";
 import { simulationReport } from "../src/queue/simulate.js";
 import { localBackend, sshBackend } from "../src/workers/backend.js";
-import { workOne } from "../src/workers/worker.js";
+import { workerName, workOne } from "../src/workers/worker.js";
 import {
   applyPolicy,
   loadQuestions,
@@ -453,6 +453,23 @@ function startWeeklyRun(): void {
 function leaveQueue(issue: number, status: string): boolean {
   const id = readWaiting(home, issue)?.queue;
   return id !== undefined && dropQueued(openState(stateDb()), id, status, new Date());
+}
+
+/** This project's jobs in the queue or with a worker. */
+function listedJobs(): ListedJob[] {
+  if (!existsSync(stateDb())) return [];
+  const project = projectName(root, register());
+  return listQueue(openState(stateDb())).filter((j) => j.project === project);
+}
+
+/** A worker has the issue, also when it was stopped: its container may run still, and the next worker takes it over. */
+function withWorker(issue: number): boolean {
+  const job = listedJobs().find((j) => j.issue === issue && j.status === "running");
+  if (job)
+    console.error(
+      `Job #${issue} is with worker ${job.worker}. If that one was stopped, start it again the same way (factory worker): it brings the job to its end.`,
+    );
+  return job !== undefined;
 }
 
 /** Starts a waiting process for each job in this home that waits for a usage reset and has none. */
@@ -761,6 +778,10 @@ switch (command) {
       out({ issue: n, status: "already_running" });
       process.exit(1);
     }
+    if (!queueJob && withWorker(n)) {
+      out({ issue: n, status: "already_running" });
+      process.exit(1);
+    }
     // No job before the owner has settled the project's formalities (kickoff.md in the home). Only the owner hears
     // about it: nothing is posted to the project (lesson 42).
     // On existing code the audit comes first too: finished (the owner picked) or skipped.
@@ -906,7 +927,7 @@ switch (command) {
     }
     if (args.includes("--stop")) {
       const was = readWaiting(home, n);
-      if (was?.queue !== undefined && !leaveQueue(n, "stopped") && runningJob(home, n)) {
+      if (was?.queue !== undefined && !leaveQueue(n, "stopped") && (withWorker(n) || runningJob(home, n))) {
         console.error(`Job #${n} runs now, it does not wait.`);
         out({ issue: n, status: "already_running" });
         process.exit(1);
@@ -1311,12 +1332,13 @@ switch (command) {
     }
     const issues = ghPages<OpenIssue>(`repos/${repo}/issues?state=open`);
     const pulls = ghPages<RestPull>(`repos/${repo}/pulls?state=open`).map((p) => toOpenPull(p, repo));
+    const withWorkers = listedJobs().filter((j) => j.status === "running");
     const work = planWork(
       issues,
       pulls,
       (n) => {
         const dir = join(homePaths.jobs(home), String(n));
-        if (readWaiting(home, n) || runningJob(home, n))
+        if (readWaiting(home, n) || runningJob(home, n) || withWorkers.some((j) => j.issue === n))
           return {
             files: [],
             waiting: "a headless job works on it or goes on by itself after the usage reset",
@@ -1926,6 +1948,21 @@ switch (command) {
         );
         process.exit(2);
       }
+      // One job for an issue: a second one would run it again after the first is done.
+      const listed = listedJobs().find((j) => j.issue === issue);
+      const wait = readWaiting(home, issue);
+      const running = listed?.status === "running" || (!listed && runningJob(home, issue));
+      if (listed || running || (wait && wait.queue === undefined)) {
+        const status = running ? "already_running" : wait ? "waiting" : "already_queued";
+        const text = {
+          already_running: "it is running already",
+          waiting: `it waits for the usage reset and goes on by itself after ${wait?.until}`,
+          already_queued: "it is in the queue already",
+        }[status];
+        console.error(`Job #${issue} not queued again: ${text}.`);
+        out({ status, id: listed?.id, issue, priority: listed?.priority });
+        break;
+      }
       const id = enqueue(
         openState(stateDb()),
         { project: projectName(root, register()), repo, issue, priority },
@@ -1953,11 +1990,10 @@ switch (command) {
           envFile: flag("--env-file") ?? "/etc/ai-factory/job.env",
         })
       : localBackend();
-    const name = `${hostname()}-${process.pid}`;
     for (;;) {
       const db = openState(stateDb());
       const r = workOne(db, backend, {
-        worker: name,
+        worker: workerName(backend),
         homeOf: (p) => join(homesBase(), p),
         factoryRoot: factoryRoot(),
         guardsBase: join(dirname(stateDb()), "guards"),
@@ -1971,7 +2007,7 @@ switch (command) {
           await notifyOwner(
             tgClient(cfg),
             "job_stopped",
-            `Job #${r.job.issue} does not go on by itself: its container did not start for a day, or its results could not be copied back. Queue it again: queue add ${r.job.issue}. Log: ${join(homePaths.runs(join(homesBase(), r.job.project)), `container-${r.job.id}.log`)}`,
+            `Job #${r.job.issue} does not go on by itself: its container did not start for a day, or its results could not be copied back. Queue it again: queue add ${r.job.issue}. Log: ${r.log}`,
             r.job.repo,
           ).catch((e: Error) => console.error(`owner not told: ${e.message}`));
         syncState();

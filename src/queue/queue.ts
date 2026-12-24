@@ -13,6 +13,16 @@ export interface QueuedJob {
   enqueued_at: string;
 }
 
+export type StartedJob = QueuedJob & { started_at: string };
+
+/** A job in the queue or with a worker. */
+export interface ListedJob extends QueuedJob {
+  status: string;
+  worker: string | null;
+  /** Its latest start. */
+  started_at: string | null;
+}
+
 export interface RunningJob {
   project: string;
   repo: string;
@@ -38,26 +48,30 @@ export function pickNext(
     )[0];
 }
 
+/** Queues an issue and returns the job's id. An issue that is queued or running already keeps its one job. */
 export function enqueue(
   db: DatabaseSync,
   job: { project: string; repo: string; issue: number; priority?: number },
   now: Date,
 ): number {
+  const open = "FROM jobs WHERE project = ? AND issue = ? AND status IN ('queued', 'running')";
   const r = db
     .prepare(
-      "INSERT INTO jobs (project, repo, issue, priority, status, enqueued_at) VALUES (?, ?, ?, ?, 'queued', ?)",
+      `INSERT INTO jobs (project, repo, issue, priority, status, enqueued_at)
+       SELECT ?, ?, ?, ?, 'queued', ? WHERE NOT EXISTS (SELECT 1 ${open})`,
     )
-    .run(job.project, job.repo, job.issue, job.priority ?? 0, now.toISOString());
-  return Number(r.lastInsertRowid);
+    .run(job.project, job.repo, job.issue, job.priority ?? 0, now.toISOString(), job.project, job.issue);
+  if (r.changes) return Number(r.lastInsertRowid);
+  return (db.prepare(`SELECT id ${open}`).get(job.project, job.issue) as { id: number }).id;
 }
 
 /** Queued and running jobs, next first. */
-export function listQueue(db: DatabaseSync): (QueuedJob & { status: string; worker: string | null })[] {
+export function listQueue(db: DatabaseSync): ListedJob[] {
   return db
     .prepare(
-      "SELECT id, project, repo, issue, priority, status, worker, enqueued_at FROM jobs WHERE status IN ('queued', 'running') ORDER BY status DESC, priority DESC, enqueued_at, id",
+      "SELECT id, project, repo, issue, priority, status, worker, enqueued_at, started_at FROM jobs WHERE status IN ('queued', 'running') ORDER BY status DESC, priority DESC, enqueued_at, id",
     )
-    .all() as unknown as (QueuedJob & { status: string; worker: string | null })[];
+    .all() as unknown as ListedJob[];
 }
 
 /**
@@ -69,7 +83,7 @@ export function claimNext(
   worker: string,
   now: Date,
   ready: (job: QueuedJob) => boolean = () => true,
-): QueuedJob | undefined {
+): StartedJob | undefined {
   db.exec("BEGIN IMMEDIATE");
   try {
     const all = listQueue(db);
@@ -93,11 +107,19 @@ export function claimNext(
         next.id,
       );
     db.exec("COMMIT");
-    return next;
+    return next && { ...next, started_at: now.toISOString() };
   } catch (e) {
     db.exec("ROLLBACK");
     throw e;
   }
+}
+
+/** Gives a running job to another worker; false when `from` does not have it any more. */
+export function takeOver(db: DatabaseSync, id: number, from: string, worker: string): boolean {
+  const r = db
+    .prepare("UPDATE jobs SET worker = ? WHERE id = ? AND status = 'running' AND worker = ?")
+    .run(worker, id, from);
+  return Number(r.changes) > 0;
 }
 
 /** Marks a running job finished (`done` or `failed`, or the job's own status) with its cost. */
@@ -116,8 +138,8 @@ export function requeueJob(db: DatabaseSync, id: number): void {
 }
 
 /**
- * Ends what is queued for the issue of job `id` with `status`, also when it was queued twice. False when nothing was,
- * e.g. because a worker has just taken it.
+ * Ends what is queued for the issue of job `id` with `status`. False when nothing was, e.g. because a worker has just
+ * taken it.
  */
 export function dropQueued(db: DatabaseSync, id: number, status: string, now: Date): boolean {
   const r = db
