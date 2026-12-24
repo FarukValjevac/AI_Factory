@@ -50,5 +50,10 @@ Tried in a cloud session on 2026-12-24:
 - `gh pr list` and `gh repo view` end with a 403; reading issues and pull requests with `gh api` and `gh run list` work.
 - `claude -p` ends with "Authentication error".
 
-Not shown yet: one whole job, from a request on a phone to a reviewed pull request with green checks while the owner's
-computer is off ([#509](https://github.com/FarukValjevac/AI_Factory/issues/509)).
+- Whole jobs with `/factory:run`, started by a message in the Claude app: the Lead read the issue, wrote the plan, had the
+  change reviewed, ran the gate and merged with `factory merge` once the checks were green. In the job for
+  [#561](https://github.com/FarukValjevac/AI_Factory/issues/561) every role was the plugin's own: the implementer built the
+  change and two revisions, the reviewer read it three times. Nothing used the owner's computer.
+- The plugin's guards run: a commit that looked like one on `main` was blocked.
+
+Not tried yet: a job that needs an answer on Telegram, and a session that ends in the middle of a job.
