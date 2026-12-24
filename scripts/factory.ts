@@ -87,10 +87,16 @@ import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { askOwner, askOwnerBatch, notifyOwner } from "../src/decisions/ask.js";
 
-import { CardSchema, ResultSchema } from "../src/decisions/card.js";
+import { CardSchema, ResultSchema, type Card } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
 import { classify, loadHomePolicy, policyDir, TECHNICAL_EVENTS } from "../src/decisions/policy.js";
-import { telegram, telegramConfigFromEnv, type TelegramConfig } from "../src/telegram/client.js";
+import { alertOwner } from "../src/telegram/alert.js";
+import {
+  isCloudSession,
+  telegram,
+  telegramConfigFromEnv,
+  type TelegramConfig,
+} from "../src/telegram/client.js";
 import { cleanupHelpers } from "../src/jobs/cleanup.js";
 import { dockerCompose } from "../src/jobs/hygiene.js";
 import { ciRule } from "../src/audit/ci.js";
@@ -404,12 +410,16 @@ function collectFindings(): WeeklyItem[] {
   ];
 }
 
-function client() {
+/** Telegram for a question; without it (or in a cloud session, which only alerts) the session asks: exit code 3. */
+function client(...cards: Card[]) {
   const cfg = telegramConfigFromEnv();
   if (!cfg) {
     out({
       status: "not_configured",
-      hint: "Set FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID (docs/telegram.md)",
+      ...alertOwner(projectName(root, register()), cards, projectRepo()),
+      hint: isCloudSession()
+        ? "Ask the owner in this session"
+        : "Set FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID (docs/telegram.md)",
     });
     process.exit(3);
   }
@@ -508,7 +518,7 @@ switch (command) {
       }
       out(
         await decideBatch(home, cards, classes, (cs, timeoutMinutes) =>
-          askOwnerBatch(client(), cs, { timeoutMinutes, repo: projectRepo() }),
+          askOwnerBatch(client(...cs), cs, { timeoutMinutes, repo: projectRepo() }),
         ),
       );
       break;
@@ -552,10 +562,11 @@ switch (command) {
     }
     for (const ex of card.examples ?? []) readProjectImage(ex.image); // refuse before anything is sent
     // While the card waits, the watchdog knows the job waits for the owner (not stuck) and reminds after 1 h.
+    const tg = client(card);
     const question = openQuestion(home, card.title, new Date());
     let result;
     try {
-      result = await askOwner(client(), card, {
+      result = await askOwner(tg, card, {
         timeoutMinutes: c.timeoutMinutes || policy.defaults.timeout_minutes,
         repo: projectRepo(),
         readImage: readProjectImage,
@@ -584,6 +595,11 @@ switch (command) {
     const c = classify(loadHomePolicy(requireHome()), event);
     if (c.class === "never") {
       out({ status: "skipped", class: "never" });
+      break;
+    }
+    if (isCloudSession()) {
+      // Only questions for the owner go to Telegram from there.
+      out({ status: "skipped", class: c.class, hint: "Say it in this session" });
       break;
     }
     await notifyOwner(client(), event, words.join(" "), projectRepo());
@@ -768,6 +784,11 @@ switch (command) {
         `- Factory home (FACTORY_HOME): ${home}`,
         `- Job notes: ${homePaths.jobs(home)}/<job>/ (outside the repository; never commit them)`,
         `- Factory CLI (<cli> in the instructions): \`node ${cliPath()} <command>\`, with the path written out.`,
+        ...(isCloudSession()
+          ? [
+              "- Cloud session: send every question for the owner through `<cli> decide <card.json>` first (Telegram alerts them), then ask it here with the same options. Nothing else goes to Telegram.",
+            ]
+          : []),
         "- When the job ends and no helper is running: `<cli> cleanup`. Remove your own scratch clones too, and name in the report what was kept and why.",
         "",
       ].join("\n"),
@@ -1583,7 +1604,10 @@ switch (command) {
       recommended: 0,
     });
     const c = classify(loadHomePolicy(home), card.event);
-    const result = await askOwner(client(), card, { timeoutMinutes: c.timeoutMinutes, repo: projectRepo() });
+    const result = await askOwner(client(card), card, {
+      timeoutMinutes: c.timeoutMinutes,
+      repo: projectRepo(),
+    });
     logDecision(home, card, result, "telegram");
     if (result.status !== "answered" || result.index !== 0) {
       out({ status: "not_started", answer: result.status === "answered" ? result.option : result.status });
