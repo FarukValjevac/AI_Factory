@@ -1,15 +1,18 @@
 # The kickoff checklist: formalities the owner settles before a project's first job.
 # `factory kickoff` sends each open question as a decision card; answers go to factory/kickoff.md.
+# `from_repo: true`: a repository with code can show the answer, so a session may read it there instead of asking.
 # Edit freely per project: add, drop or reword questions. Ids are lowercase with dashes.
 # Every card: up to 4 options, `recommended` is the option's index. A Discuss reply is kept as the answer.
 questions:
   - id: purpose
+    from_repo: true
     title: What is the product, and who is it for?
     context: One or two sentences on the problem and the people who have it. Reply with Discuss to write it, or describe it in the first issue.
     options:
       - label: I describe it in the first issue
     recommended: 0
   - id: stack
+    from_repo: true
     title: Which tech stack?
     context: Shapes every later job. The factory's standards are strongest for TypeScript. The first job writes a skill for the chosen stack.
     options:
@@ -21,6 +24,7 @@ questions:
         detail: Comes back to you as an architecture_choice card
     recommended: 0
   - id: platforms
+    from_repo: true
     title: Which platforms?
     context: Where people use it.
     options:
@@ -31,6 +35,7 @@ questions:
       - label: Command-line tool or library
     recommended: 0
   - id: hosting
+    from_repo: true
     title: Where does it run?
     context: Hosting can be decided later; local keeps costs and accounts at zero.
     options:
@@ -42,6 +47,7 @@ questions:
       - label: Not applicable
     recommended: 0
   - id: login
+    from_repo: true
     title: How do users log in?
     context: Passwords mean storing and resetting them; links and providers avoid that.
     options:
@@ -63,6 +69,7 @@ questions:
         detail: Health, finance or children's data; a security review per feature
     recommended: 0
   - id: languages
+    from_repo: true
     title: Which interface languages?
     context: Building translation support in from the start is cheaper than adding it later.
     options:
@@ -71,6 +78,7 @@ questions:
       - label: English + another (Discuss)
     recommended: 0
   - id: money
+    from_repo: true
     title: Does it handle money or units?
     context: Money needs exact arithmetic (no floats) and clear rounding rules.
     options:
@@ -80,6 +88,7 @@ questions:
         detail: Converted at a dated rate from a free source
     recommended: 0
   - id: design
+    from_repo: true
     title: How should it look?
     context: Accessibility is checked in tests either way.
     options:
@@ -146,6 +155,7 @@ questions:
           agent_or_skill_change: fyi
     recommended: 1
   - id: license
+    from_repo: true
     title: Which license?
     context: Can change later.
     options:

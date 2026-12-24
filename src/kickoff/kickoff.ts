@@ -19,6 +19,7 @@ const QuestionsSchema = z.object({
     .array(
       z.looseObject({
         id: z.string().regex(/^[a-z0-9-]{1,40}$/),
+        from_repo: z.boolean().optional(),
         options: z.array(z.looseObject({ policy: PolicySchema.optional() })),
       }),
     )
@@ -26,7 +27,12 @@ const QuestionsSchema = z.object({
 });
 
 type Option = Card["options"][number] & { policy?: Record<string, DecisionClass> };
-export type KickoffQuestion = Omit<Card, "options"> & { id: string; options: Option[] };
+export type KickoffQuestion = Omit<Card, "options"> & {
+  id: string;
+  options: Option[];
+  /** A repository with code can show the answer (`kickoff-answer --from-repo`); the others are the owner's. */
+  from_repo?: boolean;
+};
 
 /** The project's own questions (<home>/templates/kickoff.yml), else the ones shipped with the CLI. */
 export function loadQuestions(home: string, fallbackFactoryDir?: string): KickoffQuestion[] {
@@ -38,6 +44,11 @@ export function loadQuestions(home: string, fallbackFactoryDir?: string): Kickof
   const ids = raw.questions.map((q) => q.id);
   const dup = ids.find((id, i) => ids.indexOf(id) !== i);
   if (dup) throw new Error(`${file}: question ${dup} is listed twice`);
+  // A home's own questions from before `from_repo` get it from the shipped ones.
+  const shipped =
+    fallbackFactoryDir && file !== candidates.at(-1)
+      ? loadQuestions(fallbackFactoryDir).filter((q) => q.from_repo)
+      : [];
   return raw.questions.map((q) => {
     const card = CardSchema.parse({ ...q, event: KICKOFF_EVENT }) as KickoffQuestion;
     // The card drops what it does not know, so the policy is put back.
@@ -45,8 +56,18 @@ export function loadQuestions(home: string, fallbackFactoryDir?: string): Kickof
       const policy = q.options[i]!.policy;
       return policy ? { ...o, policy } : o;
     });
-    return { ...card, options };
+    const fromRepo = q.from_repo ?? shipped.some((s) => s.id === q.id);
+    return { ...card, options, ...(fromRepo ? { from_repo: true } : {}) };
   });
+}
+
+/** The option an answer names; undefined for an answer in the owner's own words. */
+export function optionFor(q: KickoffQuestion, answer: string): Option | undefined {
+  const norm = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+  // The session may add "(Recommended)", Telegram adds the detail; anything else in the answer is the owner's own.
+  return q.options.find((o) =>
+    ["", " (recommended)", ` (${o.detail ?? ""})`].some((note) => norm(answer) === norm(o.label + note)),
+  );
 }
 
 /**
@@ -55,11 +76,7 @@ export function loadQuestions(home: string, fallbackFactoryDir?: string): Kickof
  */
 export function applyPolicy(home: string, q: KickoffQuestion, answer: string): string | undefined {
   if (!q.options.some((o) => o.policy)) return undefined;
-  const norm = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
-  // The session may add "(Recommended)", Telegram adds the detail; anything else in the answer is the owner's own.
-  const option = q.options.find((o) =>
-    ["", " (recommended)", ` (${o.detail ?? ""})`].some((note) => norm(answer) === norm(o.label + note)),
-  );
+  const option = optionFor(q, answer);
   if (!option)
     return `decisions.yml unchanged: "${q.id}" was answered in the owner's own words; edit ${join(home, "decisions.yml")} to match them`;
   const changed = setEventClasses(home, option.policy ?? {}, `Chosen at the kickoff: ${option.label}`);
@@ -80,6 +97,16 @@ export function readAnswers(root: string): Map<string, string> {
     if (m) answers.set(m[1]!, m[2]!);
   }
   return answers;
+}
+
+/** Where a recorded answer came from: "session", "telegram", "repository" or "owner default". */
+export function answerSource(root: string, id: string): string | undefined {
+  const file = join(root, KICKOFF_FILE);
+  if (!existsSync(file)) return undefined;
+  const line = readFileSync(file, "utf8")
+    .split("\n")
+    .find((l) => LINE.exec(l)?.[1] === id);
+  return line && / _\([^,)]*, ([^)]*)\)_$/.exec(line)?.[1];
 }
 
 export function openQuestions(root: string, questions: KickoffQuestion[]): KickoffQuestion[] {
