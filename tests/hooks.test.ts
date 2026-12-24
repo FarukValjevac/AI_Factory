@@ -339,6 +339,13 @@ describe("guard-main: no text before a command hides it", () => {
     'x="$(case a in a) echo "it\'s";; esac)"; ',
     'x="$(case a in (a) echo "it\'s";; b) echo case; esac)"; ',
     'x="$(case a in esac)"; ',
+    'x="$(f() { case $1 in a) echo "it\'s";; esac; }; f a)"; ',
+    'x="$(case a in a) if :; then echo "it\'s"; fi esac)"; ',
+    'x="$(case a in a) (echo "it\'s") esac)"; ',
+    'echo "${x:-\'"\'}"; ',
+    "echo $$'a\\'; ",
+    "# what's off\n[[ $l =~ ^(#|$) ]] || ",
+    "# what's off\n[[ $l =~ a|#b ]] || ",
   ])("%s", (text) => {
     for (const command of all)
       for (const after of ["", " && echo 'all done'", ' && echo "all done"', ' # "see --help"'])
@@ -356,6 +363,7 @@ describe("guard-main: no text before a command hides it", () => {
     'gh api repos/o/r/pulls -f title="fix: x" -f body="Use \\"gh pr merge 9\\" or `x`; it\'s ok"',
     'gh issue comment 5 --body "$(printf "it\'s on\\ngit push origin main")"',
     "git push -u origin 7-x # not yet reviewed",
+    'echo "${MSG:-never git push origin main yourself}"',
     "echo 'open quote",
     'echo "open $(quote',
   ])("lets an ordinary command pass: %s", (command) => {

@@ -23,10 +23,11 @@ export function expandVariables(command) {
 const texts = (s) => (/\s/.test(s) ? "text" : s);
 
 /** Words after which the next word is a command again. */
-const LEADING = /^(?:then|do|else|elif|if|while|until|time|!|\{)$/;
+const LEADING = /^(?:then|do|else|elif|if|while|until|time|!|\{|\}|fi|done|esac)$/;
 const WORD = /[^\s;&|()<>"'`$\\#]+/y;
-/** `${name` with an operator that takes a pattern: quotes in a pattern count, also between double quotes. */
+/** `${name` with an operator that takes a pattern: also between double quotes, its quotes are quotes. */
 const PATTERN = /\$\{[#!]?(?:\w+|[@*?$!-])(?:\[[^\]]{0,99}\])?[#%/^,]/y;
+const PAIR = /'[^'}]*'/y;
 const matchAt = (regex, text, at) => {
   regex.lastIndex = at;
   return regex.exec(text)?.[0];
@@ -39,7 +40,8 @@ const matchAt = (regex, text, at) => {
  */
 export function readCommand(source) {
   const out = [];
-  // What the reader is inside of: a command (`cases`: open `case … esac`), a double-quoted text, or `${…}`.
+  // What the reader is inside of: a command (`cases`: how many `case` are open, `test`: in `[[ … ]]`), a double-quoted
+  // text, or `${…}`.
   const stack = [{ kind: "command", close: "", cases: 0 }];
   let text = ""; // the literal text read so far between double quotes
   let wordStart = true; // a word (or a comment) can start here
@@ -64,8 +66,10 @@ export function readCommand(source) {
     const quoted = inside.kind === "double";
     const word = wordStart && inside.kind === "command" ? matchAt(WORD, source, i) : undefined;
     if (word) {
+      if (first && word === "[[") inside.test = true;
+      else if (word === "]]") inside.test = false;
       // `)` ends a pattern, not the `$(…)`, between `case` and `esac`.
-      if (first && word === "case") inside.cases++;
+      if (first && word === "case" && !inside.list) inside.cases++;
       else if (word === "esac" && inside.cases && (first || lastWord === "in")) inside.cases--;
       out.push(word);
       i += word.length - 1;
@@ -83,7 +87,7 @@ export function readCommand(source) {
       out.push(c);
       stack.pop();
       inWord();
-      wordStart = c === ")" && !inside.partOfWord;
+      wordStart = first = c === ")" && !inside.partOfWord;
     } else if (c === "`") {
       // The shell looks for the closing backtick first, whatever is in between, and then reads that as a command.
       let end = i + 1;
@@ -93,27 +97,52 @@ export function readCommand(source) {
       out.push("$(", readCommand(command), ")"); // written as `$(…)`, which the guards know
       i = end;
       inWord();
+    } else if (c === "$" && source[i + 1] === "$") {
+      i++; // the process id; `$$'a'` holds no `$'…'`
+      if (quoted) text += "$$";
+      else out.push("$$");
+      inWord();
     } else if (c === "$" && source[i + 1] === "(") {
       i++;
       open({ kind: "command", close: ")", partOfWord: true }, "$(");
     } else if (c === "$" && source[i + 1] === "{") {
-      // Between double quotes, `${x:-it's}` holds no single-quoted text, `${x%'a b'}` does.
       open({ kind: "braces", close: "}", plain: quoted && !matchAt(PATTERN, source, i) }, "${");
       i++;
     } else if (quoted) text += c;
     else if (c === '"') open({ kind: "double", close: '"' }, c);
-    else if (c === "'" && !inside.plain) {
+    else if (inside.plain) {
+      // `"${x:-it's}"` holds a lone apostrophe. In `"${x:-'"'}"` they are a pair, but `$(…)` between them still runs.
+      if (c === "'" && matchAt(PAIR, source, i)) open({ kind: "double", close: "'" }, c);
+      else text += c;
+    } else if (c === "'") {
       const escapes = out[out.length - 1] === "$"; // $'…'; an escaped dollar was written with its backslash
       let end = i + 1;
       while (end < source.length && source[end] !== "'") end += escapes && source[end] === "\\" ? 2 : 1;
       out.push(`'${texts(source.slice(i + 1, end))}'`);
       i = end;
       inWord();
-    } else if (c === "#" && wordStart && inside.kind === "command") {
+    } else if (
+      c === "#" &&
+      wordStart &&
+      inside.kind === "command" &&
+      inside.test !== "group" &&
+      !(inside.test && source[i - 1] === "|")
+    ) {
       while (i + 1 < source.length && source[i + 1] !== "\n") i++;
     } else if (c === "(" && inside.kind === "command") {
-      // `<(…)`, `>(…)` and `x=(…)` are parts of a word: no comment starts right after them.
-      open({ kind: "command", close: ")", partOfWord: /[<>=]/.test(source[i - 1] ?? "") }, c);
+      const before = source[i - 1] ?? "";
+      open(
+        {
+          kind: "command",
+          close: ")",
+          // `[[ x =~ (#|y) ]]` and `((16#ff))` hold no comment.
+          test: (inside.test || before === "(") && "group",
+          list: before === "=", // `x=(case a)`: no commands
+          // `<(…)`, `>(…)` and `x=(…)` are parts of a word: no comment starts right after them.
+          partOfWord: /[<>=]/.test(before),
+        },
+        c,
+      );
     } else {
       out.push(c);
       wordStart = /[ \t\n;&|()<>]/.test(c);
