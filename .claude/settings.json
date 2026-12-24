@@ -122,5 +122,10 @@
     "github-story-to-merge@faruk-agent-skills": true,
     "agents-md-from-codebase@faruk-agent-skills": true,
     "engineering-standards@faruk-agent-skills": true
+  },
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
   }
 }
