@@ -28,7 +28,7 @@ const WORD = String.raw`(?:"[^"]*"|'[^']*'|[^\s;&|"'])+(?=\s)`;
 const GIT = String.raw`\bgit\s+(?:(?:-[cC]|--(?:git-dir|work-tree|namespace))\s+${WORD}\s+|(?!(?:-[cC]|--(?:git-dir|work-tree|namespace))\s)-${WORD}\s+)*`;
 const GH_MERGE = String.raw`\bgh\s+pr\s+((?:-R\s*|--repo[\s=]+)${WORD}\s+)?merge\b`;
 // The arguments of a command up to its end; the \`&\` of a redirection (\`2>&1\`) does not end it.
-const ARGS = String.raw`((?:[<>]&|&>|[^;&|\n])*)`;
+const ARGS = String.raw`(?=((?:[<>]&|&>|[^;&|\n])*))`; // only looked at: `$(…)` in them may hold the next one
 // Where a command can start: after what ends the one before, then words that only introduce one and variables set for it.
 const START = String.raw`(?:^|[;&|()\n]|\b(?:then|do|else)\s)\s*(?:(?:[{!]|time|command|exec|env|nohup|sudo|timeout\s+\S+|then|do|else|elif|if|while|until|\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*(?=\s))\s+)*`;
 const withoutRedirections = (args) =>
@@ -288,8 +288,7 @@ function checkPush({ command, startDir, isCommit, isPush }) {
   const pushesToMain = /(^|[\s:/"'+])(main|master)(?=["'\s:)<>]|$)/m.test(pushArgs);
   // Each commit and push in the repository it names (`git -C <dir>` or a leading `cd <dir>`), else the session's.
   for (const [call, verb, args] of command.matchAll(new RegExp(`${GIT}(commit|push)\\b${ARGS}`, "g"))) {
-    const before = call.slice(0, call.length - args.length);
-    const dir = [...before.matchAll(new RegExp(`\\s-C\\s+(${WORD})`, "g"))].reduce(
+    const dir = [...call.matchAll(new RegExp(`\\s-C\\s+(${WORD})`, "g"))].reduce(
       (d, m) => resolve(d, m[1].replace(/^["']|["']$/g, "")),
       startDir,
     );

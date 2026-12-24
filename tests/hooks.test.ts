@@ -24,6 +24,7 @@ function runHook(name: string, input: unknown, env: Record<string, string> = {})
   return spawnSync("node", [join(hooks, name)], {
     input: JSON.stringify(input),
     encoding: "utf8",
+    timeout: 20_000, // a guard that hangs fails its test
     env: { ...process.env, CLAUDE_PROJECT_DIR: "", FACTORY_HOMES: homes, ...env },
   });
 }
@@ -470,6 +471,8 @@ describe("guard-main", () => {
       runHook("guard-main.mjs", { cwd: feature, tool_input: { command } }).status;
     expect(guard(`git commit -m x && git -C ${main} push`)).toBe(2);
     expect(guard(`git push origin 7-x && git -C ${main} commit -m x`)).toBe(2);
+    expect(guard(`git commit -m "$(git -C ${main} push)"`)).toBe(2);
+    expect(guard(`git push origin $(git -C ${main} commit -m x)`)).toBe(2);
     expect(guard(`git -C ${feature} commit -m x && git push origin 7-x`)).toBe(0);
     expect(guard(`git -C ${main} log && git push origin 7-x`)).toBe(0);
   });
