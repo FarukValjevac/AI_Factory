@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -53,6 +62,15 @@ describe("guard-main: merges in headless jobs", () => {
     );
     return { ...r, log };
   };
+
+  it("lets a job read after a task merge", () => {
+    expect(run("gh pr merge 5 && gh api repos/o/r/pulls/5 -q .merged", "2-m0-foundation").status).toBe(0);
+  });
+
+  it("does not let a REST merge ride along with a task merge", () => {
+    const r = run("gh pr merge 5; gh api -X PUT repos/o/r/pulls/6/merge", "2-m0-foundation");
+    expect(r.status).toBe(2);
+  });
 
   it("allows merging a task PR into the job's own branch", () => {
     const r = run("gh pr merge 9 --merge", "2-m0-foundation");
@@ -141,6 +159,177 @@ describe("guard-main: merges need green checks", () => {
     expect(run("N=9; gh pr merge $N --squash", 0).status).toBe(0);
     expect(run("N=9; gh pr merge $N --squash", 1).status).toBe(2);
     expect(run('echo "use gh pr merge 9"', 1).status).toBe(0);
+  });
+});
+
+describe("guard-main: merges with gh api need green checks too", () => {
+  const MERGE = "gh api -X PUT repos/o/r/pulls/9/merge -f merge_method=squash";
+  /** A check run as `gh -q` prints it: id, check suite, result, name. */
+  type Run = [id: number, suite: number, result: string, name: string];
+  const named = (...results: string[]): Run[] => results.map((r, i) => [i + 1, i + 1, r, `check ${i}`]);
+  interface Answers {
+    statuses?: string[];
+    /** Check suite and its workflow. */
+    workflows?: string[];
+    total?: number;
+    /** GitHub's mergeable_state. */
+    state?: string;
+    headless?: string;
+  }
+  /** A gh that answers the REST reads. */
+  const run = (command: string, runs: Run[], a: Answers = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), "gh-api-"));
+    const lines = (l: (string | number)[]) => l.map((x) => `echo "${x}"`).join("; ") || ":";
+    const gh = [
+      "#!/bin/sh",
+      'case "$2" in',
+      `repos/o/r/pulls/9) echo abc123; echo ${a.state ?? "clean"};;`,
+      `repos/o/r/actions/runs*abc123*) ${lines(a.workflows ?? [])};;`,
+      `repos/o/r/commits/abc123/check-runs*) ${lines([a.total ?? runs.length, ...runs.map((r) => r.join(" "))])};;`,
+      `repos/o/r/commits/abc123/status*) ${lines(a.statuses ?? [])};;`,
+      '*) echo "not found" >&2; exit 1;;',
+      "esac",
+    ].join("\n");
+    writeFileSync(join(dir, "gh"), gh, { mode: 0o755 });
+    return runHook(
+      "guard-main.mjs",
+      { cwd: repoOn("7-feature"), tool_input: { command } },
+      { PATH: `${dir}:${process.env.PATH}`, FACTORY_HEADLESS: a.headless ?? "" },
+    );
+  };
+
+  it.each([
+    [["success", "skipped"], [], 0],
+    [["success"], ["success"], 0],
+    [["success", "pending"], [], 2],
+    [["success", "failure"], [], 2],
+    [["success"], ["failure"], 2],
+    [["success"], ["pending"], 2],
+    [["skipped"], [], 2],
+    [[], [], 2],
+  ])("check runs %j and statuses %j: exit %i", (runs, statuses, status) => {
+    expect(run(MERGE, named(...runs), { statuses }).status).toBe(status);
+  });
+
+  // The same cases as newestRuns in src/github/rest.test.ts.
+  const PR = ["1 77/pull_request/7-x", "2 77/pull_request/7-x"];
+  const old: Run = [5, 1, "failure", "gate"];
+  const later: Run = [7, 2, "success", "gate"];
+  it.each<[string, number, Run[], string[]]>([
+    ["passed later", 0, [old, later], PR],
+    [
+      "failed later",
+      2,
+      [
+        [5, 1, "success", "gate"],
+        [7, 2, "failure", "gate"],
+      ],
+      PR,
+    ],
+    ["goes on", 2, [old, [7, 2, "pending", "gate"]], PR],
+    ["later run has no checks", 2, [old], PR],
+    ["skipped later", 2, [old, [7, 2, "skipped", "gate"]], PR],
+    ["later run has another job", 2, [old, [7, 2, "success", "linux"]], PR],
+    ["older run started again", 2, [[8, 1, "failure", "gate"], later], PR],
+    ["same name in one run", 2, [old, [7, 1, "success", "gate"]], PR],
+    ["another workflow", 2, [old, later], ["1 77/pull_request/7-x", "2 88/pull_request/7-x"]],
+    ["another branch", 2, [old, later], ["1 77/pull_request/7-x", "2 77/pull_request/8-y"]],
+    ["not a pull request event", 2, [old, later], ["1 77/push/7-x", "2 77/push/7-x"]],
+    ["unknown workflows", 2, [old, later], []],
+  ])("a check that ran again: %s, exit %i", (_, status, runs, workflows) => {
+    // Another green check, so a hidden failure would let the merge through.
+    const all: Run[] = [...runs, [90, 9, "success", "other"]];
+    expect(run(MERGE, all, { workflows }).status).toBe(status);
+  });
+
+  it.each([
+    "gh api --method=PUT /repos/o/r/pulls/9/merge",
+    "gh api repos/o/r/pulls/9/merge \\\n  -X PUT",
+    'git status && gh api "repos/o/r/pulls/9/merge" -X PUT',
+    "N=9; gh api -X PUT repos/o/r/pulls/$N/merge",
+    "if GH_TOKEN=x timeout 60 gh api -X PUT repos/o/r/pulls/9/merge; then echo ok; fi",
+    'gh api repos/o/r/pulls/9/merge -f commit_title="a;b" -X PUT',
+    "gh api -X PUT -f commit_message=\"$(cat <<'E'\nfix\nE\n)\" repos/o/r/pulls/9/merge",
+    "gh api -X PUT repos/o/r/pulls/9/ccr/auto_merge",
+    "# CI's green, merge it\ngh api -X PUT repos/o/r/pulls/9/merge --jq '.merged'",
+    "git status # what's left\ngh api -X PUT repos/o/r/pulls/9/merge -q '.sha'",
+    "gh api -X PUT -f commit_title='fix: don'\\''t stop' repos/o/r/pulls/9/merge --jq '.merged'",
+  ])("sees every way to write it: %s", (command) => {
+    expect(run(command, named("failure")).stderr).toMatch(/a check failed/);
+    expect(run(command, named("success")).status).toBe(0);
+  });
+
+  it("checks every merge in the command", () => {
+    expect(run(`${MERGE}; gh api -X PUT repos/o/r/pulls/10/merge`, named("success")).status).toBe(2);
+  });
+
+  it.each([
+    "gh api -X PUT repos/o/r/pulls/$N/merge",
+    "gh api -X PUT repos/{owner}/{repo}/pulls/9/merge",
+    "gh api -X PUT repos/o/r/pulls/$(cat n)/merge",
+    "gh api -X PUT \"repos/o/r/pulls/$(gh api repos/o/r/pulls -q '.[0].number')/merge\"",
+    'U=$(gh api repos/o/r/pulls/9 -q .url); gh api -X PUT "$U/merge"',
+  ])("blocks a pull request it cannot read: %s", (command) => {
+    expect(run(command, named("success")).stderr).toMatch(/write it out/);
+  });
+
+  it.each([
+    ["blocked", 2],
+    ["behind", 2],
+    ["unstable", 0],
+  ])("a pull request that GitHub reports as %s: exit %i", (state, status) => {
+    expect(run(MERGE, named("success"), { state }).status).toBe(status);
+  });
+
+  it("blocks a merge right after a push, whose checks have not started", () => {
+    expect(run(`git push origin 7-x && ${MERGE}`, named("success")).stderr).toMatch(/new checks/);
+  });
+
+  it("blocks when not every check could be read", () => {
+    expect(run(MERGE, named("success"), { total: 101 }).stderr).toMatch(/not every check/);
+  });
+
+  it("blocks it in headless jobs, which use the factory's merge command", () => {
+    expect(run(`GH_TOKEN=x ${MERGE}`, named("success"), { headless: "1" }).status).toBe(2);
+  });
+
+  it("leaves reads, other writes and texts alone", () => {
+    expect(run("gh api repos/o/r/pulls/9/merge", named("failure")).status).toBe(0);
+    expect(run("gh api -X PUT repos/o/r/issues/9/labels -f a=b", named("failure")).status).toBe(0);
+    expect(run('echo "use gh api -X PUT repos/o/r/pulls/9/merge"', named("failure")).status).toBe(0);
+  });
+});
+
+describe("guard-main: no text before a command hides it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "gh-red-"));
+  writeFileSync(join(dir, "gh"), "#!/bin/sh\necho 'a check failed' >&2\nexit 1\n", { mode: 0o755 });
+  const project = repoOn("7-x");
+  const rest = "gh api -X PUT repos/o/r/pulls/9/merge";
+  const all = ["git push origin main", "git push --force origin 7-x", "gh pr merge 9", rest];
+  it.each([
+    ['git commit -m "$(echo "fix #12")" && ', all],
+    ['git commit -m "$(printf "x\\n\\nCloses #5")" && ', all],
+    ['git commit -m "$(echo "fix #12")" -m "body\nmore" && ', all],
+    ['git log | grep "$(echo " #12")"; echo "a\nb"; ', all],
+    ["echo a\\ #b; ", all],
+    ['git commit -m "it\'s #3 ok" && ', all],
+    ['gh issue comment 5 --body "say \\"hi\\" #2" && ', all],
+    ["git commit -F- <<'E'\nit's #1\nE\n", all],
+    // The checks of pushes and `gh pr merge` can miss these when a quoted text follows.
+    ["# it's green\n", [rest]],
+    ["git commit -m $'don\\'t x' && ", [rest]],
+    ["echo \\$'a\\' && ", [rest]],
+    ["echo 'a'\\''b c'; ", [rest]],
+  ])("%s", (text, commands) => {
+    for (const command of commands)
+      for (const after of ["", " && echo 'all done'", ' && echo "all done"', ' # "see --help"']) {
+        const r = runHook(
+          "guard-main.mjs",
+          { cwd: project, tool_input: { command: text + command + after } },
+          { PATH: `${dir}:${process.env.PATH}`, FACTORY_HEADLESS: "" },
+        );
+        expect(r.status, text + command + after).toBe(2);
+      }
   });
 });
 
@@ -371,6 +560,38 @@ describe("post-edit", () => {
     expect(r.status).toBe(0);
     expect(spawnSync("cat", [file], { encoding: "utf8" }).stdout).toBe('{ "a": 1, "b": 2 }\n');
   });
+
+  it("checks types in the edited file's project when the session's folder is its parent", () => {
+    const parent = mkdtempSync(join(tmpdir(), "factory-parent-"));
+    const project = join(parent, "app");
+    mkdirSync(join(project, "src"), { recursive: true });
+    symlinkSync(resolve("node_modules"), join(project, "node_modules"));
+    writeFileSync(join(project, "package.json"), "{}");
+    writeFileSync(join(project, "tsconfig.json"), '{"compilerOptions":{"strict":true,"types":[]}}');
+    const edit = (text: string, name = "src/a.ts") => {
+      writeFileSync(join(project, name), text);
+      return runHook(
+        "post-edit.mjs",
+        { cwd: parent, tool_input: { file_path: join(project, name) } },
+        { CLAUDE_PROJECT_DIR: parent, FACTORY_SKIP_TYPECHECK: "" },
+      );
+    };
+    giveHome(parent);
+    expect(edit("export const n: number = 1;\n").status).toBe(0);
+    const wrong = edit('export const n: number = "x";\n');
+    expect(wrong.status).toBe(2);
+    expect(wrong.stderr).toMatch(/a\.ts\(1,14\): error TS2322/);
+    // The formatter keeps to the project's ignore file, also from a nested package.
+    mkdirSync(join(project, "web"));
+    writeFileSync(join(project, "web", "package.json"), "{}");
+    writeFileSync(join(project, ".prettierignore"), "web/gen.json\n");
+    edit('{"a":1}', "web/gen.json");
+    edit('{"a":1}', "web/x.json");
+    expect(readFileSync(join(project, "web/gen.json"), "utf8")).toBe('{"a":1}');
+    expect(readFileSync(join(project, "web/x.json"), "utf8")).toBe('{ "a": 1 }\n');
+    rmSync(join(project, "tsconfig.json"));
+    expect(edit('export const n: number = "x";\n').status).toBe(0);
+  }, 30_000);
 });
 
 describe("permission-bridge", () => {
