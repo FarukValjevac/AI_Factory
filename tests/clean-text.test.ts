@@ -106,7 +106,7 @@ describe("clean-text workflow", () => {
     const body = `Text${FOOTER}`;
     const target = async (event: string, payload: object) => (await run(event, payload, body)).writes;
     const at = { owner: "o", repo: "r", body: "Text" };
-    expect(await target("pull_request_target", { pull_request: pull })).toEqual([
+    expect(await target("pull_request", { pull_request: pull })).toEqual([
       { kind: "issue", issue_number: 3, ...at },
     ]);
     expect(await target("issue_comment", { issue: { number: 3 }, comment: { id: 9 } })).toEqual([
@@ -172,11 +172,11 @@ describe("clean-text workflow", () => {
     expect(core.setFailed).toHaveBeenCalledWith("Not cleaned:\nissue 7: 403");
   });
 
-  it("starts on every kind of text, and uses the default branch's version for pull requests", () => {
+  it("starts on every kind of text, without the event GitHub blocks in public repositories", () => {
     expect(Object.keys(workflow.on)).toEqual([
       "issues",
       "issue_comment",
-      "pull_request_target",
+      "pull_request",
       "pull_request_review",
       "pull_request_review_comment",
       "push",
