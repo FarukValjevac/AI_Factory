@@ -375,11 +375,14 @@ function requireHome(): string {
   return home;
 }
 
+/** The owner's answers for every project (src/kickoff/defaults.ts); a job never changes its own settings. */
+const ownerDefaults = () => (process.env.FACTORY_HEADLESS ? undefined : process.env.FACTORY_OWNER_DEFAULTS);
+
 /** requireHome, on the factory's newest defaults; a running job never changes its own settings. */
 function currentHome(): string {
   const h = requireHome();
   if (process.env.FACTORY_HEADLESS) return h;
-  const { updated, notes } = followDefaults(cliFactoryDir(), h, process.env.FACTORY_OWNER_DEFAULTS, today());
+  const { updated, notes } = followDefaults(cliFactoryDir(), h, ownerDefaults(), today());
   if (updated.length) console.error(`Settings updated to the newest defaults: ${updated.join("; ")}`);
   for (const note of notes) console.error(note);
   return h;
@@ -1067,14 +1070,14 @@ switch (command) {
       } else {
         const moved = moveIn(home, name, file, new Date(), values.replace);
         // Registers the project here and takes over newer defaults, never against what the owner changed.
-        initProject(
+        const { updated, notes } = initProject(
           cliFactoryDir(),
           root,
           home,
           { file: register(), repo: projectRepo(), today: today() },
-          process.env.FACTORY_OWNER_DEFAULTS,
+          ownerDefaults(),
         );
-        out({ status: "moved_in", project: name, ...moved });
+        out({ status: "moved_in", project: name, ...moved, updated, notes });
       }
     } catch (e) {
       console.error((e as Error).message);
@@ -1089,7 +1092,7 @@ switch (command) {
       root,
       home,
       { file: register(), repo: projectRepo(), today: today() },
-      process.env.FACTORY_HEADLESS ? undefined : process.env.FACTORY_OWNER_DEFAULTS,
+      ownerDefaults(),
     );
     const settled = factoryHome(root, register());
     if (settled !== home) {
