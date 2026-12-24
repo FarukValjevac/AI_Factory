@@ -1,7 +1,9 @@
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { classify, DecisionPolicySchema, loadDecisionPolicy } from "./policy.js";
+import { classify, DecisionPolicySchema, loadDecisionPolicy, setEventClasses } from "./policy.js";
 
 const policy = loadDecisionPolicy(process.cwd());
 
@@ -65,5 +67,30 @@ describe("DecisionPolicySchema", () => {
     const p = raw();
     p.ask.push({ event: "something" });
     expect(DecisionPolicySchema.safeParse(p).success).toBe(false);
+  });
+});
+
+describe("setEventClasses", () => {
+  it("refuses to hand over what is always the owner's, and writes nothing", () => {
+    const home = mkdtempSync(join(tmpdir(), "policy-"));
+    const file = join(home, "decisions.yml");
+    cpSync("factory/decisions.yml", file);
+    const before = readFileSync(file, "utf8");
+    expect(() => setEventClasses(home, { merge_to_main: "fyi", deploy: "fyi" }, "w")).toThrow(
+      /always the owner/,
+    );
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("works on lists that are or become empty", () => {
+    const home = mkdtempSync(join(tmpdir(), "policy-"));
+    const file = join(home, "decisions.yml");
+    writeFileSync(
+      file,
+      "defaults: { unknown_event: ask, timeout_minutes: 5, on_timeout: pause }\nask:\n  - { event: a, why: x }\nfyi: []\nnever: []\n",
+    );
+    expect(setEventClasses(home, { a: "fyi", b: "ask" }, "w")).toEqual(["a", "b"]);
+    const policy = loadDecisionPolicy(home, "decisions.yml");
+    expect([classify(policy, "a").class, classify(policy, "b").why]).toEqual(["fyi", "w"]);
   });
 });
