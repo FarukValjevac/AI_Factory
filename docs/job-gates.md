@@ -18,11 +18,14 @@ Builds and end-to-end suites are left to CI.
 Merges only when nothing is missing, else says what is (`--dry-run` only asks):
 
 - open, no draft, no conflict
-- every CI check finished and none failed; when the pull request lists none (a run started by hand), the checks of its latest commit count. No CI at all counts as missing; only for a pull request into a job's own branch the green gate at the same commit is enough
+- every check on its latest commit finished and none failed, runs started by hand included. No CI at all counts as missing; only for a pull request into a job's own branch the green gate at the same commit is enough
 - an approving review of exactly this change. Merging the base branch in keeps the review valid, any other change does not. Tasks of light depth need none
 - the owner's yes in the decision log, where `decisions.yml` asks for `merge_to_main`
+- nothing that branch protection still blocks, also for an administrator, and not behind the base where protection asks for that
 - not a headless job merging into the default branch
 
 ## Typed by hand
+
+Cloud sessions refuse `gh pr` and `gh issue`; `factory merge` works there, since it uses `gh api` only.
 
 A hook refuses `gh pr merge` in Claude sessions with the plugin until every GitHub check of that pull request is green. It does not see merges on the GitHub website: for that you need branch protection ([docs/branch-protection.md](branch-protection.md)).
