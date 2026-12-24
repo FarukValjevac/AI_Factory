@@ -80,12 +80,9 @@ describe("the owner's defaults", () => {
     );
     const r = follow(home, crucial);
     expect(cls(home, "scope_change")).toBe("never");
-    expect(cls(home, "release")).toBe("ask");
+    expect(cls(home, "release")).toBe("fyi"); // only the class is a choice, not the words next to it
     expect(cls(home, "merge_to_main")).toBe("fyi");
-    expect(r.notes.sort()).toEqual([
-      'decisions.yml: release stays "ask", the project\'s own choice',
-      'decisions.yml: scope_change stays "never", the project\'s own choice',
-    ]);
+    expect(r.notes).toEqual(['decisions.yml: scope_change stays "never", the project\'s own choice']);
   });
 
   it("follow a changed default, but not over a change made since", () => {
@@ -96,6 +93,34 @@ describe("the owner's defaults", () => {
     expect(cls(home, "merge_to_main")).toBe("ask");
     expect(cls(home, "new_dependency")).toBe("never");
     expect(r.notes).toHaveLength(1);
+    follow(home, crucial);
+    expect(cls(home, "merge_to_main")).toBe("fyi");
+  });
+
+  it("keep an event that the project moved back after a default was applied", () => {
+    const home = oldHome();
+    follow(home, crucial);
+    setEventClasses(home, { merge_to_main: "ask" }, "Shipping is the owner's call");
+    const r = follow(home, "approvals=Only product choices");
+    expect(cls(home, "merge_to_main")).toBe("ask");
+    expect(cls(home, "release")).toBe("ask");
+    expect(r.notes).toEqual(['decisions.yml: merge_to_main stays "ask", the project\'s own choice']);
+  });
+
+  it("do not take other spacing for another answer", () => {
+    const home = oldHome();
+    follow(home, "approvals=Only  crucial   decisions");
+    setEventClasses(home, { merge_to_main: "ask" }, "x");
+    expect(follow(home, "approvals=Only  crucial   decisions").updated).toEqual([]);
+    expect(cls(home, "merge_to_main")).toBe("ask");
+  });
+
+  it("know the shipped policy when the home's own questions have none", () => {
+    const home = oldHome();
+    writeFileSync(
+      join(home, "templates", "kickoff.yml"),
+      "questions:\n  - { id: approvals, title: A?, context: c, options: [{ label: Only crucial decisions }] }\n",
+    );
     follow(home, crucial);
     expect(cls(home, "merge_to_main")).toBe("fyi");
   });
@@ -196,6 +221,19 @@ describe("the command", () => {
     expect(run(["kickoff-answer", "stack", "--from-repo", "Rust"]).stderr).toMatch(/has an answer already/);
     expect(run(["kickoff-answer", "budget", "--from-repo", "none"]).stderr).toMatch(/owner's to answer/);
   }, 20_000);
+
+  it("move-in applies them and says what stays; a job never changes its settings", () => {
+    const file = join(dir, "app.tgz");
+    const there = { FACTORY_HOMES: join(dir, "there"), FACTORY_OWNER_DEFAULTS: "" };
+    run(["init"], there);
+    setEventClasses(join(dir, "there", "app"), { release: "never" }, "x");
+    expect(run(["move-out", file], there).status).toBe(0);
+    const here = { FACTORY_HOMES: join(dir, "here") };
+    expect(run(["move-in", file], here).stdout).toContain('release stays \\"never\\"');
+    expect(cls(join(dir, "here", "app"), "merge_to_main")).toBe("fyi");
+    const job = { FACTORY_HOMES: join(dir, "job"), FACTORY_HEADLESS: "1" };
+    expect(run(["init"], job).stdout).not.toContain("owner default");
+  }, 30_000);
 
   it("stops before it writes a home that the cloud session would lose", () => {
     const cloud = { CLAUDE_CODE_REMOTE: "true", FACTORY_STORAGE: join(dir, "app") };

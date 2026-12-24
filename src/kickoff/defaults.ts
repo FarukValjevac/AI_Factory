@@ -30,21 +30,18 @@ export function parseOwnerDefaults(text = ""): { answers: Map<string, string>; i
     if (!part) continue;
     const at = part.indexOf("=");
     const id = part.slice(0, at).trim();
-    const answer = part.slice(at + 1).trim();
+    const answer = part
+      .slice(at + 1)
+      .replace(/\s+/g, " ")
+      .trim();
     if (at > 0 && id && answer) answers.set(id, answer);
     else ignored.push(`FACTORY_OWNER_DEFAULTS: "${part}" is not <question id>=<answer>`);
   }
   return { answers, ignored };
 }
 
-/** An event's class, and why the owner is asked. */
-function entryOf(policy: DecisionPolicy | undefined, event: string) {
-  for (const cls of ["ask", "fyi", "never"] as const) {
-    const entry = policy?.[cls].find((e) => e.event === event);
-    if (entry) return { cls, why: "why" in entry ? entry.why : undefined };
-  }
-  return undefined;
-}
+const classOf = (policy: DecisionPolicy | undefined, event: string) =>
+  (["ask", "fyi", "never"] as const).find((c) => policy?.[c].some((e) => e.event === event));
 
 /**
  * Answers the open questions the owner has a default for. An event moves only from the class it was shipped with (or
@@ -72,27 +69,28 @@ export function applyOwnerDefaults(
     const before = known.get(id);
     if (before === answer || (before && answerSource(home, id) !== OWNER_DEFAULT)) continue;
     const lines: string[] = [];
-    const policy = optionFor(q, answer)?.policy;
+    // A home with its own copy of the questions from before options had a policy: the shipped option's counts.
+    const policyOf = (text: string) =>
+      [q, ...loadQuestions(source).filter((x) => x.id === id)]
+        .map((x) => optionFor(x, text)?.policy)
+        .find(Boolean);
+    const policy = policyOf(answer);
     if (policy) {
       const now = loadDecisionPolicy(home, "decisions.yml");
-      const given = before ? optionFor(q, before) : undefined;
+      const given = before ? policyOf(before) : undefined;
       const classes: Record<string, DecisionClass> = {};
       for (const [event, to] of Object.entries(policy)) {
-        const mine = entryOf(now, event);
-        if (mine?.cls === to) continue;
-        const was = shipped.map((p) => entryOf(p, event)).find(Boolean);
-        const untouched =
-          !mine ||
-          (mine.cls === was?.cls && mine.why === was.why) ||
-          (mine.cls === given?.policy?.[event] &&
-            (mine.why === undefined || mine.why === reasonFor(given.label)));
-        if (untouched) {
+        const mine = classOf(now, event);
+        if (mine === to) continue;
+        // What the previous default set counts, else what the factory shipped.
+        const untouched = given?.[event] ?? shipped.map((p) => classOf(p, event)).find(Boolean);
+        if (!mine || mine === untouched) {
           classes[event] = to;
           lines.push(`decisions.yml: ${event} (${to})`);
-        } else result.notes.push(`decisions.yml: ${event} stays "${mine.cls}", the project's own choice`);
+        } else result.notes.push(`decisions.yml: ${event} stays "${mine}", the project's own choice`);
       }
       try {
-        setEventClasses(home, classes, reasonFor(answer));
+        setEventClasses(home, classes, `Owner's default for every project: ${answer}`);
       } catch (e) {
         result.notes.push(`${id} from FACTORY_OWNER_DEFAULTS was refused: ${(e as Error).message}`);
         continue;
@@ -106,8 +104,6 @@ export function applyOwnerDefaults(
   }
   return result;
 }
-
-const reasonFor = (answer: string) => `Owner's default for every project: ${answer}`;
 
 /** Brings a home up to the factory's newest defaults (refreshHome), then to the owner's. */
 export function followDefaults(

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -32,6 +32,9 @@ describe("storageProblem", () => {
     const { stop } = storageProblem("/root/homes/app", true, storage);
     expect(stop).toContain(`Set FACTORY_HOMES=${join(storage, "factory", "projects")}`);
     expect(storageProblem(join(storage, "factory", "projects", "app"), true, storage)).toEqual({});
+    const link = join(tmp(), "homes");
+    symlinkSync(storage, link);
+    expect(storageProblem(join(link, "new", "app"), true, storage)).toEqual({});
   });
 
   it("only warns without any storage, and says nothing on a computer", () => {

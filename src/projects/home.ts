@@ -125,9 +125,12 @@ export function storageProblem(
     return {
       warn: `This cloud session has no lasting storage: the settings and notes in ${home} are gone when it ends.`,
     };
-  if (isInside(storage, home) || isInside(real(storage), real(home))) return {};
+  let there = resolve(home); // may not exist yet
+  while (!existsSync(there) && dirname(there) !== there) there = dirname(there);
+  if (isInside(storage, home) || isInside(real(storage), real(there))) return {};
+  const set = `${process.env.FACTORY_HOME ? "Remove FACTORY_HOME and set" : "Set"} FACTORY_HOMES`;
   return {
-    stop: `The settings and notes would be lost after this session: ${home} is outside this project's storage. Set FACTORY_HOMES=${join(storage, "factory", "projects")} in the cloud environment's variables and start a new session.`,
+    stop: `The settings and notes would be lost after this session: ${home} is outside this project's storage. ${set}=${join(storage, "factory", "projects")} in the cloud environment's variables and start a new session.`,
   };
 }
 
