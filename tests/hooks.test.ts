@@ -306,30 +306,51 @@ describe("guard-main: no text before a command hides it", () => {
   const project = repoOn("7-x");
   const rest = "gh api -X PUT repos/o/r/pulls/9/merge";
   const all = ["git push origin main", "git push --force origin 7-x", "gh pr merge 9", rest];
+  const guard = (command: string) =>
+    runHook(
+      "guard-main.mjs",
+      { cwd: project, tool_input: { command } },
+      { PATH: `${dir}:${process.env.PATH}`, FACTORY_HEADLESS: "" },
+    ).status;
   it.each([
-    ['git commit -m "$(echo "fix #12")" && ', all],
-    ['git commit -m "$(printf "x\\n\\nCloses #5")" && ', all],
-    ['git commit -m "$(echo "fix #12")" -m "body\nmore" && ', all],
-    ['git log | grep "$(echo " #12")"; echo "a\nb"; ', all],
-    ["echo a\\ #b; ", all],
-    ['git commit -m "it\'s #3 ok" && ', all],
-    ['gh issue comment 5 --body "say \\"hi\\" #2" && ', all],
-    ["git commit -F- <<'E'\nit's #1\nE\n", all],
-    // The checks of pushes and `gh pr merge` can miss these when a quoted text follows.
-    ["# it's green\n", [rest]],
-    ["git commit -m $'don\\'t x' && ", [rest]],
-    ["echo \\$'a\\' && ", [rest]],
-    ["echo 'a'\\''b c'; ", [rest]],
-  ])("%s", (text, commands) => {
-    for (const command of commands)
-      for (const after of ["", " && echo 'all done'", ' && echo "all done"', ' # "see --help"']) {
-        const r = runHook(
-          "guard-main.mjs",
-          { cwd: project, tool_input: { command: text + command + after } },
-          { PATH: `${dir}:${process.env.PATH}`, FACTORY_HEADLESS: "" },
-        );
-        expect(r.status, text + command + after).toBe(2);
-      }
+    'git commit -m "$(echo "fix #12")" && ',
+    'git commit -m "$(printf "x\\n\\nCloses #5")" && ',
+    'git commit -m "$(echo "fix #12")" -m "body\nmore" && ',
+    'git commit -m "$(printf "it\'s done\\n\\nCloses #5")" && ',
+    'T="$(git log -1 --format="it\'s %s")"\n',
+    'git log | grep "$(echo " #12")"; echo "a\nb"; ',
+    'echo "${x:-"a #b"}" "${x:-it\'s}" ${#x} ${x#y}; ',
+    "echo $((16#ff)) `echo 'a b'`; ",
+    "echo a\\ #b; ",
+    'git commit -m "it\'s #3 ok" && ',
+    'gh issue comment 5 --body "say \\"hi\\" #2" && ',
+    "git commit -F- <<'E'\nit's #1\nE\n",
+    "# it's green\n",
+    "git status # what's left\n",
+    "git commit -m $'don\\'t x' && ",
+    "echo \\$'a\\' && ",
+    "echo 'a'\\''b c'; ",
+  ])("%s", (text) => {
+    for (const command of all)
+      for (const after of ["", " && echo 'all done'", ' && echo "all done"', ' # "see --help"'])
+        expect(guard(text + command + after), text + command + after).toBe(2);
+  });
+
+  it("finds a command that runs inside a quoted text", () => {
+    expect(guard("echo \"it's $(git push origin main)\" 'a b'")).toBe(2);
+    expect(guard('echo "it\'s `gh pr merge 9` ok"')).toBe(2);
+  });
+
+  it.each([
+    "git commit -m \"docs: never git push origin main, it's blocked\" # it's fine",
+    "git commit -m 'fix: gh pr merge 9 waits' && git push origin 7-x",
+    'gh api repos/o/r/pulls -f title="fix: x" -f body="Use \\"gh pr merge 9\\" or `x`; it\'s ok"',
+    'gh issue comment 5 --body "$(printf "it\'s on\\ngit push origin main")"',
+    "git push -u origin 7-x # not yet reviewed",
+    "echo 'open quote",
+    'echo "open $(quote',
+  ])("lets an ordinary command pass: %s", (command) => {
+    expect(guard(command)).toBe(0);
   });
 });
 
