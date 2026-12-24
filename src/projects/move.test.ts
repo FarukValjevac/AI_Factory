@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -116,6 +116,10 @@ describe("moving a project", () => {
   });
 });
 
+/** A preview is known by its process group. */
+const groupOfThisProcess = () =>
+  Number(execFileSync("ps", ["-o", "pgid=", "-p", String(process.pid)], { encoding: "utf8" }));
+
 describe("the commands", () => {
   const cli = (home: string, app: string, ...args: string[]) =>
     spawnSync(process.execPath, [resolve("factory/bin/factory.mjs"), "--project", app, ...args], {
@@ -192,7 +196,7 @@ describe("the commands", () => {
       /the job for #7 runs/,
     ],
     ["state/implementers/a1", () => "1", /1 implementer\(s\) run in a session/],
-    ["runs/preview.json", () => JSON.stringify({ pid: process.pid }), /a preview runs/],
+    ["runs/preview.json", () => JSON.stringify({ pid: groupOfThisProcess() }), /a preview runs/],
   ])("refuse to move while work goes on: %s", (file, text, why) => {
     put(cloud, file, text());
     const r = cli(cloud, checkout("app", "me/app"), "move-out", join(dir, "app.tgz"));
