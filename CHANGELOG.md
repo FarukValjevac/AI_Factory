@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.21.0...v1.0.0) (2026-12-24)
+
+
+### Documentation
+
+* the README says what version 1.0 is ([#504](https://github.com/FarukValjevac/AI_Factory/issues/504)) ([a72d858](https://github.com/FarukValjevac/AI_Factory/commit/a72d858ad542a6ad395d2d8a1cef3385f879f084))
+
 ## [0.21.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.20.0...v0.21.0) (2026-12-23)
 
 
