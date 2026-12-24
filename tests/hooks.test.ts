@@ -1190,6 +1190,15 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
     "git push -u origin claude/totals",
     "git push origin HEAD:claude/totals",
     "git push origin HEAD:refs/heads/claude/totals 2>&1",
+    "git push -u origin \\\n  claude/totals",
+    'git tag -a v1 -m "Generated with Claude Code"',
+    `gh release create v1 --notes "${footer}"`,
+    'git --no-pager commit -m "fix: totals\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
+    'gh pr merge 5 --squash --body "Co-Authored-By: Claude <noreply@anthropic.com>"',
+    'gh issue close 4 --comment "- Generated with Claude Code (https://claude.com/claude-code)"',
+    "gh api repos/me/app/git/refs -f ref=refs/heads/claude/totals -f sha=abc",
+    '# don\'t stop here\ngit commit -m "fix: totals\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
+    "git commit -m \"$(cat <<'EOF'\nfix: it's done\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"",
   ];
   it.each(blocked)("blocks %s", (command) => {
     const r = bash(command);
@@ -1216,17 +1225,31 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
     "git push origin claude/totals:4-totals",
     "git push -u origin 4-totals",
     "git log --grep 'Co-Authored-By: Claude'",
+    'git commit -m "docs: say that git push origin claude/x is refused"',
+    'gh api repos/me/app/issues -f title=Guard -f body="Run git checkout -b claude/x to see it"',
+    "grep -rn 'git push origin claude/x' docs",
+    "cat > /tmp/note.md <<'EOF'\ngit push origin claude/x\nEOF",
+    'git commit -m "fix: totals" && git log -1 | grep -ci "co-authored-by: claude"',
+    "git merge origin/main && grep -F needle a.ts",
   ])("allows %s", (command) => {
     expect(bash(command).status).toBe(0);
   });
 
   it("reads message files, also in the factory's own checkout, where its words stay fine", () => {
     const file = join(mkdtempSync(join(tmpdir(), "msg-")), "m.md");
-    const send = [`git commit -F ${file}`, `gh api repos/me/app/pulls -F body=@${file}`];
+    const send = [
+      `git commit -F ${file}`,
+      `gh api repos/me/app/pulls -F body=@${file}`,
+      `gh api repos/me/app/pulls -f body="$(cat ${file})"`,
+      `gh pr merge 5 --squash --body-file ${file}`,
+      `git commit -F - < ${file}`,
+      `cat ${file} | git commit -F -`,
+    ];
     writeFileSync(file, `Adds the factory job.\n\n${footer}\n`);
     for (const c of send) expect(bash(c, process.cwd()).status).toBe(2);
     writeFileSync(file, "Adds the factory job.\n");
     for (const c of send) expect(bash(c, process.cwd()).status).toBe(0);
+    expect(bash('git commit -m "fix: totals" && grep -F needle a.ts', process.cwd()).status).toBe(0);
   });
 
   it("looks at the current branch when a push names none", () => {
@@ -1234,6 +1257,30 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
     for (const c of ["git push", "git push origin", "git push -u origin HEAD"]) {
       expect(bash(c, onClaude).status).toBe(2);
       expect(bash(c).status).toBe(0);
+      expect(bash(`cd ${onClaude} && ${c}`).status).toBe(2);
+      expect(bash(`cd ${project} && ${c}`, onClaude).status).toBe(0);
+    }
+    for (const c of ["git push origin @", 'git push origin "$(git branch --show-current)"'])
+      expect(bash(c, onClaude).status).toBe(2);
+    expect(bash(`git -C ${onClaude} push -u origin HEAD`).status).toBe(2);
+    expect(bash(`git -C ${project} push`, onClaude).status).toBe(0);
+    for (const c of ["git switch -c 4-totals", "git checkout -b 4-totals", "git branch -m 4-totals"])
+      expect(bash(`${c} && git push -u origin HEAD`, onClaude).status).toBe(0);
+  });
+
+  it("answers fast, whatever the command looks like", () => {
+    const parts = Array.from({ length: 40 }, (_, i) => `"k${i}":"v"`).join(",");
+    for (const c of [
+      `git -C '{${parts}}' push`,
+      `git ${'-c k="v" '.repeat(40)}status`,
+      `git commit -m '${"co-authored-by: ".repeat(9000)}'`,
+      `git commit -m '${"<<EOF\n".repeat(9000)}'`,
+      `git commit -m '${"generated with claude ".repeat(6000)}'`,
+      `git ${"-c a=b ".repeat(20000)}`,
+    ]) {
+      const start = Date.now();
+      expect(bash(c).status).toBe(0);
+      expect(Date.now() - start).toBeLessThan(5000);
     }
   });
 
