@@ -120,8 +120,19 @@ export function telegram(cfg: TelegramConfig) {
 }
 export type Telegram = ReturnType<typeof telegram>;
 
-/** Reads FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID; returns undefined when not configured. */
-export function telegramConfigFromEnv(env = process.env): TelegramConfig | undefined {
+/** A Claude cloud session: its machine pauses when idle, so nothing there can wait for Telegram. */
+export const isCloudSession = (env = process.env) => env.CLAUDE_CODE_REMOTE === "true";
+
+/**
+ * Reads FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID; undefined when not configured. In a cloud session
+ * the bot only sends (src/telegram/alert.ts asks for that with "send"); for everything that waits for an answer it
+ * counts as not configured, so the session asks instead.
+ */
+export function telegramConfigFromEnv(
+  env = process.env,
+  use: "send" | "chat" = "chat",
+): TelegramConfig | undefined {
+  if (use === "chat" && isCloudSession(env)) return undefined;
   const token = env.FACTORY_TELEGRAM_BOT_TOKEN;
   const owner = Number(env.FACTORY_TELEGRAM_OWNER_ID);
   if (!token || !Number.isSafeInteger(owner) || owner <= 0) return undefined;
