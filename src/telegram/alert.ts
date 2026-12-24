@@ -18,7 +18,8 @@ const LONG = 3500;
 export function alertText(project: string, cards: Question[], link?: string, repo?: string): string {
   const t = (s: string) => linkRefs(s, repo);
   const head = `🟡 <b>${escapeHtml(project)}</b> needs your decision`;
-  const foot = link ? `<a href="${link}">Answer in Claude</a>` : "Answer in Claude, in this project.";
+  const where = link ? `<a href="${link}">Answer in Claude</a>` : "Answer in Claude, in this project.";
+  const foot = `${where}\n<i>Replies here in Telegram are not read.</i>`;
   const full = cards.map((c) =>
     [
       `<b>${t(c.title)}</b>`,
