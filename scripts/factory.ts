@@ -112,6 +112,7 @@ import {
   skipAudit,
   latestAudit,
   parseNumbers,
+  pickCard,
   pickFindings,
   readFindings,
   type Visibility,
@@ -416,13 +417,17 @@ function collectFindings(): WeeklyItem[] {
   ];
 }
 
+/** In a cloud session: tells the owner on Telegram that these questions wait for them here (nothing elsewhere). */
+const alertHere = (cards: Card[]) =>
+  cards.length ? alertOwner(projectName(root, register()), cards, projectRepo()) : {};
+
 /** Telegram for a question; without it (or in a cloud session, which only alerts) the session asks: exit code 3. */
 function client(...cards: Card[]) {
   const cfg = telegramConfigFromEnv();
   if (!cfg) {
     out({
       status: "not_configured",
-      ...alertOwner(projectName(root, register()), cards, projectRepo()),
+      ...alertHere(cards),
       hint: isCloudSession()
         ? "Ask the owner in this session"
         : "Set FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID (docs/telegram.md)",
@@ -522,9 +527,11 @@ switch (command) {
         );
         process.exit(2);
       }
+      // Before the question is opened: without Telegram this ends the command.
+      const tg = client(...cards);
       out(
         await decideBatch(home, cards, classes, (cs, timeoutMinutes) =>
-          askOwnerBatch(client(...cs), cs, { timeoutMinutes, repo: projectRepo() }),
+          askOwnerBatch(tg, cs, { timeoutMinutes, repo: projectRepo() }),
         ),
       );
       break;
@@ -849,7 +856,7 @@ switch (command) {
     const tgConfig = telegramConfigFromEnv();
     if (!tgConfig) {
       // The session asks instead (/factory:kickoff) and records each answer with kickoff-answer.
-      out({ status: "not_configured", open });
+      out({ status: "not_configured", ...alertHere(open), open });
       process.exit(3);
     }
     const tg = tgClient(tgConfig);
@@ -1497,7 +1504,9 @@ switch (command) {
     const tgConfig = telegramConfigFromEnv();
     if (!tgConfig) {
       // The session asks instead and records the pick with `audit-pick`.
-      out({ status: "not_configured", ...reported });
+      const findings = readFindings(dir);
+      const alert = findings.length ? alertHere([pickCard(findings, visibility)]) : {};
+      out({ status: "not_configured", ...alert, ...reported });
       process.exit(3);
     }
     const tg = tgClient(tgConfig);
@@ -1603,6 +1612,13 @@ switch (command) {
       out({ status: "running", url: running.url });
       break;
     }
+    if (isCloudSession()) {
+      out({
+        status: "not_available",
+        hint: "A preview runs on the owner's computer: a cloud session has no page to open",
+      });
+      process.exit(5);
+    }
     const card = CardSchema.parse({
       event: "deploy",
       title: `Start a local preview of ${basename(root)}?`,
@@ -1702,6 +1718,10 @@ switch (command) {
     break;
   }
   case "telegram-whoami": {
+    if (isCloudSession()) {
+      console.error("telegram-whoami reads the bot's messages: run it on the computer that sets the bot up");
+      process.exit(2);
+    }
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;
     if (!token) {
       out({ status: "not_configured" });
