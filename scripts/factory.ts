@@ -245,12 +245,16 @@ import {
 } from "../src/learning/failures.js";
 import {
   addNote,
+  approvalCode,
   dueFindings,
   FACTORY_REPO,
   type Finding,
   FINDING_LABEL,
   issueBody,
+  type KnownIssue,
   leftThisWeek,
+  madeThisWeek,
+  MAX_PER_WEEK,
   markHandled,
   ownNotes,
   privateDetails,
@@ -278,7 +282,9 @@ process.on("uncaughtException", (e) => {
     process.exit(3);
   }
   console.error(e?.constructor === Error ? `factory: ${e.message}` : e);
-  if (e?.constructor !== Error && command) addNote(home, { kind: "command_crashed", what: command });
+  // A wrong flag, a file that does not fit or no network are no bugs: those carry a code or a cause.
+  const bug = /^(Type|Reference|Range)Error$/.test(e?.name) && !("code" in e) && !e.cause;
+  if (bug && command) addNote(home, { kind: "command_crashed", what: command });
   process.exit(1);
 });
 
@@ -1417,6 +1423,7 @@ switch (command) {
     const held = pull.state === "open" ? protectionBlocker(pull) : undefined;
     if (held) blockers.push(held);
     if (blockers.length || values["dry-run"]) {
+      if (blockers.length && !values["dry-run"]) addNote(home, { kind: "merge_refused" });
       out({ status: blockers.length ? "refused" : "ready", pr: number, missing: blockers });
       process.exit(blockers.length ? 9 : 0);
     }
@@ -1444,21 +1451,21 @@ switch (command) {
       options: {
         title: { type: "string" },
         "body-file": { type: "string" },
-        approved: { type: "boolean", default: false },
+        approved: { type: "string" },
       },
     });
     const [action, what] = positionals;
     const now = new Date();
     requireHome();
     const due = dueFindings(home, now);
+    const own = ownNotes(home, now);
     if (!action) {
       for (const f of due) console.log(`${f.id}: ${f.title}\n${f.body}\n`);
-      const own = ownNotes(home, now);
       if (own.length)
         console.log(`Own notes, private:\n${own.map((n) => `${n.id}: ${n.text}`).join("\n")}\n`);
       console.log(
         due.length || own.length
-          ? `Next: findings publish <id>, or in own words without anything of the project: findings publish [id] --title <t> --body-file <f>. Not worth it: findings drop <id>. Issues left this week: ${leftThisWeek(home, now)}.`
+          ? `Next: findings publish <id>, or in own words without anything of the project: findings publish <own:id> --title <t> --body-file <f>. Not worth it: findings drop <id>. Issues left this week: ${leftThisWeek(home, now)}.`
           : "Nothing keeps coming back.",
       );
       break;
@@ -1471,41 +1478,46 @@ switch (command) {
       markHandled(home, what, undefined, now);
       break;
     }
-    const written = values.title && values["body-file"];
-    const finding: Finding | undefined = written
-      ? { id: what ?? "own", title: values.title!, body: readFileSync(values["body-file"]!, "utf8") }
-      : due.find((f) => f.id === what);
+    // Only what is still open here, so nothing goes out twice and an id is never a free text.
+    const written = own.some((n) => n.id === what);
+    const finding: Finding | undefined =
+      written && what && values.title && values["body-file"]
+        ? { id: what, title: values.title, body: readFileSync(values["body-file"], "utf8") }
+        : due.find((f) => f.id === what);
     if (action !== "publish" || !finding) {
       console.error(
-        "usage: factory findings [note <text> | drop <id> | publish <id> | publish [id] --title <t> --body-file <f>] [--approved]",
+        "usage: factory findings [note <text> | drop <id> | publish <id> | publish <own:id> --title <t> --body-file <f>] [--approved <code>]",
       );
       process.exit(2);
     }
     if (written) {
-      const details = privateDetails(`${finding.title}\n${finding.body}`, privateNames());
+      const details = privateDetails(`${finding.title}\n${issueBody(finding)}`, privateNames());
       if (details.length) {
         out({ status: "kept_back", because: details });
         process.exit(8);
       }
     }
-    if (!leftThisWeek(home, now)) {
+    const since = new Date(now.getTime() - 7 * 86_400_000).toISOString();
+    const all = `repos/${FACTORY_REPO}/issues`;
+    const week = ghPages<KnownIssue>(`${all}?state=all&since=${since}`);
+    if (!leftThisWeek(home, now) || madeThisWeek(week, now) >= MAX_PER_WEEK) {
       out({ status: "limit", hint: "No more findings this week; it stays here." });
       process.exit(9);
     }
     // A job without a person watching cannot have asked anybody.
-    const approved = values.approved && process.env.FACTORY_HEADLESS !== "1";
+    const approved = values.approved === approvalCode(finding) && process.env.FACTORY_HEADLESS !== "1";
     if (classify(loadHomePolicy(home), "publish_finding").class === "ask" && !approved) {
       out({
         status: "ask_owner",
         repo: FACTORY_REPO,
         title: finding.title,
         body: issueBody(finding),
-        hint: "Show the owner this text; after their yes run it again with --approved.",
+        hint: `Show the owner this text; after their yes run it again with --approved ${approvalCode(finding)}.`,
       });
       process.exit(3);
     }
-    const open = reported(finding.id, openFindings());
-    const number =
+    const open = reported(finding.id, ghPages<KnownIssue>(`${all}?state=open`));
+    const number: number =
       open ??
       (
         JSON.parse(

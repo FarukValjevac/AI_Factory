@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -55,6 +55,7 @@ describe("findings from notes", () => {
     const at = now.toISOString();
     for (const note of [
       { at, kind: "guard_crashed", what: "Secret Shop" },
+      { at, kind: "guard_crashed", what: "secret-shop" },
       {
         at,
         kind: "guard_crashed",
@@ -108,6 +109,18 @@ describe("privateDetails", () => {
     "in ~/projects/x it failed",
     "token ghp_abc was refused",
     "id a1b2c3d4e5f6a1b2c3d4e5f6 failed",
+    "BlueShop hangs",
+    "two blueshops",
+    "key AKIAIOSFODNN7EXAMPLE",
+    "password=hunter2",
+    "cwd:/home/x/project",
+    "[/srv/x/y]",
+    "in ~/clients",
+    "in $HOME/x",
+    "shop.example.ch is down",
+    "customer.internal is down",
+    "localhost:3000 is taken",
+    "fe80::1 is down",
   ])("keeps back: %s", (text) => {
     expect(privateDetails(text, words)).not.toEqual([]);
   });
@@ -115,6 +128,7 @@ describe("privateDetails", () => {
   it.each([
     "A helper that never started keeps its place reserved. `guard-implementers.mjs` waits 3 hours.",
     "See FarukValjevac/AI_Factory: the factory asks root twice, in src/jobs and `package.json`.",
+    "Run /factory:run and/or `npm run check`, e.g. in Node.js 22; it takes 3:10 minutes (99.5 %).",
     "`refused_plan_usage` ends the job; version 1.3.1 did not.",
   ])("lets pass: %s", (text) => {
     expect(privateDetails(text, words)).toEqual([]);
@@ -138,11 +152,13 @@ describe("factory findings", () => {
     );
     writeFileSync(
       join(dir, "gh"),
-      `#!/bin/sh\necho "$*" >> "${dir}/log"\ncase "$*" in *"title="*) echo '{"number":12}';; *) echo '[[]]';; esac\n`,
+      `#!/bin/sh\necho "$*" >> "${dir}/log"\n[ -f "${dir}/offline" ] && exit 1\n` +
+        `case "$*" in *"title="*) echo '{"number":12}';; *) cat "${dir}/issues" 2>/dev/null || echo '[[]]';; esac\n`,
       { mode: 0o755 },
     );
-    const run = (...args: string[]) => {
-      const r = spawnSync(process.execPath, [cli, "--project", project, "findings", ...args], {
+    const run = (...args: string[]) => command({}, "findings", ...args);
+    const command = (env: Record<string, string>, ...args: string[]) => {
+      const r = spawnSync(process.execPath, [cli, "--project", project, ...args], {
         encoding: "utf8",
         timeout: 20_000,
         env: {
@@ -150,13 +166,14 @@ describe("factory findings", () => {
           HOME: dir,
           FACTORY_HOME: home,
           FACTORY_HOMES: join(dir, "h"),
+          ...env,
         },
       });
       return { status: r.status, out: r.stdout, err: r.stderr };
     };
     const posted = () =>
       spawnSync("grep", ["-c", "title=", join(dir, "log")], { encoding: "utf8" }).stdout.trim();
-    return { dir, run, posted };
+    return { dir, project, run, command, posted };
   };
 
   it("publishes one with the owner's consent, once", { timeout: 60_000 }, () => {
@@ -174,11 +191,16 @@ describe("factory findings", () => {
 
   it("asks the owner where that is the setting", { timeout: 60_000 }, () => {
     addNote(home, { kind: "guard_crashed", what: "guard-main" });
-    const { run, posted } = setUp("ask");
-    const asked = run("publish", "guard_crashed:guard-main");
+    const { run, command, posted } = setUp("ask");
+    const publish = ["publish", "guard_crashed:guard-main"];
+    const asked = run(...publish);
     expect(asked.status).toBe(3);
-    expect(JSON.parse(asked.out)).toMatchObject({ status: "ask_owner" });
-    expect(run("publish", "guard_crashed:guard-main", "--approved").status).toBe(0);
+    const code = /--approved (\w+)/.exec((JSON.parse(asked.out) as { hint: string }).hint)![1]!;
+    expect(run(...publish, "--approved", "yes").status).toBe(3);
+    // Nobody watches a headless job: it cannot have asked.
+    expect(command({ FACTORY_HEADLESS: "1" }, "findings", ...publish, "--approved", code).status).toBe(3);
+    expect(posted()).toBe("0");
+    expect(run(...publish, "--approved", code).status).toBe(0);
     expect(posted()).toBe("1");
   });
 
@@ -195,6 +217,47 @@ describe("factory findings", () => {
     writeFileSync(body, "The gate hangs when a check starts a server.");
     expect(run("publish", note!.id, "--title", "The gate hangs", "--body-file", body).status).toBe(0);
     expect(run().out).not.toContain(note!.id);
+    expect(run("publish", note!.id, "--title", "The gate hangs", "--body-file", body).status).toBe(2);
+    expect(run("publish", "blue-shop", "--title", "The gate hangs", "--body-file", body).status).toBe(2);
     expect(posted()).toBe("1");
+  });
+
+  it(
+    "stops at three a week from all projects, links an open one, and keeps it without access",
+    { timeout: 60_000 },
+    () => {
+      addNote(home, { kind: "guard_crashed", what: "guard-main" });
+      const { dir, run, posted } = setUp("fyi");
+      const publish = () => run("publish", "guard_crashed:guard-main");
+      const issue = (number: number, id: string) => ({
+        number,
+        created_at: new Date().toISOString(),
+        body: issueBody({ id, title: "t", body: "b" }),
+      });
+      writeFileSync(join(dir, "offline"), "");
+      expect(publish().status).toBe(1);
+      rmSync(join(dir, "offline"));
+      writeFileSync(join(dir, "issues"), JSON.stringify([[issue(1, "a"), issue(2, "b"), issue(3, "own:1")]]));
+      expect(publish().status).toBe(9);
+      expect(run().out).toContain("guard_crashed:guard-main");
+      writeFileSync(join(dir, "issues"), JSON.stringify([[issue(4, "guard_crashed:guard-main")]]));
+      expect(JSON.parse(publish().out)).toEqual({ status: "already_reported", issue: 4 });
+      expect(posted()).toBe("0");
+    },
+  );
+
+  it("is named when work starts, only when there is something", { timeout: 60_000 }, () => {
+    const { project, command } = setUp("fyi");
+    spawnSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/acme/blue-shop.git"]);
+    const work = () => command({}, "work").out;
+    expect(work()).toBe("No open issues to work on.\n");
+    addNote(home, { kind: "guard_crashed", what: "guard-main" });
+    expect(work()).toContain("1 problem(s) of the factory itself keep coming back");
+  });
+
+  it("does not take a mistyped flag for a crash", { timeout: 60_000 }, () => {
+    const { command } = setUp("fyi");
+    expect(command({}, "gate", "--nope").status).toBe(1);
+    expect(dueFindings(home, new Date())).toEqual([]);
   });
 });

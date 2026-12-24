@@ -1,6 +1,7 @@
 // What held the factory up in a project, so that it can improve itself (#481). Guards, the gate, the merge step and the
 // command line leave notes in the project's home: kind, time and version, nothing of the project. What repeats becomes
 // a finding, written from the fixed texts below, and with the owner's consent an issue in the factory's repository.
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { home as homePaths } from "../projects/home.js";
@@ -39,6 +40,11 @@ const PROBLEMS = {
     times: 3,
     title: () => "The gate takes more than 10 minutes",
     text: "Every task waits for it at least once.",
+  },
+  merge_refused: {
+    times: 10,
+    title: () => "The merge step refuses very often",
+    text: "It is called too early, or it asks for something that the instructions do not mention.",
   },
   review_rounds: {
     times: 2,
@@ -101,8 +107,13 @@ export function readNotes(home: string, now: Date): Note[] {
     });
 }
 
-const readHandled = (home: string): Handled[] =>
-  existsSync(handledFile(home)) ? (JSON.parse(readFileSync(handledFile(home), "utf8")) as Handled[]) : [];
+function readHandled(home: string): Handled[] {
+  try {
+    return JSON.parse(readFileSync(handledFile(home), "utf8")) as Handled[];
+  } catch {
+    return []; // none yet, or damaged: the issues on GitHub still show what was published
+  }
+}
 
 /** Remembers that a finding became an issue, or was dropped: only notes after this count for it again. */
 export function markHandled(home: string, id: string, issue: number | undefined, now: Date): void {
@@ -111,7 +122,7 @@ export function markHandled(home: string, id: string, issue: number | undefined,
   writeFileSync(handledFile(home), JSON.stringify(all, undefined, 2) + "\n");
 }
 
-/** How many more findings may become issues in these seven days. */
+/** How many more findings of this project may become issues in these seven days. */
 export function leftThisWeek(home: string, now: Date): number {
   const recent = readHandled(home).filter((h) => h.issue && now.getTime() - Date.parse(h.at) < 7 * DAY);
   return Math.max(0, MAX_PER_WEEK - recent.length);
@@ -124,7 +135,8 @@ export function dueFindings(home: string, now: Date): Finding[] {
   for (const note of readNotes(home, now)) {
     if (!(note.kind in PROBLEMS)) continue;
     // Names of guards and commands only: anything else in the file did not come from the code.
-    if (note.what !== undefined && !/^[a-z][a-z-]{1,30}$/.test(note.what)) continue;
+    const name = note.kind.startsWith("guard_") ? /^guard-[a-z]{1,20}$/ : /^[a-z][a-z-]{1,20}$/;
+    if (note.what !== undefined && !name.test(note.what)) continue;
     const id = [note.kind, note.what].filter(Boolean).join(":");
     if (handled.some((h) => h.id === id && h.at >= note.at)) continue;
     groups.set(id, [...(groups.get(id) ?? []), note]);
@@ -147,22 +159,53 @@ export function ownNotes(home: string, now: Date): { id: string; text: string }[
     .filter((n) => !handled.has(n.id));
 }
 
+/** In every issue made here; it also finds them again, since GitHub drops labels from people without write access. */
+const MARK = "A fix that changes guards, permissions, decision rules or agents needs the owner's approval.";
+
 export const issueBody = (f: Finding): string =>
-  `${f.body.trim()}\n\n` +
-  "A fix that changes guards, permissions, decision rules or agents needs the owner's approval.\n" +
+  `${f.body.trim()}\n\n${MARK}\n` +
   // Finds the open issue of the same problem; one in own words has no other of its kind.
-  (f.id.startsWith("own") ? "" : `\nFinding: ${f.id}\n`);
+  (f.id.startsWith("own:") ? "" : `\nFinding: ${f.id}\n`);
+
+/** Stands for exactly this text: the owner's yes counts for nothing else. */
+export const approvalCode = (f: Finding): string =>
+  createHash("sha256")
+    .update(`${f.title}\n${issueBody(f)}`)
+    .digest("hex")
+    .slice(0, 12);
+
+export interface KnownIssue {
+  number: number;
+  body: string | null;
+  created_at?: string;
+}
 
 /** The open issue that already reports this finding. */
-export const reported = (id: string, issues: { number: number; body: string | null }[]): number | undefined =>
-  issues.find((i) => i.body?.split(/\r?\n/).includes(`Finding: ${id}`))?.number;
+export const reported = (id: string, open: KnownIssue[]): number | undefined =>
+  open.find((i) => i.body?.split(/\r?\n/).includes(`Finding: ${id}`))?.number;
 
+/** How many findings became issues in these seven days, from all projects together. */
+export const madeThisWeek = (issues: KnownIssue[], now: Date): number =>
+  issues.filter((i) => i.body?.includes(MARK) && now.getTime() - Date.parse(i.created_at ?? "") < 7 * DAY)
+    .length;
+
+const FILE_ENDINGS = "mjs|cjs|js|ts|tsx|json|jsonl|yml|yaml|md|sh|db|log|txt|toml|lock|html|css";
 const LEAKS: [string, RegExp][] = [
-  ["an e-mail address", /[\w.+-]+@[\w-]+\.\w/],
-  ["a link or web address", /\bhttps?:|\bwww\.|\b[\w-]+\.(?:com|net|org|io|dev|app|ai|at|de|eu)\b/i],
-  ["an IP address", /\b\d{1,3}(?:\.\d{1,3}){3}\b/],
-  ["a path", /(?:^|[\s"'`(=])(?:~|\.{1,2})?\/[\w.-]+\/|\b[A-Za-z]:\\/],
-  ["something like a key", /\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{24,}|\b(?:sk|ghp|gho|xox[a-z])[-_]\w+/],
+  ["an e-mail address", /[\w.+-]+@[\w-]+/],
+  // Any dotted name that is neither a file (`gate.ts`) nor a version.
+  [
+    "a link or web address",
+    new RegExp(
+      `https?:|localhost|\\b(?!e\\.g\\b|i\\.e\\b)[\\w-]+(?:\\.[\\w-]+)*\\.(?!(?:${FILE_ENDINGS})\\b)[a-z]{1,}\\b`,
+      "i",
+    ),
+  ],
+  ["an IP address", /\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,}/i],
+  ["a path outside the repository", /~\/|\$\{?[A-Z_]{3,}|(?<![\w.-])\/[\w.-]+\/|\b[A-Za-z]:\\/],
+  [
+    "something like a key",
+    /\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{24,}|\b(?=\w*\d)(?=\w*[A-Z])\w{14,}|\b(?:sk|ghp|gho|xox[a-z])[-_]\w|(?:passw(?:or)?d|secret|token|key)\s*[=:]\s*\S/i,
+  ],
 ];
 
 /** Account and folder names that say nothing about anybody. */
@@ -173,18 +216,15 @@ const COMMON = new Set(["root", "user", "users", "home", "ubuntu", "runner", "no
  * like an address, a path or a key. Strict on purpose: a finding kept back costs less than a detail that got out.
  */
 export function privateDetails(text: string, words: string[]): string[] {
-  const own = new RegExp(FACTORY_REPO, "gi");
-  const rest = text.replace(own, "");
+  const rest = text.replace(new RegExp(FACTORY_REPO, "gi"), "");
   const found = LEAKS.filter(([, pattern]) => pattern.test(rest)).map(([what]) => what);
-  const plain = (s: string) =>
-    s
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, " ")
-      .trim();
-  const all = ` ${plain(rest)} `;
-  const factory = plain(FACTORY_REPO.split("/")[1]!); // the factory itself is no secret here
-  const names = [...new Set(words.map(plain))].filter(
-    (w) => w && w !== factory && !COMMON.has(w) && all.includes(` ${w} `),
+  // `blue-shop` is also Blue Shop, blueshop and blue_shops; a short name counts only as a word of its own.
+  const squeeze = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const all = squeeze(rest);
+  const single = new Set(rest.toLowerCase().split(/[^\p{L}\p{N}]+/u));
+  const factory = squeeze(FACTORY_REPO.split("/")[1]!); // the factory itself is no secret here
+  const names = [...new Set(words.map(squeeze))].filter(
+    (w) => w && w !== factory && !COMMON.has(w) && (w.length > 3 ? all.includes(w) : single.has(w)),
   );
   return [...found, ...(names.length ? [`a name from your projects (${names.join(", ")})`] : [])];
 }
