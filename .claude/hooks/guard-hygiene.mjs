@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse(Bash|Edit|Write|MultiEdit|NotebookEdit): the factory stays invisible in the projects it builds
 // (lesson 42). Blocks (exit 2), in a project but not in the factory's own checkout or a factory home:
-//   - git commit/tag/branch creation and gh pr/issue/repo/release writes whose text (message, title, body, branch
+//   - git commit/tag/branch creation and gh pr/issue/repo/release/api writes whose text (message, title, body, branch
 //     name, or the file a -F/--body-file names) mentions the factory, its roles, notes, cards or the owner's channel;
 //   - Write/Edit of a project file whose new text names the factory itself (a narrow list, so code such as
 //     createFactory passes).
@@ -23,7 +23,12 @@ export const CONTENT_TERMS =
 /** git and gh commands that write text others see in the project. */
 const WRITES_TEXT =
   /\bgit\s+(?:-C\s+\S+\s+)?(?:commit|tag|checkout\s+-[bB]|switch\s+(?:-[cC]|--create)|branch(?!\s+(?:-d|-D|--delete|--list|-l|-a|-r|--show-current|-v)\b))\b|\bgh\s+(?:pr\s+(?:create|edit|comment|review)|issue\s+(?:create|edit|comment)|repo\s+edit|release\s+(?:create|edit))\b/;
-const FILE_ARG = /(^|\s)(?:-F|--file|--body-file|--notes-file)(?:\s+|=)("[^"]*"|'[^']*'|[^\s;&|)]+)/g;
+/** `gh api` writes when it sends fields or a body, unless the call says GET; in a cloud session it is the only way. */
+const API_FIELDS =
+  /\s(?:-[fF]["'\s=\w]|(?:--field|--raw-field|--input)[\s=])|\s(?:-X|--method)[\s=]*["']?(?:POST|PATCH|PUT)\b/i;
+const API_GET = /\s(?:-X|--method)[\s=]*["']?GET\b/i;
+const FILE_ARG =
+  /(^|\s)(?:-F|--file|--body-file|--notes-file|--field|--input)(?:\s+|=)("[^"]*"|'[^']*'|[^\s;&|)]+)/g;
 
 function block(reason) {
   process.stderr.write(
@@ -83,6 +88,9 @@ function checkNote(path, text) {
   process.exit(2);
 }
 
+const writesApi = (cmd) =>
+  (cmd.match(COMMAND) ?? []).some((c) => /\bgh\s+api\b/.test(c) && API_FIELDS.test(c) && !API_GET.test(c));
+
 const tool = input.tool_name;
 if (tool === "Bash") {
   const cmd = expandVariables(String(input.tool_input?.command ?? ""));
@@ -90,14 +98,19 @@ if (tool === "Bash") {
     /^(.*)<<-?\s*(["']?)(\w+)\2([^\n]*)\n([\s\S]*?)\n\s*\3(?=\n|$)/gm,
   ))
     checkNote(/>\s*["']?([^\s"'<>]+\.md)/.exec(before + after)?.[1] ?? "", body);
-  if (!WRITES_TEXT.test(cmd)) process.exit(0);
+  if (!WRITES_TEXT.test(cmd) && !writesApi(cmd)) process.exit(0);
   if (inHome(cwd) || isFactoryRepo(projectRoot(existingDir(cwd)))) process.exit(0);
   // Message files count by their content; their paths (often in a factory home) do not.
   const files = [];
   const text = withoutFileCommands(cmd).replace(FILE_ARG, (written, lead, raw) => {
     const name = raw.replace(/^["']|["']$/g, "");
-    // `gh api -F key=value` is a field, not a file.
-    if (/^\s*-F\s/.test(written) && /^[\w[\]]+=/.test(name) && /\bgh\s+api\b/.test(cmd)) return written;
+    // `gh api -F key=value` is a field; `-F key=@file` sends the file's text.
+    if (/^\s*(?:-F|--field)[\s=]/.test(written) && /^[\w[\]]+=/.test(name) && /\bgh\s+api\b/.test(cmd)) {
+      const file = /^[\w[\]]+=["']?@["']?([^"']+)/.exec(name)?.[1];
+      if (!file) return written;
+      if (file !== "-") files.push(file);
+      return lead;
+    }
     if (name !== "-") files.push(name);
     return lead;
   });
