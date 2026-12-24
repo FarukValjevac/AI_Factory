@@ -12,6 +12,8 @@ import {
   classifyIncoming,
   handOver,
   HELP_TEXT,
+  isSpooled,
+  replaced,
   spoolUpdate,
   loadSaid,
   saveSaid,
@@ -98,7 +100,15 @@ export async function runListen(deps: ListenDeps): Promise<never> {
   console.log("HUB listening");
   // A newer bundle (an update or rebuild) takes over from this hub, so merged fixes reach it without a manual restart.
   const builtAt = existsSync(bin) ? statSync(bin).mtimeMs : undefined;
+  // Another hub took over, for example while this computer slept. It gets every message this one did not confirm.
+  const stopIfReplaced = () => {
+    if (!replaced(dir, new Date())) return;
+    console.log("HUB stopping: another one took over");
+    process.exit(0);
+  };
   for (;;) {
+    // Before the look for a newer bundle: handing over would remove the other hub's heartbeat.
+    stopIfReplaced();
     const newer = newerBin(currentSession(dir), FACTORY_VERSION);
     const next = newer && existsSync(newer) ? newer : undefined;
     if (next || (builtAt !== undefined && existsSync(bin) && statSync(bin).mtimeMs !== builtAt)) {
@@ -121,10 +131,14 @@ export async function runListen(deps: ListenDeps): Promise<never> {
       await sleep(5000);
       continue;
     }
+    stopIfReplaced(); // the poll may have outlasted a sleep
     offset = batch.nextOffset;
     for (const u of batch.updates) {
-      spoolUpdate(dir, u);
       const c = classifyIncoming(u);
+      const again = isSpooled(dir, u);
+      // A voice message counts again: the hub may have died while it was transcribed.
+      if (again && c.kind !== "voice") continue;
+      if (!again) spoolUpdate(dir, u);
       if (c.kind === "prompt") {
         const item = addToInbox(dir, c.text, new Date());
         console.log(`PROMPT ${item.id} ${JSON.stringify(item.text)}`);
