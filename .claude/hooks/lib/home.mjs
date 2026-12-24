@@ -1,7 +1,7 @@
 // The project's factory home for the hooks: the same logic as src/projects/home.ts (a test keeps them in step).
 // FACTORY_HOME if set (headless jobs always set it), else <FACTORY_HOMES or ~/.local/share/ai-factory/projects>/<name>.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
@@ -87,4 +87,39 @@ export function isInside(dir, path) {
   const d = resolve(dir);
   const p = resolve(path);
   return p === d || p.startsWith(`${d}/`);
+}
+
+/** The nearest existing folder of a path (a file may not exist yet). */
+function existingDir(p) {
+  let d = resolve(p);
+  while (!existsSync(d) && dirname(d) !== d) d = dirname(d);
+  return d;
+}
+
+/** Has any project on this machine a factory home? */
+function anyHome(env) {
+  const base = homesBase(env);
+  return existsSync(base) && readdirSync(base).some((name) => existsSync(join(base, name, "activation.yml")));
+}
+
+/**
+ * Do the guards apply to this tool call? The plugin's hooks run in every session, also in projects that never use the
+ * factory: those are left alone. Guarded are headless jobs, the factory's own checkout, and projects with a factory
+ * home (`factory init`). A session outside any repository may work on any project below it: guarded when there is a
+ * home at all. When in doubt (an error), guarded.
+ */
+export function guardsApply(input, env = process.env) {
+  if (env.FACTORY_HEADLESS === "1" || env.FACTORY_HOME) return true;
+  try {
+    const cwd = input?.cwd || env.CLAUDE_PROJECT_DIR || process.cwd();
+    const file = input?.tool_input?.file_path;
+    const dirs = [env.CLAUDE_PROJECT_DIR, cwd, file && dirname(resolve(cwd, String(file)))].filter(Boolean);
+    const roots = [...new Set(dirs.map((dir) => projectRoot(existingDir(dir))))];
+    const uses = (root) =>
+      isFactoryRepo(root) || existsSync(join(factoryHome(root, defaultRegister(env), env), "activation.yml"));
+    if (roots.some(uses)) return true;
+    return !roots.some((root) => existsSync(join(root, ".git"))) && anyHome(env);
+  } catch {
+    return true;
+  }
 }

@@ -10,7 +10,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { expandVariables } from "./lib/command.mjs";
-import { homesBase, isFactoryRepo, isInside, projectRoot } from "./lib/home.mjs";
+import { guardsApply, homesBase, isFactoryRepo, isInside, projectRoot } from "./lib/home.mjs";
 
 /** Words that reveal the factory in commit messages, branch names, PRs and issues. */
 export const COMMAND_TERMS =
@@ -45,6 +45,7 @@ try {
 } catch {
   process.exit(0); // not a tool call this hook can read
 }
+if (!guardsApply(input)) process.exit(0);
 const cwd = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
 /** The nearest existing folder of a path (a file may not exist yet). */
 function existingDir(p) {

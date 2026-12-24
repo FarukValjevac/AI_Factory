@@ -2,8 +2,10 @@
 // PreToolUse(Read|Edit|Write|Bash): block access to .env files and private keys. `.env.example` is allowed.
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
+import { guardsApply } from "./lib/home.mjs";
 
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
+if (!guardsApply(input)) process.exit(0); // a project that does not use the factory
 const isSecret = (name) =>
   (/^\.env(\..+)?$/.test(name) && name !== ".env.example") ||
   /.+\.(pem|key|p12|pfx)$/.test(name) ||

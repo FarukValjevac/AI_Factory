@@ -4,8 +4,10 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
+import { guardsApply } from "./lib/home.mjs";
 
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
+if (!guardsApply(input)) process.exit(0); // a project that does not use the factory
 const file = String(input?.tool_input?.file_path ?? "");
 const root = process.env.CLAUDE_PROJECT_DIR || input?.cwd || process.cwd();
 if (!file) process.exit(0);

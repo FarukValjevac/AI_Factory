@@ -1,21 +1,30 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const hooks = resolve(".claude/hooks");
+/** The factory homes of the test projects: a project without one is left alone by the guards. */
+const homes = mkdtempSync(join(tmpdir(), "homes-"));
 
 function runHook(name: string, input: unknown, env: Record<string, string> = {}) {
   return spawnSync("node", [join(hooks, name)], {
     input: JSON.stringify(input),
     encoding: "utf8",
-    env: { ...process.env, ...env },
+    env: { ...process.env, CLAUDE_PROJECT_DIR: "", FACTORY_HOMES: homes, ...env },
   });
 }
 
-function repoOn(branch: string): string {
+/** What `factory init` leaves behind, as far as the guards care. */
+function giveHome(project: string, base = homes) {
+  mkdirSync(join(base, basename(project)), { recursive: true });
+  writeFileSync(join(base, basename(project), "activation.yml"), "");
+}
+
+function repoOn(branch: string, usesFactory = true): string {
   const dir = mkdtempSync(join(tmpdir(), "factory-hook-"));
+  if (usesFactory) giveHome(dir);
   const git = (...args: string[]) => spawnSync("git", args, { cwd: dir });
   git("init", "-q", "-b", branch);
   git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
@@ -507,12 +516,11 @@ describe("permission-bridge", () => {
 });
 
 describe("guard-hygiene: the factory stays invisible in a project", () => {
-  // A temp project (not the factory's checkout), no factory home in the way.
+  // A temp project (not the factory's checkout).
   const project = repoOn("main");
   const env = {
     CLAUDE_PROJECT_DIR: "",
     FACTORY_HOME: "",
-    FACTORY_HOMES: mkdtempSync(join(tmpdir(), "homes-")),
   };
   const bash = (command: string, cwd = project, extra: Record<string, string> = {}) =>
     runHook("guard-hygiene.mjs", { tool_name: "Bash", cwd, tool_input: { command } }, { ...env, ...extra });
@@ -712,6 +720,72 @@ describe("guard-hygiene: the factory stays invisible in a project", () => {
     expect(r.status).toBe(0);
     expect(bash('git commit -m "feat: factory home"', resolve(".")).status).toBe(0);
     expect(write(resolve("README.md"), "AI Factory").status).toBe(0);
+  });
+});
+
+describe("a project that does not use the factory is left alone", () => {
+  const calls = (project: string): [string, Record<string, unknown>][] => [
+    ["guard-main.mjs", { tool_name: "Bash", tool_input: { command: "git commit -m x" } }],
+    ["guard-main.mjs", { tool_name: "Bash", tool_input: { command: "git push --force origin main" } }],
+    ["guard-secrets.mjs", { tool_name: "Read", tool_input: { file_path: join(project, ".env") } }],
+    ["guard-hygiene.mjs", { tool_name: "Bash", tool_input: { command: 'git commit -m "add factory job"' } }],
+    [
+      "guard-hygiene.mjs",
+      { tool_name: "Write", tool_input: { file_path: join(project, "new/a.md"), content: "decision card" } },
+    ],
+  ];
+  const statuses = (project: string, cwd: string, env: Record<string, string> = {}) =>
+    calls(project).map(([hook, input]) => runHook(hook, { cwd, ...input }, env).status);
+  const all = (status: number) => calls("").map(() => status);
+
+  it("also when other projects on the machine use it, until it gets a factory home", () => {
+    const plain = repoOn("main", false);
+    giveHome("another-project");
+    expect(statuses(plain, plain)).toEqual(all(0));
+    expect(statuses(plain, plain, { CLAUDE_PROJECT_DIR: plain })).toEqual(all(0));
+    giveHome(plain);
+    expect(statuses(plain, plain)).toEqual(all(2));
+  });
+
+  it("is still guarded in a headless job", () => {
+    const plain = repoOn("main", false);
+    expect(statuses(plain, plain, { FACTORY_HEADLESS: "1" })).toEqual(all(2));
+  });
+
+  it("guards a factory project edited from a plain one, but not a loose file", () => {
+    const plain = repoOn("main", false);
+    const read = (file_path: string) =>
+      runHook("guard-secrets.mjs", { cwd: plain, tool_name: "Read", tool_input: { file_path } }).status;
+    expect(read(join(repoOn("main"), ".env"))).toBe(2);
+    expect(read(join(mkdtempSync(join(tmpdir(), "loose-")), ".env"))).toBe(0);
+  });
+
+  it("outside a repository, guards as soon as any project has a home", () => {
+    const outside = mkdtempSync(join(tmpdir(), "outside-"));
+    const base = mkdtempSync(join(tmpdir(), "no-homes-"));
+    const read = () =>
+      runHook(
+        "guard-secrets.mjs",
+        { cwd: outside, tool_name: "Read", tool_input: { file_path: ".env" } },
+        { FACTORY_HOMES: base },
+      ).status;
+    expect(read()).toBe(0);
+    giveHome("app", base);
+    expect(read()).toBe(2);
+  });
+
+  it("does not format its files", () => {
+    const plain = repoOn("main", false);
+    const bin = join(plain, "node_modules", ".bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "prettier"), "#!/bin/sh\ntouch formatted\n", { mode: 0o755 });
+    const edit = () => {
+      runHook("post-edit.mjs", { cwd: plain, tool_input: { file_path: join(plain, "a.md") } });
+      return existsSync(join(plain, "formatted"));
+    };
+    expect(edit()).toBe(false);
+    giveHome(plain);
+    expect(edit()).toBe(true);
   });
 });
 
