@@ -20,8 +20,8 @@ export const JOB_SECRETS = [
   "FACTORY_TELEGRAM_OWNER_ID",
 ];
 
-/** Whether this is a cloud session, and which: a job in the container must not wait on Telegram there either. */
-export const SESSION_VARIABLES = ["CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID"];
+/** In a cloud session, or with Telegram switched off, a job in the container must not wait on Telegram either. */
+export const SESSION_VARIABLES = ["FACTORY_TELEGRAM", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID"];
 
 /** Where the project's factory home is mounted inside the container. */
 export const CONTAINER_HOME = "/home/node/factory-home";

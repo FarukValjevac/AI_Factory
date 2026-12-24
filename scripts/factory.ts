@@ -28,6 +28,7 @@
 //                                             b (default main); exit 0 pass or none, 9 fail
 //   npm run factory -- schedule [install|remove|status]  weekly Coach + Gardener on this machine: `work` and
 //                                             `lead-prompt` start them in the background when the last run is a week old
+//   npm run factory -- telegram off|on|status    switch Telegram off (the setup stays) or on again
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 //   npm run factory -- kickoff [--list]       settle the project's formalities with the owner (Telegram); --list only prints the open ones
 //   npm run factory -- kickoff-answer <id> <answer>  record one kickoff answer given in the session
@@ -101,6 +102,7 @@ import { cleanupHelpers } from "../src/jobs/cleanup.js";
 import { dockerCompose } from "../src/jobs/hygiene.js";
 import { ciRule } from "../src/audit/ci.js";
 import { runSession } from "../src/telegram/session.js";
+import { switchedOff, switchTelegram, telegramOff } from "../src/telegram/switch.js";
 import { ackInbox, ensureSpool, hubAlive, spoolDir, spoolGetUpdates } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadSelfcheck, selfcheck } from "../src/selfcheck/selfcheck.js";
@@ -428,9 +430,11 @@ function client(...cards: Card[]) {
     out({
       status: "not_configured",
       ...alertHere(cards),
-      hint: isCloudSession()
-        ? "Ask the owner in this session"
-        : "Set FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID (docs/telegram.md)",
+      hint: telegramOff()
+        ? "Telegram is switched off: ask the owner in this session"
+        : isCloudSession()
+          ? "Ask the owner in this session"
+          : "Set FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID (docs/telegram.md)",
     });
     process.exit(3);
   }
@@ -1717,6 +1721,30 @@ switch (command) {
     }
     break;
   }
+  case "telegram": {
+    // The off switch (src/telegram/switch.ts)
+    const [to = "status"] = args;
+    if (!["off", "on", "status"].includes(to)) {
+      console.error("usage: factory telegram off|on|status");
+      process.exit(2);
+    }
+    if (to !== "status" && isCloudSession()) {
+      console.error(
+        `The environment's settings decide here: ${to === "off" ? "add" : "remove"} the variable FACTORY_TELEGRAM=off there. It counts from a session's next start.`,
+      );
+      process.exit(2);
+    }
+    if (to !== "status") switchTelegram(to === "off");
+    // This command loaded the file before it changed it, so a switch is read back from the file.
+    const off = to === "status" ? telegramOff() : switchedOff();
+    const configured = process.env.FACTORY_TELEGRAM_BOT_TOKEN && process.env.FACTORY_TELEGRAM_OWNER_ID;
+    out({
+      telegram: off ? "off" : configured ? "on" : "not_configured",
+      ...(to === "off" ? { note: "A running hub stops within half a minute" } : {}),
+      ...(to === "on" ? { note: "The next session you open starts the hub" } : {}),
+    });
+    break;
+  }
   case "telegram-whoami": {
     if (isCloudSession()) {
       console.error("telegram-whoami reads the bot's messages: run it on the computer that sets the bot up");
@@ -1741,7 +1769,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram off|on|status | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
     );
     process.exit(2);
 }

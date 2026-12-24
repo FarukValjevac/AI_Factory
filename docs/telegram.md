@@ -96,6 +96,14 @@ Not covered yet: questions of a headless job (`run-issue`) in a cloud session, s
 Only the factory reads these variables: a project that does not use it sends nothing. When a message could not be sent,
 the question is still asked in the session, and `decide` prints the reason as `alert_error`.
 
+## Switch it off and on
+
+`factory telegram off` switches Telegram off on a computer and `factory telegram on` switches it on again; `status` says which. It sets one line, `FACTORY_TELEGRAM=off`, in `~/.config/ai-factory/.env`. The bots, the token and your ID stay. A running hub stops within half a minute; after `on`, the next session you open starts it again.
+
+In the cloud, add the variable `FACTORY_TELEGRAM=off` to the environment, and remove it to switch Telegram on. For the GitHub workflows, set it as a repository variable.
+
+While it is off, every question is asked in the session, and a headless job that needs an answer pauses. The chat bot (step 2) is separate: it runs only in a session you start with `--channels`.
+
 ## Security
 
 - Allowlist only your own user ID, on both bots. Anyone allowlisted on the chat bot can approve shell commands.
