@@ -146,22 +146,27 @@ describe("guard-main: merges need green checks", () => {
 
 describe("guard-main: merges with gh api need green checks too", () => {
   const MERGE = "gh api -X PUT repos/o/r/pulls/9/merge -f merge_method=squash";
-  /** A gh that answers the three REST reads; check runs and statuses as `gh -q` prints them. */
-  const run = (
-    command: string,
-    runs: string[],
-    statuses: string[] = [],
-    total = runs.length,
-    headless = "",
-  ) => {
+  /** A check run as `gh -q` prints it: id, check suite, result, name. */
+  type Run = [id: number, suite: number, result: string, name: string];
+  const named = (...results: string[]): Run[] => results.map((r, i) => [i + 1, i + 1, r, `check ${i}`]);
+  interface Answers {
+    statuses?: string[];
+    /** Check suite and its workflow. */
+    workflows?: string[];
+    total?: number;
+    headless?: string;
+  }
+  /** A gh that answers the REST reads. */
+  const run = (command: string, runs: Run[], a: Answers = {}) => {
     const dir = mkdtempSync(join(tmpdir(), "gh-api-"));
-    const lines = (l: (string | number)[]) => l.map((x) => `echo ${x}`).join("; ") || ":";
+    const lines = (l: (string | number)[]) => l.map((x) => `echo "${x}"`).join("; ") || ":";
     const gh = [
       "#!/bin/sh",
       'case "$2" in',
       "repos/o/r/pulls/9) echo abc123;;",
-      `repos/o/r/commits/abc123/check-runs*) ${lines([total, ...runs])};;`,
-      `repos/o/r/commits/abc123/status*) ${lines(statuses)};;`,
+      `repos/o/r/actions/runs*abc123*) ${lines(a.workflows ?? [])};;`,
+      `repos/o/r/commits/abc123/check-runs*) ${lines([a.total ?? runs.length, ...runs.map((r) => r.join(" "))])};;`,
+      `repos/o/r/commits/abc123/status*) ${lines(a.statuses ?? [])};;`,
       '*) echo "not found" >&2; exit 1;;',
       "esac",
     ].join("\n");
@@ -169,7 +174,7 @@ describe("guard-main: merges with gh api need green checks too", () => {
     return runHook(
       "guard-main.mjs",
       { cwd: repoOn("7-feature"), tool_input: { command } },
-      { PATH: `${dir}:${process.env.PATH}`, FACTORY_HEADLESS: headless },
+      { PATH: `${dir}:${process.env.PATH}`, FACTORY_HEADLESS: a.headless ?? "" },
     );
   };
 
@@ -183,7 +188,23 @@ describe("guard-main: merges with gh api need green checks too", () => {
     [["skipped"], [], 2],
     [[], [], 2],
   ])("check runs %j and statuses %j: exit %i", (runs, statuses, status) => {
-    expect(run(MERGE, runs, statuses).status).toBe(status);
+    expect(run(MERGE, named(...runs), { statuses }).status).toBe(status);
+  });
+
+  it("counts a check that ran again by its last run, per workflow", () => {
+    const fixed: Run[] = [
+      [7, 2, "success", "Gate"],
+      [5, 1, "failure", "Gate"],
+    ];
+    const broken: Run[] = [
+      [5, 1, "success", "Gate"],
+      [7, 2, "failure", "Gate"],
+    ];
+    const same = { workflows: ["1 77/pull_request", "2 77/pull_request"] };
+    expect(run(MERGE, fixed, same).status).toBe(0);
+    expect(run(MERGE, broken, same).status).toBe(2);
+    expect(run(MERGE, fixed, { workflows: ["1 77/pull_request", "2 88/pull_request"] }).status).toBe(2);
+    expect(run(MERGE, fixed).status).toBe(2); // unknown workflows: every run counts
   });
 
   it.each([
@@ -191,27 +212,40 @@ describe("guard-main: merges with gh api need green checks too", () => {
     "gh api repos/o/r/pulls/9/merge \\\n  -X PUT",
     'git status && gh api "repos/o/r/pulls/9/merge" -X PUT',
     "N=9; gh api -X PUT repos/o/r/pulls/$N/merge",
+    "if GH_TOKEN=x timeout 60 gh api -X PUT repos/o/r/pulls/9/merge; then echo ok; fi",
+    'gh api repos/o/r/pulls/9/merge -f commit_title="a;b" -X PUT',
+    "gh api -X PUT -f commit_message=\"$(cat <<'E'\nfix\nE\n)\" repos/o/r/pulls/9/merge",
+    "gh api -X PUT repos/o/r/pulls/9/ccr/auto_merge",
   ])("sees every way to write it: %s", (command) => {
-    expect(run(command, ["failure"]).stderr).toMatch(/a check failed/);
-    expect(run(command, ["success"]).status).toBe(0);
+    expect(run(command, named("failure")).stderr).toMatch(/a check failed/);
+    expect(run(command, named("success")).status).toBe(0);
   });
 
   it("checks every merge in the command", () => {
-    expect(run(`${MERGE}; gh api -X PUT repos/o/r/pulls/10/merge`, ["success"]).status).toBe(2);
+    expect(run(`${MERGE}; gh api -X PUT repos/o/r/pulls/10/merge`, named("success")).status).toBe(2);
   });
 
-  it("blocks what it cannot read", () => {
-    expect(run("gh api -X PUT repos/o/r/pulls/$N/merge", ["success"]).status).toBe(2);
-    expect(run(MERGE, ["success"], [], 101).stderr).toMatch(/not every check/);
+  it.each([
+    "gh api -X PUT repos/o/r/pulls/$N/merge",
+    "gh api -X PUT repos/o/r/pulls/$(cat n)/merge",
+    "gh api -X PUT \"repos/o/r/pulls/$(gh api repos/o/r/pulls -q '.[0].number')/merge\"",
+    'U=$(gh api repos/o/r/pulls/9 -q .url); gh api -X PUT "$U/merge"',
+  ])("blocks a pull request it cannot read: %s", (command) => {
+    expect(run(command, named("success")).stderr).toMatch(/write it out/);
+  });
+
+  it("blocks when not every check could be read", () => {
+    expect(run(MERGE, named("success"), { total: 101 }).stderr).toMatch(/not every check/);
   });
 
   it("blocks it in headless jobs, which use the factory's merge command", () => {
-    expect(run(MERGE, ["success"], [], 1, "1").status).toBe(2);
+    expect(run(`GH_TOKEN=x ${MERGE}`, named("success"), { headless: "1" }).status).toBe(2);
   });
 
-  it("leaves reads and texts alone", () => {
-    expect(run("gh api repos/o/r/pulls/9/merge", ["failure"]).status).toBe(0);
-    expect(run('echo "use gh api -X PUT repos/o/r/pulls/9/merge"', ["failure"]).status).toBe(0);
+  it("leaves reads, other writes and texts alone", () => {
+    expect(run("gh api repos/o/r/pulls/9/merge", named("failure")).status).toBe(0);
+    expect(run("gh api -X PUT repos/o/r/issues/9/labels -f a=b", named("failure")).status).toBe(0);
+    expect(run('echo "use gh api -X PUT repos/o/r/pulls/9/merge"', named("failure")).status).toBe(0);
   });
 });
 

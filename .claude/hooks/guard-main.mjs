@@ -3,7 +3,7 @@
 // In headless jobs (FACTORY_HEADLESS=1) also block `gh pr merge` into the default branch: a job may merge its
 // task pull requests into its own integration branch, but main is merged by the owner or operator after the job.
 // Everywhere else `gh pr merge` runs only when every GitHub check of that pull request is green. The same goes for a
-// merge with `gh api -X PUT …/pulls/<n>/merge`, the only direct way in a cloud session.
+// merge (or an auto-merge) with `gh api -X PUT`, the direct way in a cloud session.
 // Exit code 2 blocks the tool call and shows stderr to the agent.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -127,27 +127,38 @@ if (merge && !/(^|\s)(--help|-h|--disable-auto)\b/.test(merge[1])) {
 }
 /** Why the pull request at this REST path (repos/<owner>/<repo>/pulls/<n>) may not be merged; undefined when it may. */
 function apiMergeBlocked(path) {
-  if (process.env.FACTORY_HEADLESS === "1") return "a job merges only with the factory's merge command";
-  if (path.includes("$")) return "write the pull request and repository out, without variables";
-  const gh = (...a) =>
-    execFileSync("gh", ["api", ...a], {
+  const repo = path.split("/pulls/")[0];
+  const lines = (api, q) =>
+    execFileSync("gh", ["api", api, "-q", q], {
       cwd: startDir,
       encoding: "utf8",
       timeout: 30_000,
       stdio: "pipe",
-    }).trim();
-  try {
-    const commit = `${path.split("/pulls/")[0]}/commits/${gh(path, "-q", ".head.sha")}`;
-    const [total, ...runs] = gh(
-      `${commit}/check-runs?per_page=100`,
-      "-q",
-      '.total_count, (.check_runs[] | if .status == "completed" then .conclusion else "pending" end)',
-    ).split("\n");
-    if (Number(total) !== runs.length) return "not every check could be read";
-    const statuses = gh(`${commit}/status?per_page=100`, "-q", ".statuses[].state")
+    })
       .split("\n")
       .filter(Boolean);
-    const results = [...runs, ...statuses];
+  try {
+    const [sha] = lines(path, ".head.sha");
+    // A check that ran again on the same commit counts once, by its last run. Two workflows can name a check alike.
+    const workflows = new Map(
+      lines(
+        `${repo}/actions/runs?head_sha=${sha}&per_page=100`,
+        '.workflow_runs[] | "\\(.check_suite_id) \\(.workflow_id)/\\(.event)"',
+      ).map((l) => l.split(" ")),
+    );
+    const [total, ...runs] = lines(
+      `${repo}/commits/${sha}/check-runs?per_page=100`,
+      '.total_count, (.check_runs[] | "\\(.id) \\(.check_suite.id) \\(if .status == "completed" then .conclusion else "pending" end) \\(.name)")',
+    );
+    if (Number(total) !== runs.length) return "not every check could be read";
+    const last = new Map();
+    for (const run of runs) {
+      const [, id, suite, result, name] = /^(\d+) (\S+) (\S+) (.*)$/.exec(run);
+      const key = `${workflows.get(suite) ?? suite} ${name}`;
+      if (!(last.get(key)?.id > Number(id))) last.set(key, { id: Number(id), result });
+    }
+    const statuses = lines(`${repo}/commits/${sha}/status?per_page=100`, ".statuses[].state");
+    const results = [...[...last.values()].map((r) => r.result), ...statuses];
     if (results.some((r) => !/^(success|neutral|skipped|pending)$/.test(r))) return "a check failed";
     if (results.includes("pending")) return "its checks are still running";
     return results.includes("success") ? undefined : "no check has passed on its last commit";
@@ -159,13 +170,19 @@ function apiMergeBlocked(path) {
     );
   }
 }
-const apiCalls = command
-  .replace(/\\\n/g, " ")
-  .matchAll(/(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*gh\s+api\b([^;&|\n]*)/g);
-for (const [, args] of apiCalls) {
-  const path = /(?:^|[\s"'/])(repos\/[^\s"']+\/pulls\/[^\s"'/]+)\/merge(?=["'\s?)]|$)/.exec(args)?.[1];
-  if (!path || !/\s(?:-X|--method)[\s=]*["']?PUT\b/i.test(args)) continue;
-  const why = apiMergeBlocked(path);
+// Anywhere in the command, behind any prefix. A merge whose pull request is not written out is blocked, not skipped.
+const api = command.replace(/\\\n/g, " ");
+if (/\bgh\s+api\b/.test(api) && /\s(?:-X|--method)[\s=]*["']?PUT\b/i.test(api)) {
+  const merges = api.match(/\/(?:auto_)?merge(?![\w/.-])/g) ?? [];
+  const paths = [
+    ...api.matchAll(/(repos\/[^\s"'/$`]+\/[^\s"'/$`]+\/pulls\/\d+)\/(?:ccr\/auto_)?merge(?![\w/.-])/g),
+  ].map((m) => m[1]);
+  let why;
+  if (merges.length && process.env.FACTORY_HEADLESS === "1")
+    why = "a job merges only with the factory's merge command";
+  else if (paths.length < merges.length)
+    why = "write it out as repos/<owner>/<repo>/pulls/<number>/merge, without variables or $(...)";
+  else for (const path of paths) why ??= apiMergeBlocked(path);
   if (why) {
     process.stderr.write(
       `Blocked: no merge before every GitHub check is green (${why}). Merge in a separate command once they are.\n`,

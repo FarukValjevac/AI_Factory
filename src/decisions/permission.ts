@@ -15,11 +15,8 @@ export function eventFor(req: PermissionRequest, tmpdir = process.env.TMPDIR): s
     const recursiveRm = /\brm\s+-[a-z]*[rR][a-z]*\b/i.test(cmd);
     if (/\b(git\s+clean|drop\s+(table|database)|truncate\s+table)\b/i.test(cmd)) return "delete_data";
     if (recursiveRm && !onlyTempTargets(cmd, tmpdir)) return "delete_data";
-    if (
-      /\bgit\s+push\b.*\b(main|master)\b|\bgh\s+pr\s+merge\b|\bgh\s+api\b.*\/pulls\/[^\s/]+\/merge\b/.test(
-        cmd,
-      )
-    )
+    if (/\bgit\s+push\b.*\b(main|master)\b|\bgh\s+pr\s+merge\b/.test(cmd)) return "merge_to_main";
+    if (/\bgh\s+api\b[\s\S]*\/(auto_)?merge\b/.test(cmd) && /\s(-X|--method)[\s=]*["']?PUT\b/i.test(cmd))
       return "merge_to_main";
     if (/\b(npm|pnpm|yarn)\s+(install|i|add)\s+(?!-)[^\s]|\bpip\s+install\b|\bcargo\s+add\b/.test(cmd))
       return "new_dependency";
