@@ -5,8 +5,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -805,6 +807,63 @@ describe("guard-implementers", () => {
     const r = start(root, "t2");
     expect(r.status).toBe(2);
     expect(r.stderr).toMatch(/isolation: "worktree"/);
+  });
+
+  const started = (root: string, agentId: string, type = "factory:implementer") =>
+    runHook(
+      "guard-implementers.mjs",
+      { hook_event_name: "SubagentStart", agent_id: agentId, agent_type: type },
+      { CLAUDE_PROJECT_DIR: root, FACTORY_HOME: root },
+    );
+  /** As if every slot had been taken `minutes` ago. */
+  const later = (root: string, minutes: number) => {
+    const slots = join(root, "state", "implementers");
+    const then = new Date(Date.now() - minutes * 60_000);
+    for (const f of readdirSync(slots)) utimesSync(join(slots, f), then, then);
+  };
+
+  it("frees the slot of an implementer that never started after a few minutes", () => {
+    const root = project(1);
+    start(root, "refused");
+    later(root, 4);
+    expect(start(root, "t2").status).toBe(2);
+    later(root, 6);
+    expect(start(root, "t2").status).toBe(0);
+  });
+
+  it("keeps the slot of a started implementer, also when its call ends only with it", () => {
+    const root = project(1);
+    start(root, "t1");
+    started(root, "a1");
+    later(root, 60);
+    expect(start(root, "t2").status).toBe(2);
+    stopped(root, "a1");
+    expect(start(root, "t2").status).toBe(0);
+  });
+
+  it("counts an implementer once, whichever event comes first", () => {
+    const root = project(2);
+    start(root, "t1");
+    started(root, "a1");
+    launched(root, "t1", "a1");
+    start(root, "t2", "worktree");
+    launched(root, "t2", "a2");
+    started(root, "a2");
+    expect(readdirSync(join(root, "state", "implementers")).sort()).toEqual(["a1", "a2"]);
+  });
+
+  it("counts one that started after a long wait for a permission", () => {
+    const root = project(1);
+    start(root, "t1");
+    later(root, 6);
+    started(root, "a1");
+    expect(start(root, "t2").status).toBe(2);
+  });
+
+  it("takes no slot for the start of another subagent", () => {
+    const root = project(1);
+    started(root, "r1", "factory:reviewer");
+    expect(start(root, "t1").status).toBe(0);
   });
 
   it("ignores other subagents", () => {

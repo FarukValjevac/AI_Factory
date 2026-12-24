@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { movedAway, moveIn, moveOut } from "./move.js";
+import { movedAway, moveIn, moveOut, runningHelpers } from "./move.js";
 
 const now = new Date("2026-12-24T14:00:00Z");
 let dir: string;
@@ -202,5 +202,15 @@ describe("the commands", () => {
     const r = cli(cloud, checkout("app", "me/app"), "move-out", join(dir, "app.tgz"));
     expect(r.stderr).toMatch(why);
     expect(existsSync(join(dir, "app.tgz"))).toBe(false);
+  });
+});
+
+describe("runningHelpers", () => {
+  it("does not count a reserved place that nobody took after 5 minutes", () => {
+    const h = mkdtempSync(join(tmpdir(), "helpers-"));
+    mkdirSync(join(h, "state", "implementers"), { recursive: true });
+    for (const f of ["pending-t1", "a1"]) writeFileSync(join(h, "state", "implementers", f), "");
+    const after = (minutes: number) => runningHelpers(h, new Date(Date.now() + minutes * 60_000));
+    expect([after(1), after(6), after(200)]).toEqual([2, 1, 0]);
   });
 });
