@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1](https://github.com/FarukValjevac/AI_Factory/compare/v1.0.0...v1.0.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* the guards leave projects alone that do not use the factory ([#515](https://github.com/FarukValjevac/AI_Factory/issues/515)) ([9ce397e](https://github.com/FarukValjevac/AI_Factory/commit/9ce397ee5203dd6096917e7ec6b2264e4d6e670c))
+* the hygiene guard checks text sent with gh api ([#512](https://github.com/FarukValjevac/AI_Factory/issues/512)) ([8be2793](https://github.com/FarukValjevac/AI_Factory/commit/8be2793bd7a3d771505ef484da5e4fdc77e04f70))
+
 ## [1.0.0](https://github.com/FarukValjevac/AI_Factory/compare/v0.21.0...v1.0.0) (2026-12-24)
 
 
