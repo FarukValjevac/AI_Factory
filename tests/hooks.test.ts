@@ -330,6 +330,15 @@ describe("guard-main: no text before a command hides it", () => {
     "git commit -m $'don\\'t x' && ",
     "echo \\$'a\\' && ",
     "echo 'a'\\''b c'; ",
+    "D=`date +%F # today`; echo it\\'s $D; ",
+    "echo `echo it\\\\'s # it's`; ",
+    "echo it\\'s\u00a0#5; ",
+    "echo \"${T%'\"'}\" '5\" # a'; ",
+    'echo "${T/a/\'"\'}"; ',
+    "(cd a && ls)# it's\n",
+    'x="$(case a in a) echo "it\'s";; esac)"; ',
+    'x="$(case a in (a) echo "it\'s";; b) echo case; esac)"; ',
+    'x="$(case a in esac)"; ',
   ])("%s", (text) => {
     for (const command of all)
       for (const after of ["", " && echo 'all done'", ' && echo "all done"', ' # "see --help"'])
