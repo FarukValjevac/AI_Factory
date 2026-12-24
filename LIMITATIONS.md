@@ -6,6 +6,7 @@ What the AI Factory cannot do yet, stated plainly. Where it is going is in [ROAD
 
 - **Parallel jobs are untested.** The factory has built one project at a time, with one job running at a time. A queue, a scheduler and container workers exist and are tested in CI, but have not yet run real jobs in parallel.
 - **One machine.** Everything runs on one machine, usually the owner's own computer, and nothing runs while it is off. The runner image and the SSH server backend are built and tested in CI, but neither has worked a real job yet: the owner does not use a server today ([#237](https://github.com/FarukValjevac/AI_Factory/issues/237), [#240](https://github.com/FarukValjevac/AI_Factory/issues/240) say how to run the tests).
+- **Cloud sessions are prepared, not proven.** The factory's data can live in a private repository so that Claude Code cloud sessions share it ([docs/cloud-sessions.md](docs/cloud-sessions.md)), but no full job has run that way yet, and Telegram and hidden acceptance scenarios are not available there.
 - **Decisions are delegated by hand.** A project can hand kinds of decisions to the factory and several open cards arrive as one message ([docs/decision-policies.md](docs/decision-policies.md)), but the kickoff still sends one card per question and nothing suggests what to delegate yet.
 
 ## Evidence

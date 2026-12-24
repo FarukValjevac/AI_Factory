@@ -227,6 +227,8 @@ Every agent the factory ever made is kept in the library and never deleted: revi
 - `npm run factory -- db summary` prints, per project, queued, running and finished jobs, total cost and decisions: the data for a cross-project dashboard.
 - **Backup:** `npm run factory -- db backup ~/backups/factory-$(date +%F).db` writes a consistent copy while jobs run (SQLite `VACUUM INTO`; it refuses to overwrite a file). With the `sqlite3` tool, `sqlite3 ~/.local/share/ai-factory/factory.db ".backup ~/backups/factory.db"` does the same. To restore, stop the factory and copy the backup over `factory.db`.
 
+**In Claude Code cloud sessions** 🚧 the data sync is tested, a full job there not yet: keep the homes in a private git repository, so sessions on temporary machines share them and nothing needs your computer. `factory data init` marks the clone, `factory data sync` saves it, and a hook does that after every turn: [cloud-sessions.md](cloud-sessions.md).
+
 **Job queue** ✅: `npm run factory -- queue add <issue> [--priority n]` queues an issue of this project in the state database (higher priority first, default 0); `queue list` shows queued and running jobs, next first. The scheduler never runs two jobs on the same repository, and among equal priority it serves the product with the fewest running and recently started jobs first, so one busy product cannot starve the others. `queue simulate` replays 100 products on plain timing: results in [queue-simulation.md](queue-simulation.md).
 
 **Previews** ✅: `npm run factory -- preview` starts the built app on this machine after you approve a `deploy` card, from the `preview` setting in the home's `activation.yml`; `preview --stop` tears it down. Setup and where previews could run next: [previews.md](previews.md).

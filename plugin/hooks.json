@@ -7,6 +7,11 @@
           {
             "type": "command",
             "command": "node -e 'require(\"node:sqlite\")' 2>/dev/null || echo '{\"systemMessage\":\"AI Factory needs Node.js 22.13 or newer, and this session cannot find it: the safety guards are NOT running. Install it from https://nodejs.org, then restart the session.\"}'"
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/sync-data.mjs\"",
+            "timeout": 100
           }
         ]
       }
@@ -105,6 +110,17 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/guard-implementers.mjs\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/sync-data.mjs\"",
+            "timeout": 100
           }
         ]
       }

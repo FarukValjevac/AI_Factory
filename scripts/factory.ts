@@ -97,6 +97,7 @@ import { ciRule } from "../src/audit/ci.js";
 import { runSession } from "../src/telegram/session.js";
 import { ackInbox, ensureSpool, hubAlive, spoolDir, spoolGetUpdates } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
+//   npm run factory -- data [init|sync]       keep the homes in a private git repository (docs/cloud-sessions.md)
 import { loadSelfcheck, selfcheck } from "../src/selfcheck/selfcheck.js";
 
 import {
@@ -177,6 +178,7 @@ import {
   stateDb,
 } from "../src/projects/home.js";
 import { backupState, importHome, openState, summary } from "../src/state/db.js";
+import { dataDir, initData, syncData } from "../src/state/data.js";
 import { enqueue, listQueue } from "../src/queue/queue.js";
 import { simulationReport } from "../src/queue/simulate.js";
 import { localBackend, sshBackend } from "../src/workers/backend.js";
@@ -730,6 +732,8 @@ switch (command) {
     } catch (e) {
       console.error(`warning: state database not updated: ${(e as Error).message}`);
     }
+    const saved = syncData(dataDir());
+    if (saved.status === "failed") console.error(`warning: factory data not saved: ${saved.detail}`);
     out({ ...result, ...(acceptance ? { acceptance } : {}) });
     process.exit(jobExitCode(result.status));
     break;
@@ -1593,6 +1597,27 @@ switch (command) {
     out({ status: "started", url: state.url, log: state.log });
     break;
   }
+  case "data": {
+    // The homes in a private git repository (docs/cloud-sessions.md): `init` marks the clone, `sync` commits and pushes.
+    const dir = dataDir();
+    if (args[0] === "init") {
+      const repo = remoteRepo(dir);
+      const r = spawnSync("gh", ["api", `repos/${repo}`, "--jq", ".private"], { encoding: "utf8" });
+      if (!repo || r.stdout?.trim() !== "true")
+        throw new Error(
+          `${dir} must be a clone of a private GitHub repository (checked with gh): it will hold notes about your projects`,
+        );
+      out({ data: dir, repo, created: initData(dir) });
+    } else if (args[0] === "sync") {
+      const r = syncData(dir, { ifChanged: args.includes("--if-changed") });
+      out(r);
+      if (r.status === "failed") process.exit(1);
+    } else {
+      console.error("usage: factory data init | sync [--if-changed]");
+      process.exit(2);
+    }
+    break;
+  }
   case "db": {
     // The state database: `migrate` imports the homes' files, `summary` is the cross-project view, `backup <file>`.
     const action = args[0] ?? "summary";
@@ -1690,7 +1715,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | data init|sync | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
     );
     process.exit(2);
 }
