@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.1.0...v1.2.0) (2026-12-24)
+
+
+### Features
+
+* cloud sessions alert the owner on Telegram with a link to answer ([#519](https://github.com/FarukValjevac/AI_Factory/issues/519)) ([a3aa64c](https://github.com/FarukValjevac/AI_Factory/commit/a3aa64ce4177f1cef1716baef9982e73a8d86a98))
+
 ## [1.1.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.0.1...v1.1.0) (2026-12-24)
 
 
