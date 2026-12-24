@@ -14,22 +14,13 @@ import { guardsApply } from "./lib/home.mjs";
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
 if (!guardsApply(input)) process.exit(0); // a project that does not use the factory
 const typed = String(input?.tool_input?.command ?? "");
+const shell = /\b(?:(?:ba|z|da)?sh|eval)\b/.test(typed);
+const withoutHeredocs = typed.replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3");
+const dropText = (q) => (/\s/.test(q) && !/\$\(|`/.test(q) ? '"text"' : q);
 // Texts are no commands: drop here-documents and quoted text with spaces (messages, pull request bodies), unless a
 // shell gets them to run.
 const command = expandVariables(
-  /\b(?:(?:ba|z|da)?sh|eval)\b/.test(typed)
-    ? typed
-    : typed
-        .replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3")
-        .replace(
-          /\\[\s\S]|\$?'(?:(?<=\$')(?:\\[\s\S]|[^'\\])*|[^']*)'|"(?:\\[\s\S]|[^"\\])*"|(?<=^|[\s;&|(])#[^\n]*/g,
-          (q) =>
-            q[0] === "#"
-              ? q.replace(/["'`]/g, "") // a comment's apostrophe opens no quote; its text stays, in case it is none
-              : q[0] !== "\\" && /\s/.test(q) && !/\$\(|(?<!\\)`/.test(q)
-                ? '"text"'
-                : q,
-        ),
+  shell ? typed : withoutHeredocs.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g, dropText),
 );
 const cwd = input?.cwd || process.cwd();
 /** The folder a leading `cd <dir>` moves to (after plain assignments); without `&&` a failed cd stays here. */
@@ -185,19 +176,30 @@ function apiMergeBlocked(path) {
   }
 }
 // Anywhere in the command, behind any prefix. A merge whose pull request is not written out is blocked, not skipped.
-const api = command.replace(/\\\n/g, " ");
-if (/\bgh\s+api\b/.test(api) && /\s(?:-X|--method)[\s=]*["']?PUT\b/i.test(api)) {
+// No single reading gets every quote right (an apostrophe in a comment, \' or $'…'), so a second one that knows
+// comments and escapes looks too, and either can block.
+const second = expandVariables(
+  shell
+    ? typed
+    : withoutHeredocs.replace(
+        /\\[\s\S]|\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|(?<=^|[\s;&|(])#[^\n]*/g,
+        (q) => (q[0] === "#" ? q.replace(/["'`]/g, "") : q[0] === "\\" ? q : dropText(q)),
+      ),
+);
+for (const reading of new Set([command, second])) {
+  const api = reading.replace(/\\\n/g, " ");
+  if (!/\bgh\s+api\b/.test(api) || !/\s(?:-X|--method)[\s=]*["']?PUT\b/i.test(api)) continue;
   const merges = api.match(/\/(?:auto_)?merge(?![\w/.-])/g) ?? [];
+  if (!merges.length) continue;
   const paths = [
     ...api.matchAll(/(repos\/[^\s"'/$`{]+\/[^\s"'/$`{]+\/pulls\/\d+)\/(?:ccr\/auto_)?merge(?![\w/.-])/g),
   ].map((m) => m[1]);
   let why;
-  if (merges.length && process.env.FACTORY_HEADLESS === "1")
-    why = "a job merges only with the factory's merge command";
-  else if (merges.length && isPush) why = "the push starts new checks: merge in a later command";
+  if (process.env.FACTORY_HEADLESS === "1") why = "a job merges only with the factory's merge command";
+  else if (isPush) why = "the push starts new checks: merge in a later command";
   else if (paths.length < merges.length)
     why = "write it out as repos/<owner>/<repo>/pulls/<number>/merge, without variables, {owner} or $(...)";
-  else for (const path of paths) why ??= apiMergeBlocked(path);
+  else for (const path of new Set(paths)) why ??= apiMergeBlocked(path);
   if (why) {
     process.stderr.write(
       `Blocked: no merge before every GitHub check is green (${why}). Merge in a separate command once they are.\n`,
