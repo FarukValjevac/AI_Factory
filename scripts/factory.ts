@@ -12,6 +12,8 @@
 //   npm run factory -- run-issue <n> [--no-accept]  headless job: issue → PR within budgets, then the final
 //                                             acceptance and merge card (#254); exit 0 done, 5 paused,
 //                                             6 needs_kickoff or needs_audit, 7 incomplete (no final PR), 1 otherwise
+//   npm run factory -- wait-job <n> [--stop]  beside a job that waits for a usage reset: starts it again then (run-issue
+//                                             starts this itself); --stop: the job does not go on
 //   npm run factory -- coach [--days 7] [--dry-run]  weekly Agent Coach: failures → PRs (never merged) + digest
 //   npm run factory -- garden [--dry-run]     weekly Context Gardener: stale/duplicate/ablated context → one PR + digest
 //   npm run factory -- selfcheck              do the project's checks catch planted defects? (selfcheck.yml in the home);
@@ -103,6 +105,7 @@ import {
 } from "../src/telegram/client.js";
 import { cleanupHelpers } from "../src/jobs/cleanup.js";
 import { headlessProblem } from "../src/jobs/cloud.js";
+import { abandoned, clearWaiting, readWaiting, runningJob, waitForJob } from "../src/jobs/waiting.js";
 import { dockerCompose } from "../src/jobs/hygiene.js";
 import { ciRule } from "../src/audit/ci.js";
 import { runSession } from "../src/telegram/session.js";
@@ -321,6 +324,9 @@ if (command === "work" || command === "lead-prompt") {
     );
   if (!process.env.FACTORY_HEADLESS) startWeeklyRun();
 }
+// Jobs that wait for a usage reset lost their process, e.g. in a restart of the computer.
+if (/^(work|lead-prompt|session-listen|listen)$/.test(command ?? "") && !process.env.FACTORY_HEADLESS)
+  for (const h of existsSync(homesBase()) ? readdirSync(homesBase()) : []) startWaiting(join(homesBase(), h));
 
 /** The home's config, or a clear stop when `factory init` has not run for this project. */
 function requireHome(): string {
@@ -433,6 +439,21 @@ function startWeeklyRun(): void {
     stdio: ["ignore", log, log],
   }).unref();
   closeSync(log);
+}
+
+/** Starts a waiting process for each job in this home that waits for a usage reset and has none. */
+function startWaiting(of: string): void {
+  if (headlessProblem() || movedAway(of)) return;
+  for (const job of abandoned(of, new Date())) {
+    const log = openSync(join(homePaths.state(of), "waiting", `${job.issue}.log`), "a", 0o600);
+    spawn(process.execPath, [cliPath(), "--project", job.root, "wait-job", String(job.issue)], {
+      cwd: homePaths.state(of),
+      env: { ...process.env, FACTORY_HOME: of, CLAUDE_PROJECT_DIR: undefined },
+      detached: true,
+      stdio: ["ignore", log, log],
+    }).unref();
+    closeSync(log);
+  }
 }
 
 /** The Coach's input: failed evals, red CI, review blockers and owner overrides of the last `days` days. */
@@ -724,6 +745,7 @@ switch (command) {
     const openKickoff = openQuestions(home, loadQuestions(home, cliFactoryDir())).map((q) => q.id);
     const needsAudit = !openKickoff.length && auditPending();
     if (openKickoff.length || needsAudit) {
+      clearWaiting(home, n); // the owner starts it again after the kickoff: no message every half hour
       const text = needsAudit
         ? `Job #${n} not started: the audit of the existing code has not finished. Run \`factory audit --project ${root}\` (or \`audit --skip\`), then start the job again.`
         : `Job #${n} not started: the kickoff is not complete (open: ${openKickoff.join(", ")}). Run \`factory kickoff --project ${root}\`, then start the job again.`;
@@ -738,8 +760,19 @@ switch (command) {
       title: string;
       body: string | null;
       html_url: string;
+      state?: string;
       author_association?: string;
     };
+    if (runningJob(home, n)) {
+      console.error(`Job #${n} not started: it is running already.`);
+      out({ issue: n, status: "already_running" });
+      process.exit(1);
+    }
+    if (raw.state === "closed" && readWaiting(home, n)) {
+      clearWaiting(home, n);
+      out({ issue: n, status: "closed", summary: "Closed while it waited for the usage reset." });
+      break;
+    }
     if (!trustedAuthor(raw.author_association)) {
       console.error(
         `Job #${n} not started: its author is not the owner or a collaborator (${raw.author_association ?? "unknown"}). Copy the request into an issue of your own.`,
@@ -791,9 +824,14 @@ switch (command) {
       { root, home, pluginDir: factoryRoot(), cli: cliPath(), agents, orchestrator: activation.orchestrator },
       { number: raw.number, title: raw.title, body: raw.body ?? "", url: raw.html_url },
       activation.budgets,
-      systemJobDeps(ctx),
+      {
+        ...systemJobDeps(ctx),
+        // A machine of GitHub Actions is gone after the job: nothing could go on there.
+        ...(process.env.CI ? {} : { waits: { options: args.slice(1) } }),
+      },
       activation.jobs.extra_allowed_tools,
     );
+    if (process.env.FACTORY_WAITER !== "1") startWaiting(home);
     // Final acceptance (#254): check the job's pull request on a fresh copy and get the merge decided.
     let acceptance: Acceptance | undefined;
     const prNumber = Number(/\/pull\/(\d+)/.exec(result.pullRequest ?? "")?.[1]);
@@ -809,6 +847,7 @@ switch (command) {
       tg &&
       result.status !== "done" &&
       result.status !== "paused" &&
+      result.status !== "waiting_usage" &&
       !result.status.startsWith("refused_")
     ) {
       const hint = result.costUsd === 0 ? " Cost $0: likely the Claude usage limit; send /usage." : "";
@@ -829,6 +868,34 @@ switch (command) {
     }
     out({ ...result, ...(acceptance ? { acceptance } : {}) });
     process.exit(jobExitCode(result.status));
+    break;
+  }
+  case "wait-job": {
+    // Beside a job that waits for a usage reset: starts it again at its time. `--stop`: the job does not go on.
+    const n = Number(args[0]);
+    if (!Number.isInteger(n) || n <= 0) {
+      console.error("usage: factory wait-job <issue-number> [--stop]");
+      process.exit(2);
+    }
+    if (args.includes("--stop")) {
+      const was = readWaiting(home, n);
+      clearWaiting(home, n);
+      out({ issue: n, status: was ? "stopped" : "not_waiting" });
+      break;
+    }
+    await waitForJob(home, n, {
+      now: () => new Date(),
+      sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+      run: (job) => {
+        // An update may have replaced this version; the next session starts the wait again with the new one.
+        if (!existsSync(cliPath())) process.exit(1);
+        spawnSync(
+          process.execPath,
+          [cliPath(), "--project", job.root, "run-issue", String(n), ...(job.options ?? [])],
+          { cwd: job.root, env: { ...process.env, FACTORY_WAITER: "1" }, stdio: "inherit" },
+        );
+      },
+    });
     break;
   }
   case "permission": {
@@ -1204,6 +1271,11 @@ switch (command) {
       pulls,
       (n) => {
         const dir = join(homePaths.jobs(home), String(n));
+        if (readWaiting(home, n) || runningJob(home, n))
+          return {
+            files: [],
+            waiting: "a headless job works on it or goes on by itself after the usage reset",
+          };
         if (!existsSync(dir)) return undefined;
         const waiting = join(dir, "waiting.md");
         return {
@@ -1913,7 +1985,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | move-out <file> | move-in <file> [--replace] | migrate-out | home | lead-prompt | telegram off|on|status | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | wait-job <n> [--stop] | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | move-out <file> | move-in <file> [--replace] | migrate-out | home | lead-prompt | telegram off|on|status | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
     );
     process.exit(2);
 }
