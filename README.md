@@ -113,6 +113,8 @@ Then everything runs from the Claude session, in the project's folder:
 | `/factory:audit`           | Checks the project's health and lets you pick which findings become issues. Changes no code       |
 | `/factory:selfcheck`       | Plants known bugs in a throwaway copy to see whether your tests catch them. Changes no code       |
 
+Projects that never ran `/factory:init` are left alone: the hooks do nothing there, so the plugin can stay on for your whole account.
+
 To always have the newest version, switch auto-update on once: `/plugin`, **Marketplaces**, `ai-factory`, **Enable auto-update** (Claude Code leaves it off for plugins from GitHub). A project's settings follow new defaults by themselves; what you changed stays.
 
 **With Homebrew**, for the terminal and headless jobs (from the first release on):

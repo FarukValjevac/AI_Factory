@@ -6,3 +6,4 @@ export function projectName(root: string, registerFile?: string): string;
 export function factoryHome(root: string, registerFile?: string, env?: NodeJS.ProcessEnv): string;
 export function isFactoryRepo(root: string): boolean;
 export function isInside(dir: string, path: string): boolean;
+export function guardsApply(input: unknown, env?: NodeJS.ProcessEnv): boolean;

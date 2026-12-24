@@ -8,8 +8,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expandVariables } from "./lib/command.mjs";
+import { guardsApply } from "./lib/home.mjs";
 
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
+if (!guardsApply(input)) process.exit(0); // a project that does not use the factory
 const typed = String(input?.tool_input?.command ?? "");
 // Texts are no commands: drop here-documents and quoted text with spaces (messages, pull request bodies), unless a
 // shell gets them to run.
