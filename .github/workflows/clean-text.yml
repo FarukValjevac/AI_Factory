@@ -11,7 +11,7 @@ on:
     types: [opened, edited]
   issue_comment:
     types: [created, edited]
-  pull_request_target: # the trusted version from the default branch; never check out the pull request here
+  pull_request: # not pull_request_target, which GitHub blocks in public repositories
     types: [opened, edited]
   pull_request_review:
     types: [submitted, edited]
@@ -21,7 +21,7 @@ on:
     branches: [main, master]
     paths: [.github/workflows/clean-text.yml]
   schedule:
-    - cron: "23 5 * * 1" # catches what an event could not clean, such as a review on a pull request from a fork
+    - cron: "23 5 * * 1" # catches what an event could not clean, such as a pull request from a fork
   workflow_dispatch:
 
 permissions: {}
@@ -29,13 +29,13 @@ permissions: {}
 jobs:
   clean:
     name: Remove attribution lines
-    # Skipped (and free) unless the new text has something to look at. Review events on a pull request from a fork get
-    # a token that cannot write, so they wait for the weekly run.
+    # Skipped (and free) unless the new text has something to look at. Events on a pull request from a fork get a token
+    # that cannot write, so they wait for the weekly run.
     if: >-
       contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) ||
       (contains(github.event.comment.body || github.event.review.body || github.event.issue.body ||
       github.event.pull_request.body, 'claude') &&
-      (!startsWith(github.event_name, 'pull_request_review') ||
+      (!startsWith(github.event_name, 'pull_request') ||
       github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 30
