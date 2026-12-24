@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.3.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.2.0...v1.3.0) (2026-12-24)
+
+
+### Features
+
+* a project moves between the cloud and a computer ([#530](https://github.com/FarukValjevac/AI_Factory/issues/530)) ([5b9e7d5](https://github.com/FarukValjevac/AI_Factory/commit/5b9e7d5162ac16985d51f5e252232e526729fc9c))
+* switch Telegram off and on without removing the setup ([#533](https://github.com/FarukValjevac/AI_Factory/issues/533)) ([ec97dc4](https://github.com/FarukValjevac/AI_Factory/commit/ec97dc48442c88a5957b0fca43833edd18960f20))
+
+
+### Bug Fixes
+
+* /factory:run and factory merge work in cloud sessions ([#527](https://github.com/FarukValjevac/AI_Factory/issues/527)) ([8e1be1e](https://github.com/FarukValjevac/AI_Factory/commit/8e1be1e06ce0f2b0849b3c449b02be779186762c))
+* merges over REST wait for green checks, and headless jobs say they cannot run in the cloud ([#535](https://github.com/FarukValjevac/AI_Factory/issues/535)) ([9512545](https://github.com/FarukValjevac/AI_Factory/commit/9512545b19710d0f2346764ed358588d6b807cf2))
+* one Telegram hub per computer, and each message is handled once ([#524](https://github.com/FarukValjevac/AI_Factory/issues/524)) ([7a86257](https://github.com/FarukValjevac/AI_Factory/commit/7a86257c578e8fe4b7497c97a7710bbdce4363e5))
+* the check after an edit runs in the edited file's project ([#538](https://github.com/FarukValjevac/AI_Factory/issues/538)) ([8fbf278](https://github.com/FarukValjevac/AI_Factory/commit/8fbf27844fa5835ef5b5fd161cb204c5290568de))
+* the clean text workflow runs on pull requests ([#539](https://github.com/FarukValjevac/AI_Factory/issues/539)) ([cd3525f](https://github.com/FarukValjevac/AI_Factory/commit/cd3525f29e06a712f74cc53dc9645b9dd208d29c))
+
 ## [1.2.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.1.0...v1.2.0) (2026-12-24)
 
 
