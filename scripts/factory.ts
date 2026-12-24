@@ -28,6 +28,7 @@
 //                                             b (default main); exit 0 pass or none, 9 fail
 //   npm run factory -- schedule [install|remove|status]  weekly Coach + Gardener on this machine: `work` and
 //                                             `lead-prompt` start them in the background when the last run is a week old
+//   npm run factory -- telegram off|on|status    switch Telegram off (the setup stays) or on again
 //   npm run factory -- telegram-whoami        show the user IDs that recently wrote to the bot
 //   npm run factory -- kickoff [--list]       settle the project's formalities with the owner (Telegram); --list only prints the open ones
 //   npm run factory -- kickoff-answer <id> <answer>  record one kickoff answer given in the session
@@ -105,6 +106,13 @@ import { headlessProblem } from "../src/jobs/cloud.js";
 import { dockerCompose } from "../src/jobs/hygiene.js";
 import { ciRule } from "../src/audit/ci.js";
 import { runSession } from "../src/telegram/session.js";
+import {
+  SwitchedOffError,
+  switchedOff,
+  switchTelegram,
+  telegramOff,
+  untilSwitchedOff,
+} from "../src/telegram/switch.js";
 import { ackInbox, ensureSpool, hubAlive, spoolDir, spoolGetUpdates } from "../src/telegram/hub.js";
 import { findCacheBreaks, type CallUsage } from "../src/usage/stream.js";
 import { loadSelfcheck, selfcheck } from "../src/selfcheck/selfcheck.js";
@@ -249,12 +257,20 @@ import { githubProblem, missingRequirements, NO_REMOTE } from "../src/plugin/req
 
 // An expected failure is one sentence; only a bug (TypeError and the like) shows its stack in the bundled code.
 process.on("uncaughtException", (e) => {
+  if (e instanceof SwitchedOffError) {
+    // Switched off while a card waited: the session asks instead.
+    out({ status: "not_configured", hint: SWITCHED_OFF });
+    process.exit(3);
+  }
   console.error(e?.constructor === Error ? `factory: ${e.message}` : e);
   process.exit(1);
 });
 
 const envFile = join(homedir(), ".config", "ai-factory", ".env");
+const offInShell = telegramOff();
 if (existsSync(envFile)) process.loadEnvFile(envFile);
+// The file never overrides a variable that is set already, but off counts wherever it is said.
+if (switchedOff()) process.env.FACTORY_TELEGRAM = "off";
 
 const argv = process.argv.slice(2);
 // Commands ignore flags they do not know: without this, `audit --help` ran a real audit.
@@ -283,7 +299,7 @@ const home = factoryHome(root, register());
 
 // A project works in one place at a time (src/projects/move.ts): once it left, everything stops here that is not listed.
 const WITHOUT_PROJECT = new Set(
-  "move-in move-out home status projects cost depth usage-check permission cleanup listen inbox-ack telegram-whoami agents models delegate schedule db worker".split(
+  "move-in move-out home status projects cost depth usage-check permission cleanup listen inbox-ack telegram telegram-whoami agents models delegate schedule db worker".split(
     " ",
   ),
 );
@@ -338,11 +354,13 @@ function readProjectImage(path: string): Uint8Array {
   return readFileSync(full);
 }
 
+const SWITCHED_OFF = "Telegram is switched off: ask the owner in this session";
+
 /** A Telegram client; while the hub runs, updates come from its spool (a bot allows only one poller). */
 function tgClient(cfg: TelegramConfig) {
   const tg = telegram(cfg);
   const dir = spoolDir();
-  return hubAlive(dir, new Date()) ? { ...tg, getUpdates: spoolGetUpdates(dir) } : tg;
+  return untilSwitchedOff(hubAlive(dir, new Date()) ? { ...tg, getUpdates: spoolGetUpdates(dir) } : tg);
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -474,13 +492,23 @@ function client(...cards: Card[]) {
     out({
       status: "not_configured",
       ...alertHere(cards),
-      hint: isCloudSession()
-        ? "Ask the owner in this session"
-        : "Set FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID (docs/telegram.md)",
+      hint: telegramOff()
+        ? SWITCHED_OFF
+        : isCloudSession()
+          ? "Ask the owner in this session"
+          : "Set FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID (docs/telegram.md)",
     });
     process.exit(3);
   }
   return tgClient(cfg);
+}
+
+/** Nobody can answer a headless run without Telegram: marked, so its job reports `paused`, not `done`. */
+function markPaused(...cards: Card[]) {
+  if (process.env.FACTORY_HEADLESS !== "1") return;
+  const reason = `Decision needs the owner and Telegram is not configured: ${cards.map((c) => c.title).join("; ")}`;
+  mkdirSync(dirname(pauseMarker(home)), { recursive: true });
+  writeFileSync(pauseMarker(home), JSON.stringify({ reason }) + "\n");
 }
 
 /** A new issue in the project's GitHub repository; returns its URL. */
@@ -562,12 +590,16 @@ switch (command) {
         );
         process.exit(2);
       }
+      if (!telegramConfigFromEnv()) markPaused(...cards);
       // Before the question is opened: without Telegram this ends the command.
       const tg = client(...cards);
       out(
         await decideBatch(home, cards, classes, (cs, timeoutMinutes) =>
           askOwnerBatch(tg, cs, { timeoutMinutes, repo: projectRepo() }),
-        ),
+        ).catch((e: unknown) => {
+          if (e instanceof SwitchedOffError) markPaused(...cards);
+          throw e;
+        }),
       );
       break;
     }
@@ -599,15 +631,7 @@ switch (command) {
       out({ status: "not_needed", class: c.class, event: card.event });
       break;
     }
-    if (!telegramConfigFromEnv() && process.env.FACTORY_HEADLESS === "1") {
-      // Nobody can answer this run: mark it paused, so the job reports `paused`, not `done`.
-      mkdirSync(dirname(pauseMarker(home)), { recursive: true });
-      writeFileSync(
-        pauseMarker(home),
-        JSON.stringify({ reason: `Decision needs the owner and Telegram is not configured: ${card.title}` }) +
-          "\n",
-      );
-    }
+    if (!telegramConfigFromEnv()) markPaused(card);
     for (const ex of card.examples ?? []) readProjectImage(ex.image); // refuse before anything is sent
     // While the card waits, the watchdog knows the job waits for the owner (not stuck) and reminds after 1 h.
     const tg = client(card);
@@ -619,6 +643,9 @@ switch (command) {
         repo: projectRepo(),
         readImage: readProjectImage,
       });
+    } catch (e) {
+      if (e instanceof SwitchedOffError) markPaused(card);
+      throw e;
     } finally {
       closeQuestion(question);
     }
@@ -1628,6 +1655,10 @@ switch (command) {
       log: (card, r) => logDecision(home, card, r, "telegram"),
       createIssue: createProjectIssue,
       visibility,
+    }).catch((e: unknown) => {
+      if (!(e instanceof SwitchedOffError)) throw e;
+      out({ status: "not_configured", hint: SWITCHED_OFF, ...reported });
+      process.exit(3);
     });
     out({ ...reported, ...pick });
     process.exit(pick.status === "paused" ? 5 : 0);
@@ -1825,9 +1856,42 @@ switch (command) {
     }
     break;
   }
+  case "telegram": {
+    // The off switch (src/telegram/switch.ts)
+    const [to = "status"] = args;
+    if (!["off", "on", "status"].includes(to)) {
+      console.error("usage: factory telegram off|on|status");
+      process.exit(2);
+    }
+    if (to !== "status" && isCloudSession()) {
+      console.error(
+        `The environment's settings decide here: ${to === "off" ? "add" : "remove"} the variable FACTORY_TELEGRAM=off there. It counts from a session's next start.`,
+      );
+      process.exit(2);
+    }
+    if (to !== "status") switchTelegram(to === "off");
+    const off = switchedOff() || offInShell;
+    const configured = process.env.FACTORY_TELEGRAM_BOT_TOKEN && process.env.FACTORY_TELEGRAM_OWNER_ID;
+    out({
+      telegram: off ? "off" : configured ? "on" : "not_configured",
+      ...(to === "off" ? { note: "A running hub stops within half a minute" } : {}),
+      ...(to === "on"
+        ? {
+            note: offInShell
+              ? "Still off: FACTORY_TELEGRAM=off is set in this shell, remove it there"
+              : "The next session you open starts the hub",
+          }
+        : {}),
+    });
+    break;
+  }
   case "telegram-whoami": {
     if (isCloudSession()) {
       console.error("telegram-whoami reads the bot's messages: run it on the computer that sets the bot up");
+      process.exit(2);
+    }
+    if (telegramOff()) {
+      console.error("Telegram is switched off: `factory telegram on` first");
       process.exit(2);
     }
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;
@@ -1849,7 +1913,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | move-out <file> | move-in <file> [--replace] | migrate-out | home | lead-prompt | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | move-out <file> | move-in <file> [--replace] | migrate-out | home | lead-prompt | telegram off|on|status | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
     );
     process.exit(2);
 }

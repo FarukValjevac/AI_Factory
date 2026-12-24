@@ -21,9 +21,11 @@ const message = (id: number, extra: object = { text: "Yes" }): Update => ({
 
 let dir: string;
 let said: string[];
+let off: boolean;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "listen-"));
   said = [];
+  off = false;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(process, "exit").mockImplementation((code) => {
     throw new Error(`exit ${code}`);
@@ -44,7 +46,15 @@ async function hub(...answers: (() => Update[])[]): Promise<number> {
     sendMessage: (html: string) => Promise.resolve(void said.push(html)),
   } as unknown as Telegram;
   const chat = () => Promise.reject(new Error("no model here"));
-  const run = runListen({ tg, dir, root: dir, bin: join(dir, "none"), projects: () => [], chat });
+  const run = runListen({
+    tg,
+    dir,
+    root: dir,
+    bin: join(dir, "none"),
+    projects: () => [],
+    chat,
+    off: () => off,
+  });
   await expect(run).rejects.toThrow("exit 0");
   return polls;
 }
@@ -88,4 +98,17 @@ it("goes on after a damaged line, and takes an unfinished voice message again", 
   );
   expect(readInbox(dir)).toHaveLength(1);
   expect(said.filter((s) => /voice/i.test(s))).toHaveLength(2);
+});
+
+it("stops when the owner switches Telegram off, and leaves the message for later", async () => {
+  const polls = await hub(
+    () => {
+      off = true;
+      return [message(7)];
+    },
+    () => [],
+  );
+  expect(polls).toBe(1);
+  expect(readInbox(dir)).toEqual([]);
+  expect(said).toEqual([]);
 });

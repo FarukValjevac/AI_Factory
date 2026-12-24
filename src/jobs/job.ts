@@ -552,7 +552,7 @@ export function runJob(
   const headline: Record<JobStatus, string> = {
     done: `Pull request ready: ${pullRequest}`,
     incomplete: `Incomplete after ${attempts} attempt(s): ${incomplete}`,
-    paused: "Paused: waiting for your answer on Telegram.",
+    paused: "Paused: waiting for your answer.",
     budget_exceeded: `Stopped at the job budget ($${budgets.job_max_usd}).`,
     refused_daily_cap: "Not started (daily cap).",
     refused_plan_usage: "Not started (plan usage).",

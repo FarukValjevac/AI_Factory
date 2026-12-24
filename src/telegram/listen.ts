@@ -24,6 +24,7 @@ import {
 } from "./hub.js";
 import { claudePlanUsage } from "../runtimes/claude.js";
 import { currentSession, newerBin } from "./session.js";
+import { switchedOff } from "./switch.js";
 import { FACTORY_VERSION } from "../version.js";
 import { parseUsage } from "../usage/plan.js";
 import { transcribeVoice, transcriptMessage } from "./voice.js";
@@ -51,12 +52,14 @@ export interface ListenDeps {
   bin: string;
   /** The registered projects the watchdog and /jobs look at. */
   projects: () => WatchProject[];
+  /** Has the owner switched Telegram off since the hub started? */
+  off?: () => boolean;
   /** The model call that transcribes voice messages. */
   chat: (call: RouteCall) => Promise<ChatResult>;
 }
 
 export async function runListen(deps: ListenDeps): Promise<never> {
-  const { tg, dir, root, bin } = deps;
+  const { tg, dir, root, bin, off = switchedOff } = deps;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const say = (html: string) => tg.sendMessage(html).catch((e: Error) => console.error(e.message));
   // The watchdog's view of the register: every project with a home; collisions only where work goes on.
@@ -100,15 +103,20 @@ export async function runListen(deps: ListenDeps): Promise<never> {
   console.log("HUB listening");
   // A newer bundle (an update or rebuild) takes over from this hub, so merged fixes reach it without a manual restart.
   const builtAt = existsSync(bin) ? statSync(bin).mtimeMs : undefined;
-  // Another hub took over, for example while this computer slept. It gets every message this one did not confirm.
-  const stopIfReplaced = () => {
-    if (!replaced(dir, new Date())) return;
-    console.log("HUB stopping: another one took over");
+  // The owner switched Telegram off, or another hub took over, for example while this computer slept. That one gets every message this one did not confirm.
+  const stopIfDone = () => {
+    const why = off()
+      ? "Telegram is switched off"
+      : replaced(dir, new Date())
+        ? "another one took over"
+        : undefined;
+    if (!why) return;
+    console.log(`HUB stopping: ${why}`);
     process.exit(0);
   };
   for (;;) {
     // Before the look for a newer bundle: handing over would remove the other hub's heartbeat.
-    stopIfReplaced();
+    stopIfDone();
     const newer = newerBin(currentSession(dir), FACTORY_VERSION);
     const next = newer && existsSync(newer) ? newer : undefined;
     if (next || (builtAt !== undefined && existsSync(bin) && statSync(bin).mtimeMs !== builtAt)) {
@@ -131,7 +139,7 @@ export async function runListen(deps: ListenDeps): Promise<never> {
       await sleep(5000);
       continue;
     }
-    stopIfReplaced(); // the poll may have outlasted a sleep
+    stopIfDone(); // the poll may have outlasted a sleep
     offset = batch.nextOffset;
     for (const u of batch.updates) {
       const c = classifyIncoming(u);

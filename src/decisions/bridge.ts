@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { askOwner, notifyOwner } from "./ask.js";
+import { SwitchedOffError } from "../telegram/switch.js";
 import { logDecision } from "./log.js";
 import {
   eventFor,
@@ -37,7 +38,11 @@ export async function answerPermission(
   req: PermissionRequest,
   tg: Telegram | undefined,
 ): Promise<HookDecision> {
-  return recordPause(home, req, await decidePermission(home, req, tg));
+  const decision = await decidePermission(home, req, tg).catch((e: unknown) => {
+    if (e instanceof SwitchedOffError) return UNREACHABLE; // while the card waited
+    throw e;
+  });
+  return recordPause(home, req, decision);
 }
 
 async function decidePermission(

@@ -4,6 +4,7 @@ import { closeSync, existsSync, openSync, readFileSync, realpathSync } from "nod
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import type { Telegram } from "../telegram/client.js";
+import { SwitchedOffError } from "../telegram/switch.js";
 import { closesIssue, type JobDeps, type JobResult } from "./job.js";
 import { askOwner, notifyOwner } from "../decisions/ask.js";
 import { logDecision } from "../decisions/log.js";
@@ -182,6 +183,9 @@ export async function acceptJob(
             timeoutMinutes: policy.timeoutMinutes,
             repo: ctx.repo,
           });
+        } catch (e) {
+          if (!(e instanceof SwitchedOffError)) throw e;
+          return { ...acceptance, decision: "no_telegram" };
         } finally {
           closeQuestion(question);
         }
