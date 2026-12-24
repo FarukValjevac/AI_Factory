@@ -79,6 +79,23 @@ npm run factory -- decide /tmp/card.json
 
 You should get the card with a diagram and buttons. Tap one: the command prints `{"status":"answered",...}` and writes `decision-log/0001-test-card.md` in the factory home (`factory home` prints it; delete that file afterwards).
 
+## 5. Cloud sessions: alerts with a link
+
+In a Claude cloud session the factory never waits for Telegram: an idle machine pauses, and only one program may poll a
+bot. It sends each question that needs you as one message with a link, and you answer in the session: a reply typed in Telegram
+does not reach it. While the hub still runs on a computer, it saves such a reply for the next session you open there. Other notes stay in the session. One bot serves all projects, also the decision bot from step 3 while a computer listens to it.
+
+Once, in the settings of the cloud environment your projects use (never in a chat):
+
+1. **Network access**: allow `api.telegram.org`, and keep the package managers allowed.
+2. **Environment variables**: `FACTORY_TELEGRAM_BOT_TOKEN` and `FACTORY_TELEGRAM_OWNER_ID`, the same values as in step 3. Everyone who uses the environment can read them; a network secret does not work, because Telegram expects the token in the address.
+3. Start a new session, so that it has the new values.
+
+Not covered yet: questions of a headless job (`run-issue`) in a cloud session, such as a risky command or its merge. The job pauses or leaves its pull request open, and no alert is sent.
+
+Only the factory reads these variables: a project that does not use it sends nothing. When a message could not be sent,
+the question is still asked in the session, and `decide` prints the reason as `alert_error`.
+
 ## Security
 
 - Allowlist only your own user ID, on both bots. Anyone allowlisted on the chat bot can approve shell commands.

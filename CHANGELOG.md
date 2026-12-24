@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.0.1...v1.1.0) (2026-12-24)
+
+
+### Features
+
+* the kickoff sets what needs the owner's approval ([#517](https://github.com/FarukValjevac/AI_Factory/issues/517)) ([324f4ce](https://github.com/FarukValjevac/AI_Factory/commit/324f4cef925d84a9e1960a1d215d7b4903ef3d50))
+
 ## [1.0.1](https://github.com/FarukValjevac/AI_Factory/compare/v1.0.0...v1.0.1) (2026-12-24)
 
 
