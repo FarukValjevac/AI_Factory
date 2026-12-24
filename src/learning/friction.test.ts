@@ -97,7 +97,7 @@ describe("findings from notes", () => {
 });
 
 describe("privateDetails", () => {
-  const words = ["blue-shop", "acme", "AI_Factory", "root", "x-1", "red-kite-api"];
+  const words = ["blue-shop", "acme", "AI_Factory", "root", "x-1", "red-kite-api", "zenit-api", "web-app"];
   it.each([
     "The gate failed in Blue Shop",
     "The gate failed in blue_shop twice",
@@ -124,6 +124,7 @@ describe("privateDetails", () => {
     "fe80::1 is down",
     "x-1 hangs",
     "In Red Kite the gate hangs",
+    "In Zenit the gate hangs",
     "same as in some/shop#12",
   ])("keeps back: %s", (text) => {
     expect(privateDetails(text, words)).not.toEqual([]);
@@ -133,6 +134,7 @@ describe("privateDetails", () => {
     "A helper that never started keeps its place reserved. `guard-implementers.mjs` waits 3 hours.",
     "See FarukValjevac/AI_Factory: the factory asks root twice, in src/jobs and `package.json`.",
     "Run /factory:run and/or `npm run check`, e.g. in Node.js 22; it takes 3:10 minutes (99.5 %).",
+    "The web page of an app calls the api.",
     "`refused_plan_usage` ends the job; version 1.3.1 did not.",
   ])("lets pass: %s", (text) => {
     expect(privateDetails(text, words)).toEqual([]);

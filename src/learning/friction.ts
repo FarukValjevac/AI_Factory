@@ -220,6 +220,13 @@ export const isBug = (e: Error): boolean =>
 /** Account and folder names that say nothing about anybody. */
 const COMMON = new Set(["root", "user", "users", "home", "ubuntu", "runner", "node", "claude", "app"]);
 
+/** Words in repository names that say nothing about anybody. */
+const PARTS = new Set(
+  "api app apps web website site shop frontend backend client server mobile ios android admin docs infra core lib cli service data test tests repo project".split(
+    " ",
+  ),
+);
+
 /**
  * Why this text may not become public: private words (names of projects, repositories, people) or something that looks
  * like an address, a path or a key. Strict on purpose: a finding kept back costs less than a detail that got out.
@@ -238,7 +245,9 @@ export function privateDetails(text: string, words: string[]): string[] {
   const factory = parts(FACTORY_REPO.split("/")[1]!).join(""); // the factory itself is no secret here
   const forms = words.flatMap((word) => {
     const p = parts(word);
-    return p.length > 2 ? [p, p.slice(0, 2)] : [p];
+    // `acme-api` is Acme: without what only says which part of a product it is.
+    const name = p.filter((w) => !PARTS.has(w));
+    return p.length > 2 ? [p, p.slice(0, 2), name] : [p, name];
   });
   const names = [
     ...new Set(
