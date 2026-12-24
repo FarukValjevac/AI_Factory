@@ -6,16 +6,27 @@ import { dirname, join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
 import { CardSchema, type Card, type DecisionResult } from "../decisions/card.js";
+import { setEventClasses, type DecisionClass } from "../decisions/policy.js";
 
 export const KICKOFF_EVENT = "project_kickoff";
 export const KICKOFF_FILE = "kickoff.md";
 const QUESTIONS_FILE = join("templates", "kickoff.yml");
 
+/** What picking an option changes in the home's decisions.yml: event → class. */
+const PolicySchema = z.record(z.string(), z.enum(["ask", "fyi", "never"]));
 const QuestionsSchema = z.object({
-  questions: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]{1,40}$/) }).passthrough()).min(1),
+  questions: z
+    .array(
+      z.looseObject({
+        id: z.string().regex(/^[a-z0-9-]{1,40}$/),
+        options: z.array(z.looseObject({ policy: PolicySchema.optional() })),
+      }),
+    )
+    .min(1),
 });
 
-export type KickoffQuestion = Card & { id: string };
+type Option = Card["options"][number] & { policy?: Record<string, DecisionClass> };
+export type KickoffQuestion = Omit<Card, "options"> & { id: string; options: Option[] };
 
 /** The project's own questions (<home>/templates/kickoff.yml), else the ones shipped with the CLI. */
 export function loadQuestions(home: string, fallbackFactoryDir?: string): KickoffQuestion[] {
@@ -27,7 +38,34 @@ export function loadQuestions(home: string, fallbackFactoryDir?: string): Kickof
   const ids = raw.questions.map((q) => q.id);
   const dup = ids.find((id, i) => ids.indexOf(id) !== i);
   if (dup) throw new Error(`${file}: question ${dup} is listed twice`);
-  return raw.questions.map((q) => CardSchema.parse({ ...q, event: KICKOFF_EVENT }) as KickoffQuestion);
+  return raw.questions.map((q) => {
+    const card = CardSchema.parse({ ...q, event: KICKOFF_EVENT }) as KickoffQuestion;
+    // The card drops what it does not know, so the policy is put back.
+    const options = card.options.map((o, i) => {
+      const policy = q.options[i]!.policy;
+      return policy ? { ...o, policy } : o;
+    });
+    return { ...card, options };
+  });
+}
+
+/**
+ * Applies the policy of the option an answer names to the home's decisions.yml. Says what happened, or undefined when
+ * the question sets no policy. An answer in the owner's own words changes nothing: guessing could delegate too much.
+ */
+export function applyPolicy(home: string, q: KickoffQuestion, answer: string): string | undefined {
+  if (!q.options.some((o) => o.policy)) return undefined;
+  const norm = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+  // The session may add "(Recommended)", Telegram adds the detail; anything else in the answer is the owner's own.
+  const option = q.options.find((o) =>
+    ["", " (recommended)", ` (${o.detail ?? ""})`].some((note) => norm(answer) === norm(o.label + note)),
+  );
+  if (!option)
+    return `decisions.yml unchanged: "${q.id}" was answered in the owner's own words; edit ${join(home, "decisions.yml")} to match them`;
+  const changed = setEventClasses(home, option.policy ?? {}, `Chosen at the kickoff: ${option.label}`);
+  return changed.length
+    ? `decisions.yml: ${changed.map((e) => `${e} is now ${option.policy![e]}`).join(", ")}`
+    : "decisions.yml already matches";
 }
 
 const LINE = /^- \*\*([a-z0-9-]+)\*\* · .*? → (.+?)(?: _\([^)]*\)_)?$/;
@@ -93,6 +131,8 @@ export interface KickoffRun {
   status: "complete" | "paused";
   answered: string[];
   open: string[];
+  /** What the answers changed in decisions.yml. */
+  policy?: string[];
 }
 
 /** Questions per Telegram message: four cards fit Telegram's 4096 characters with room to spare. */
@@ -125,6 +165,7 @@ export async function runKickoff(
   },
 ): Promise<KickoffRun> {
   const answered: string[] = [];
+  const policy: string[] = [];
   const open = openQuestions(root, questions);
   for (const batch of deps.askBatch ? kickoffBatches(open) : open.map((q) => [q])) {
     const results = batch.length > 1 ? await deps.askBatch!(batch) : [await deps.ask(batch[0]!)];
@@ -135,11 +176,19 @@ export async function runKickoff(
       const text = answerText(q, r);
       if (text === undefined) paused = true;
       else {
+        const applied = applyPolicy(root, q, text);
+        if (applied) policy.push(applied);
         recordAnswer(root, q, text, "telegram", deps.day());
         answered.push(q.id);
       }
     });
-    if (paused) return { status: "paused", answered, open: openQuestions(root, questions).map((x) => x.id) };
+    if (paused)
+      return {
+        status: "paused",
+        answered,
+        open: openQuestions(root, questions).map((x) => x.id),
+        ...(policy.length ? { policy } : {}),
+      };
   }
-  return { status: "complete", answered, open: [] };
+  return { status: "complete", answered, open: [], ...(policy.length ? { policy } : {}) };
 }

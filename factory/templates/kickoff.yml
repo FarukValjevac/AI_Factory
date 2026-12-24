@@ -108,13 +108,43 @@ questions:
     recommended: 0
   - id: approvals
     title: What needs your approval?
-    context: Everything else runs on its own. factory/decisions.yml holds the full list.
+    context: Everything else runs on its own. Your pick sets decisions.yml, which holds the full list.
     options:
       - label: Merges and product choices
+        policy:
+          merge_to_main: ask
+          release: ask
+          new_dependency: ask
+          design_choice: ask
+          scope_change: ask
+          agent_or_skill_change: ask
       - label: Only product choices
         detail: The factory merges on green CI + review
+        policy:
+          merge_to_main: fyi
+          release: ask
+          new_dependency: ask
+          design_choice: ask
+          scope_change: ask
+          agent_or_skill_change: ask
       - label: Also new dependencies and schema changes
-    recommended: 0
+        policy:
+          merge_to_main: ask
+          release: ask
+          new_dependency: ask
+          design_choice: ask
+          scope_change: ask
+          agent_or_skill_change: ask
+      - label: Only crucial decisions
+        detail: Deploys, deleting data, security exceptions, spending over the limit. Merges and releases run on green CI + review
+        policy:
+          merge_to_main: fyi
+          release: fyi
+          new_dependency: fyi
+          design_choice: fyi
+          scope_change: fyi
+          agent_or_skill_change: fyi
+    recommended: 1
   - id: license
     title: Which license?
     context: Can change later.

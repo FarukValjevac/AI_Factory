@@ -14,6 +14,9 @@ ask:
     why: Which audit findings of an existing project become issues sets its first jobs
   - event: merge_to_main
     why: Shipping is the owner's call
+  # A release pull request or a published version. If it also changes production, it is a `deploy`.
+  - event: release
+    why: A published version cannot be taken back
   - event: deploy
     why: Production changes
     timeout_minutes: 720

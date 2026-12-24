@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse } from "yaml";
+import { isSeq, parse, parseDocument } from "yaml";
 import { z } from "zod";
 
 const EventName = z.string().regex(/^[a-z][a-z0-9_]*$/, "events are snake_case");
@@ -79,6 +79,36 @@ export function loadDecisionPolicy(root: string, path = "factory/decisions.yml")
 /** Every event the policy names, in any class. */
 export function policyEvents(policy: DecisionPolicy): Set<string> {
   return new Set([...policy.ask, ...policy.fyi, ...policy.never].map((e) => e.event));
+}
+
+/**
+ * Moves events to another class in the home's decisions.yml, keeping the owner's other settings and comments.
+ * Returns the events that changed. A policy that would not load (NEVER_DELEGATED) is refused and nothing is written.
+ */
+export function setEventClasses(home: string, classes: Record<string, DecisionClass>, why: string): string[] {
+  const file = join(home, "decisions.yml");
+  const doc = parseDocument(readFileSync(file, "utf8"));
+  const current = DecisionPolicySchema.parse(doc.toJS());
+  const changed: string[] = [];
+  for (const [event, to] of Object.entries(classes)) {
+    const from = (["ask", "fyi", "never"] as const).find((c) => current[c].some((e) => e.event === event));
+    if (from === to) continue;
+    if (from) {
+      doc.deleteIn([from, current[from].findIndex((e) => e.event === event)]);
+      current[from].splice(
+        current[from].findIndex((e) => e.event === event),
+        1,
+      );
+    }
+    const list = doc.get(to);
+    if (isSeq(list)) list.flow = false;
+    doc.addIn([to], doc.createNode(to === "ask" ? { event, why } : { event }));
+    changed.push(event);
+  }
+  if (!changed.length) return changed;
+  DecisionPolicySchema.parse(doc.toJS());
+  writeFileSync(file, doc.toString({ lineWidth: 0 }));
+  return changed;
 }
 
 /** Classifies an event. Unknown events are `ask`: when in doubt, the owner decides. */
