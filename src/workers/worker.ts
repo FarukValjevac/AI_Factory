@@ -44,7 +44,11 @@ export function jobSpec(
   there: { home: string; guards: string; policy: string[] },
   image = RUNNER_IMAGE,
   noTelegram = telegramOff() || switchedOff(),
+<<<<<<< HEAD
   noAttribution = attributionOff(),
+=======
+  attribution = process.env.FACTORY_ATTRIBUTION,
+>>>>>>> 563-owner-defaults
 ): JobSpec {
   return {
     name: `factory-job-${job.id}`,
@@ -58,7 +62,11 @@ export function jobSpec(
       // With its value, for each job: a worker that runs already follows too, and SSH drops names without one.
       ...(noTelegram ? ["FACTORY_TELEGRAM=off"] : []),
       // The guard in the container refuses texts that credit Claude, as here.
+<<<<<<< HEAD
       ...(noAttribution ? ["FACTORY_ATTRIBUTION=off"] : []),
+=======
+      ...(attribution?.trim().toLowerCase() === "off" ? ["FACTORY_ATTRIBUTION=off"] : []),
+>>>>>>> 563-owner-defaults
     ],
     mounts: [
       { source: there.home, target: CONTAINER_HOME },
