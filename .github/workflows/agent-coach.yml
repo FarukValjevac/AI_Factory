@@ -36,6 +36,7 @@ jobs:
       GH_TOKEN: ${{ secrets.FACTORY_GH_TOKEN || github.token }}
       FACTORY_TELEGRAM_BOT_TOKEN: ${{ secrets.FACTORY_TELEGRAM_BOT_TOKEN }}
       FACTORY_TELEGRAM_OWNER_ID: ${{ secrets.FACTORY_TELEGRAM_OWNER_ID }}
+      FACTORY_TELEGRAM: ${{ vars.FACTORY_TELEGRAM }}
     steps:
       - name: Require Claude credentials
         if: env.CLAUDE_CODE_OAUTH_TOKEN == '' && env.ANTHROPIC_API_KEY == ''

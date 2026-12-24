@@ -77,6 +77,8 @@ describe("questions of the CLI in a cloud session", () => {
         env: {
           ...process.env,
           ...cloud,
+          HOME: home, // this computer may have Telegram switched off
+          FACTORY_TELEGRAM: undefined,
           FACTORY_HOME: home,
           FACTORY_HEADLESS: "",
           https_proxy: undefined,

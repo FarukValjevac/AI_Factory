@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { telegramOff } from "./switch.js";
 
 /** Minimal Telegram Bot API client over fetch. Only allowlisted users' updates are ever returned. */
 export interface TelegramConfig {
@@ -124,14 +125,15 @@ export type Telegram = ReturnType<typeof telegram>;
 export const isCloudSession = (env = process.env) => env.CLAUDE_CODE_REMOTE === "true";
 
 /**
- * Reads FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID; undefined when not configured. In a cloud session
- * the bot only sends (src/telegram/alert.ts asks for that with "send"); for everything that waits for an answer it
- * counts as not configured, so the session asks instead.
+ * Reads FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID; undefined when not configured or switched off
+ * (switch.ts). In a cloud session the bot only sends (src/telegram/alert.ts asks for that with "send"); for everything
+ * that waits for an answer it counts as not configured, so the session asks instead.
  */
 export function telegramConfigFromEnv(
   env = process.env,
   use: "send" | "chat" = "chat",
 ): TelegramConfig | undefined {
+  if (telegramOff(env)) return undefined;
   if (use === "chat" && isCloudSession(env)) return undefined;
   const token = env.FACTORY_TELEGRAM_BOT_TOKEN;
   const owner = Number(env.FACTORY_TELEGRAM_OWNER_ID);
