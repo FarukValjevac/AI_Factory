@@ -8,6 +8,7 @@ import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import type { DecisionClass } from "../decisions/policy.js";
 import type { Depth } from "./depth.js";
+import { guarded } from "./guarded.js";
 
 export interface GateCheck {
   name: string;
@@ -57,7 +58,11 @@ export function runCheck(name: string, dir: string, timeoutMs = 600_000): Promis
   return new Promise((done) => {
     const start = Date.now();
     let text = "";
-    const p = spawn(name, { cwd: dir, shell: true, timeout: timeoutMs, env: { ...process.env, CI: "1" } });
+    const p = spawn(...guarded("sh", ["-c", name]), {
+      cwd: dir,
+      timeout: timeoutMs,
+      env: { ...process.env, CI: "1" },
+    });
     const add = (b: Buffer) => (text = (text + b.toString()).slice(-4000));
     p.stdout.on("data", add);
     p.stderr.on("data", add);
