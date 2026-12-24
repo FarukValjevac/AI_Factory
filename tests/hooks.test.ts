@@ -191,20 +191,35 @@ describe("guard-main: merges with gh api need green checks too", () => {
     expect(run(MERGE, named(...runs), { statuses }).status).toBe(status);
   });
 
-  it("counts a check that ran again by its last run, per workflow", () => {
-    const fixed: Run[] = [
-      [7, 2, "success", "Gate"],
-      [5, 1, "failure", "Gate"],
-    ];
-    const broken: Run[] = [
-      [5, 1, "success", "Gate"],
-      [7, 2, "failure", "Gate"],
-    ];
-    const same = { workflows: ["1 77/pull_request", "2 77/pull_request"] };
-    expect(run(MERGE, fixed, same).status).toBe(0);
-    expect(run(MERGE, broken, same).status).toBe(2);
-    expect(run(MERGE, fixed, { workflows: ["1 77/pull_request", "2 88/pull_request"] }).status).toBe(2);
-    expect(run(MERGE, fixed).status).toBe(2); // unknown workflows: every run counts
+  // The same cases as newestRuns in src/github/rest.test.ts.
+  const PR = ["1 77/pull_request/7-x", "2 77/pull_request/7-x"];
+  const old: Run = [5, 1, "failure", "gate"];
+  const later: Run = [7, 2, "success", "gate"];
+  it.each<[string, number, Run[], string[]]>([
+    ["passed later", 0, [old, later], PR],
+    [
+      "failed later",
+      2,
+      [
+        [5, 1, "success", "gate"],
+        [7, 2, "failure", "gate"],
+      ],
+      PR,
+    ],
+    ["goes on", 2, [old, [7, 2, "pending", "gate"]], PR],
+    ["later run has no checks", 2, [old], PR],
+    ["skipped later", 2, [old, [7, 2, "skipped", "gate"]], PR],
+    ["later run has another job", 2, [old, [7, 2, "success", "linux"]], PR],
+    ["older run started again", 2, [[8, 1, "failure", "gate"], later], PR],
+    ["same name in one run", 2, [old, [7, 1, "success", "gate"]], PR],
+    ["another workflow", 2, [old, later], ["1 77/pull_request/7-x", "2 88/pull_request/7-x"]],
+    ["another branch", 2, [old, later], ["1 77/pull_request/7-x", "2 77/pull_request/8-y"]],
+    ["not a pull request event", 2, [old, later], ["1 77/push/7-x", "2 77/push/7-x"]],
+    ["unknown workflows", 2, [old, later], []],
+  ])("a check that ran again: %s, exit %i", (_, status, runs, workflows) => {
+    // Another green check, so a hidden failure would let the merge through.
+    const all: Run[] = [...runs, [90, 9, "success", "other"]];
+    expect(run(MERGE, all, { workflows }).status).toBe(status);
   });
 
   it.each([

@@ -139,11 +139,12 @@ function apiMergeBlocked(path) {
       .filter(Boolean);
   try {
     const [sha] = lines(path, ".head.sha");
-    // A check that ran again on the same commit counts once, by its last run. Two workflows can name a check alike.
+    // The rule of newestRuns in src/github/rest.ts: only a later result of the same check in the same pull request
+    // workflow replaces one, never a skipped check. In doubt both count.
     const workflows = new Map(
       lines(
         `${repo}/actions/runs?head_sha=${sha}&per_page=100`,
-        '.workflow_runs[] | "\\(.check_suite_id) \\(.workflow_id)/\\(.event)"',
+        '.workflow_runs[] | "\\(.check_suite_id) \\(.workflow_id)/\\(.event)/\\(.head_branch)"',
       ).map((l) => l.split(" ")),
     );
     const [total, ...runs] = lines(
@@ -151,17 +152,22 @@ function apiMergeBlocked(path) {
       '.total_count, (.check_runs[] | "\\(.id) \\(.check_suite.id) \\(if .status == "completed" then .conclusion else "pending" end) \\(.name)")',
     );
     if (Number(total) !== runs.length) return "not every check could be read";
-    const last = new Map();
-    for (const run of runs) {
+    const results = runs.map((run) => {
       const [, id, suite, result, name] = /^(\d+) (\S+) (\S+) (.*)$/.exec(run);
-      const key = `${workflows.get(suite) ?? suite} ${name}`;
-      if (!(last.get(key)?.id > Number(id))) last.set(key, { id: Number(id), result });
-    }
+      const workflow = workflows.get(suite);
+      const check = workflow && /^\d+\/pull_request/.test(workflow) ? `${workflow} ${name}` : undefined;
+      return { id: Number(id), suite, result, check };
+    });
+    const replaced = (old) =>
+      old.check &&
+      results.some(
+        (r) => r.check === old.check && r.id > old.id && r.suite !== old.suite && r.result !== "skipped",
+      );
     const statuses = lines(`${repo}/commits/${sha}/status?per_page=100`, ".statuses[].state");
-    const results = [...[...last.values()].map((r) => r.result), ...statuses];
-    if (results.some((r) => !/^(success|neutral|skipped|pending)$/.test(r))) return "a check failed";
-    if (results.includes("pending")) return "its checks are still running";
-    return results.includes("success") ? undefined : "no check has passed on its last commit";
+    const counted = [...results.filter((r) => !replaced(r)).map((r) => r.result), ...statuses];
+    if (counted.some((r) => !/^(success|neutral|skipped|pending)$/.test(r))) return "a check failed";
+    if (counted.includes("pending")) return "its checks are still running";
+    return counted.includes("success") ? undefined : "no check has passed on its last commit";
   } catch (e) {
     return (
       String(e.stderr || "")
