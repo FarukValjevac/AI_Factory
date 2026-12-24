@@ -7,9 +7,11 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,9 +47,20 @@ export function movedAway(home: string): string | undefined {
     : undefined;
 }
 
+/** Implementers a session has running: their slots, stale after 3 hours (.claude/hooks/guard-implementers.mjs). */
+export function runningHelpers(home: string, now: Date): number {
+  const dir = join(homePaths.state(home), "implementers");
+  if (!existsSync(dir)) return 0;
+  return readdirSync(dir).filter((f) => now.getTime() - statSync(join(dir, f)).mtimeMs < 3 * 3600_000).length;
+}
+
 /** What stays: running state of this machine, and raw output of jobs (large, and full of local paths). */
-const STAYS =
-  /^state\/(?!defaults(\/|$))|^runs\/[^/]*\.log$|^runs\/preview\.json$|^runs\/[^/]+\/(attempt-\d+\.jsonl|job\.json)$/;
+const STAYS = [
+  /^state\/(?!defaults(\/|$))/,
+  /^runs\/.*\.log$/,
+  /^runs\/preview\.json$/,
+  /^runs\/[^/]+\/(attempt-\d+\.jsonl|job\.json|pinned-guards)$/,
+];
 
 function tar(args: string[]): string {
   // macOS would add a ._ file with attributes for every file.
@@ -84,7 +97,8 @@ export function moveOut(home: string, project: string, file: string, now: Date):
     cpSync(home, copy, {
       recursive: true,
       verbatimSymlinks: true,
-      filter: (from) => !STAYS.test(relative(home, from).replaceAll("\\", "/")),
+      preserveTimestamps: true, // the Coach looks at the last days
+      filter: (from) => !STAYS.some((s) => s.test(relative(home, from).replaceAll("\\", "/"))),
     });
     writeMove(copy, { ...move, away: false });
     tar(["-czf", target, "-C", copy, "."]);

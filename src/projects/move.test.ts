@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -25,6 +34,8 @@ beforeEach(() => {
   put(cloud, "runs/ledger.jsonl", "{}\n");
   put(cloud, "runs/7-1/attempt-1.jsonl", "raw");
   put(cloud, "runs/container-1.log", "raw");
+  put(cloud, "runs/7-1/pinned-guards/hook.mjs", "copy");
+  put(cloud, "runs/7-acceptance-1/final-check.log", "raw");
   put(cloud, "runs/7-1/job.json", "{}");
   put(cloud, "state/questions/1.json", "{}");
   put(cloud, "state/defaults/activation.yml", "jobs: {}\n");
@@ -33,6 +44,8 @@ beforeEach(() => {
 
 describe("moving a project", () => {
   it("goes to the other place and back, and works in one of them at a time", () => {
+    const old = new Date("2026-01-02T03:04:05Z");
+    utimesSync(join(cloud, "jobs/7/plan.md"), old, old);
     const there = join(dir, "there.tgz");
     moveOut(cloud, "app", there, now);
     expect(movedAway(cloud)).toMatch(/app moved to another place on 2026-12-24/);
@@ -42,13 +55,21 @@ describe("moving a project", () => {
     expect(movedAway(mac)).toBeUndefined();
     expect(read(mac, "jobs/7/plan.md")).toBe("plan");
     expect(existsSync(join(mac, "runs/ledger.jsonl"))).toBe(true);
-    for (const raw of ["runs/7-1/attempt-1.jsonl", "runs/7-1/job.json", "runs/container-1.log"])
+    for (const raw of [
+      "runs/7-1/attempt-1.jsonl",
+      "runs/7-1/job.json",
+      "runs/7-1/pinned-guards",
+      "runs/7-acceptance-1/final-check.log",
+      "runs/container-1.log",
+    ])
       expect(existsSync(join(mac, raw))).toBe(false);
     // The same file again here would make two places active.
     expect(() => moveIn(cloud, "app", there, now)).toThrow(/not newer than what is here/);
     expect(existsSync(join(mac, "state/questions"))).toBe(false);
     // The defaults the home was last given: without them, what the owner removed would come back.
     expect(existsSync(join(mac, "state/defaults/activation.yml"))).toBe(true);
+    // The Coach reads the notes of the last days by their dates.
+    expect(statSync(join(mac, "jobs/7/plan.md")).mtime).toEqual(new Date("2026-01-02T03:04:05Z"));
     // Only the home's own state folder stays, on every system.
     expect(read(mac, "jobs/state/plan.md")).toBe("a job named state");
 
@@ -131,6 +152,8 @@ describe("the commands", () => {
       ["kickoff-answer", "stack", "x"],
       ["audit-pick", "1"],
       ["gate", "1", "1"],
+      ["coach", "--dry-run"],
+      ["garden", "--dry-run"],
     ]) {
       const r = cli(cloud, app, ...args);
       expect([args[0], r.status]).toEqual([args[0], 6]);
@@ -162,10 +185,17 @@ describe("the commands", () => {
     expect(cli(mac, checkout("my-app", "Me/App"), "move-in", file).stdout).toContain("moved_in");
   });
 
-  it("refuse to move while a job runs", () => {
-    put(cloud, "runs/7-1/job.json", JSON.stringify({ issue: 7, attempt: 1, pid: process.pid }));
+  it.each([
+    [
+      "runs/7-1/job.json",
+      () => JSON.stringify({ issue: 7, attempt: 1, pid: process.pid }),
+      /the job for #7 runs/,
+    ],
+    ["state/implementers/a1", () => "1", /1 implementer\(s\) run in a session/],
+  ])("refuse to move while work goes on: %s", (file, text, why) => {
+    put(cloud, file, text());
     const r = cli(cloud, checkout("app", "me/app"), "move-out", join(dir, "app.tgz"));
-    expect(r.stderr).toMatch(/finish or stop it first/);
+    expect(r.stderr).toMatch(why);
     expect(existsSync(join(dir, "app.tgz"))).toBe(false);
   });
 });

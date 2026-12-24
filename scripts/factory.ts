@@ -192,7 +192,7 @@ import {
   remoteRepo,
   stateDb,
 } from "../src/projects/home.js";
-import { movedAway, moveIn, moveOut } from "../src/projects/move.js";
+import { movedAway, moveIn, moveOut, runningHelpers } from "../src/projects/move.js";
 import { backupState, importHome, openState, summary } from "../src/state/db.js";
 import { enqueue, listQueue } from "../src/queue/queue.js";
 import { simulationReport } from "../src/queue/simulate.js";
@@ -272,7 +272,7 @@ const home = factoryHome(root, register());
 
 // A project works in one place at a time (src/projects/move.ts): once it left, everything stops here that is not listed.
 const WITHOUT_PROJECT = new Set(
-  "move-in move-out home status projects cost depth usage-check permission cleanup listen inbox-ack telegram-whoami agents models delegate schedule coach garden db worker".split(
+  "move-in move-out home status projects cost depth usage-check permission cleanup listen inbox-ack telegram-whoami agents models delegate schedule db worker".split(
     " ",
   ),
 );
@@ -372,7 +372,11 @@ function claudeHeadless(a: string[], env: Record<string, string>): string {
 /** Starts the Coach and Gardener in the background when a week has passed (src/schedule/weekly.ts). */
 function startWeeklyRun(): void {
   const dir = weeklyDir();
-  if (weeklyState(dir, new Date()).missing)
+  const { checkout, missing } = weeklyState(dir, new Date());
+  // The week stays open for the place where that project is now.
+  if (checkout && movedAway(factoryHome(checkout, register(), { ...process.env, FACTORY_HOME: undefined })))
+    return;
+  if (missing)
     console.error(
       "Note: the weekly Coach cannot run, its checkout is gone. Tell the owner: factory schedule status",
     );
@@ -851,12 +855,20 @@ switch (command) {
     try {
       if (command === "move-out") {
         requireHome();
-        const busy =
-          readJobs(home, name, name).some((j) => j.alive) ||
-          readQuestions(home).length > 0 ||
-          (existsSync(stateDb()) && listQueue(openState(stateDb())).some((j) => j.repo === name));
-        if (busy)
-          throw new Error("A job runs, is queued or waits for an answer here: finish or stop it first.");
+        const queued = existsSync(stateDb())
+          ? listQueue(openState(stateDb())).filter((j) => j.repo === name)
+          : [];
+        const helpers = runningHelpers(home, new Date());
+        const busy = [
+          ...readJobs(home, name, name)
+            .filter((j) => j.alive)
+            .map((j) => `the job for #${j.marker.issue} runs`),
+          ...queued.map((j) => `job ${j.id} (#${j.issue}) is ${j.status} in the queue`),
+          ...readQuestions(home).map((q) => `a question waits for an answer: ${q.title}`),
+          ...(helpers ? [`${helpers} implementer(s) run in a session`] : []),
+          ...(currentPreview(home) ? ["a preview runs (preview --stop)"] : []),
+        ];
+        if (busy.length) throw new Error(`Not moved, work goes on here: ${busy.join("; ")}`);
         out({
           status: "moved_out",
           project: name,
