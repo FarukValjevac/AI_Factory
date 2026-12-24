@@ -34,23 +34,33 @@ export interface RestWorkflowRun {
   check_suite_id: number;
   workflow_id: number;
   event: string;
+  head_branch: string | null;
 }
 
 /**
- * Without the results a later run replaced: when an event starts a workflow again on the same commit (an edited pull
- * request text), GitHub lists the checks of both runs. Checks of other apps have no workflow and all count.
+ * Without the results a later run replaced: when a pull request event starts a workflow again on the same commit (an
+ * edited text), GitHub lists the checks of both runs. Only a later result of the same check replaces one, never the
+ * mere start of a run, and never a skipped check. In doubt both count.
  */
 export function newestRuns(runs: RestCheckRun[], workflows: RestWorkflowRun[]): RestCheckRun[] {
-  const bySuite = new Map(workflows.map((w) => [w.check_suite_id, `${w.workflow_id} ${w.event}`]));
-  const newest = new Map<string, number>();
-  for (const w of workflows) {
-    const key = `${w.workflow_id} ${w.event}`;
-    newest.set(key, Math.max(newest.get(key) ?? 0, w.check_suite_id));
-  }
-  return runs.filter((r) => {
-    const suite = r.check_suite?.id;
-    const key = suite === undefined ? undefined : bySuite.get(suite);
-    return key === undefined || newest.get(key) === suite;
+  const bySuite = new Map(workflows.map((w) => [w.check_suite_id, w]));
+  const workflow = (r: RestCheckRun) => {
+    const w = r.check_suite && bySuite.get(r.check_suite.id);
+    return w && /^pull_request/.test(w.event) ? `${w.workflow_id} ${w.event} ${w.head_branch}` : undefined;
+  };
+  return runs.filter((old) => {
+    const key = workflow(old);
+    if (key === undefined || old.id === undefined || !old.name) return true;
+    const { id, name, check_suite } = old;
+    return !runs.some(
+      (r) =>
+        r.name === name &&
+        r.id !== undefined &&
+        r.id > id &&
+        r.check_suite?.id !== check_suite?.id &&
+        r.conclusion !== "skipped" &&
+        workflow(r) === key,
+    );
   });
 }
 

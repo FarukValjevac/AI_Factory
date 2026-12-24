@@ -12,7 +12,9 @@ import {
   protectionBlocker,
   toOpenPull,
   toPullRequest,
+  type RestCheckRun,
   type RestPull,
+  type RestWorkflowRun,
 } from "./rest.js";
 
 const pull = (over: Partial<RestPull> = {}): RestPull => ({
@@ -96,24 +98,55 @@ it.each([
   else expect(held).toBeUndefined();
 });
 
-it("counts only the newest run of a workflow", () => {
-  const run = (suite: number, conclusion: string) => ({
-    name: "gate",
-    status: "completed",
+describe("newestRuns", () => {
+  const check = (id: number, suite: number, conclusion: string | null, name = "gate"): RestCheckRun => ({
+    id,
+    name,
+    status: conclusion ? "completed" : "in_progress",
     conclusion,
     check_suite: { id: suite },
   });
-  const workflow = (check_suite_id: number, workflow_id: number, event = "pull_request") => ({
+  const run = (check_suite_id: number, over: Partial<RestWorkflowRun> = {}): RestWorkflowRun => ({
     check_suite_id,
-    workflow_id,
-    event,
+    workflow_id: 5,
+    event: "pull_request",
+    head_branch: "7-thing",
+    ...over,
   });
-  const ran = [run(1, "failure"), run(2, "success")];
-  expect(newestRuns(ran, [workflow(2, 5), workflow(1, 5)])).toEqual([ran[1]]);
-  // Another workflow or event with a check of the same name, and an app without workflows, still count.
-  expect(newestRuns(ran, [workflow(2, 5), workflow(1, 6)])).toEqual(ran);
-  expect(newestRuns(ran, [workflow(2, 5), workflow(1, 5, "push")])).toEqual(ran);
-  expect(newestRuns(ran, [workflow(2, 5)])).toEqual(ran);
+  const green = check(90, 9, "success", "other");
+  const both = [run(1), run(2)];
+
+  it.each<[string, string, RestCheckRun[], RestWorkflowRun[]]>([
+    ["green", "a later run passed", [check(1, 1, "failure"), check(2, 2, "success")], both],
+    ["red", "a later run failed", [check(1, 1, "success"), check(2, 2, "failure")], both],
+    ["pending", "a later run goes on", [check(1, 1, "failure"), check(2, 2, null)], both],
+    ["red", "a later run has no checks", [check(1, 1, "failure")], both],
+    ["pending", "a later run has no checks, the first goes on", [check(1, 1, null)], both],
+    ["red", "a later run skipped it", [check(1, 1, "failure"), check(2, 2, "skipped")], both],
+    ["red", "a later run has another job", [check(1, 1, "failure"), check(2, 2, "success", "linux")], both],
+    ["red", "the older run was started again", [check(3, 1, "failure"), check(2, 2, "success")], both],
+    [
+      "red",
+      "another workflow has a check of that name",
+      [check(1, 1, "failure"), check(2, 2, "success")],
+      [run(1), run(2, { workflow_id: 6 })],
+    ],
+    [
+      "red",
+      "another event started it",
+      [check(1, 1, "failure"), check(2, 2, "success")],
+      [run(1), run(2, { event: "push" })],
+    ],
+    [
+      "red",
+      "it was started by hand twice",
+      [check(1, 1, "failure"), check(2, 2, "success")],
+      [run(1, { event: "workflow_dispatch" }), run(2, { event: "workflow_dispatch" })],
+    ],
+    ["red", "another app reports it", [check(1, 1, "failure"), check(2, 2, "success")], [run(2)]],
+  ])("%s when %s", (state, _, checks, workflows) => {
+    expect(ciState(toPullRequest(pull(), newestRuns([...checks, green], workflows), []))).toBe(state);
+  });
 });
 
 describe("mergeArgs", () => {
@@ -138,6 +171,19 @@ describe("mergeArgs", () => {
 
 describe("factory merge", () => {
   // The built CLI against a stub gh: it logs each call and answers from the files below.
+  const checkRun = (id: number, conclusion: string) => ({
+    id,
+    name: "gate",
+    status: "completed",
+    conclusion,
+    check_suite: { id },
+  });
+  const workflowRun = (check_suite_id: number) => ({
+    check_suite_id,
+    workflow_id: 5,
+    event: "pull_request",
+    head_branch: "7-thing",
+  });
   const merge = (single: object, policy: "ask" | "fyi" = "fyi") => {
     const dir = mkdtempSync(join(tmpdir(), "merge-"));
     const git = (...a: string[]) => spawnSync("git", ["-C", dir, ...a]);
@@ -150,7 +196,9 @@ describe("factory merge", () => {
     writeFileSync(join(home, "jobs", "7", "plan.md"), "| # | Depth |\n| - | - |\n| 1 | light |\n");
     const answers = {
       pull: pull(single),
-      runs: [{ check_runs: [{ status: "completed", conclusion: "success" }] }, { check_runs: [] }],
+      // The check failed first and passed after the text was edited; the lists have two pages.
+      runs: [{ check_runs: [checkRun(1, "failure")] }, { check_runs: [checkRun(2, "success")] }],
+      workflows: [{ workflow_runs: [workflowRun(1)] }, { workflow_runs: [workflowRun(2)] }],
       status: [{ statuses: [] }],
       commits: [[{ commit: { message: "x\n\nRelease-As: 2.0.0" } }]],
     };
@@ -161,7 +209,7 @@ describe("factory merge", () => {
       'case "$*" in',
       `  *PUT*) echo "{}";;`,
       `  *check-runs*) cat "${dir}/runs";;`,
-      `  *actions/runs*) echo '[{"workflow_runs":[]}]';;`,
+      `  *actions/runs*) cat "${dir}/workflows";;`,
       `  */status*) cat "${dir}/status";;`,
       `  */commits*) cat "${dir}/commits";;`,
       `  *) cat "${dir}/pull";;`,
