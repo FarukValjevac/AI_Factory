@@ -18,6 +18,7 @@ import {
   spentOn,
   type JobDeps,
 } from "./job.js";
+import { readWaiting, writeWaiting } from "./waiting.js";
 import { parseClaudeOutput } from "../evals/run.js";
 import { RUN_MARKER, type RunMarker } from "../watchdog/watchdog.js";
 
@@ -539,5 +540,114 @@ describe("readLedger", () => {
     mkdirSync(join(home, "runs"));
     writeFileSync(join(home, "runs", "ledger.jsonl"), '{"issue":1}\n{"issue":2,"cost\n');
     expect(() => readLedger(home)).toThrow(/ledger\.jsonl:2 is not valid JSON/);
+  });
+});
+
+describe("a usage limit of the subscription", () => {
+  const T = "2026-12-18T10:00:00Z";
+  const RESET = Date.parse("2026-12-18T14:00:00Z") / 1000;
+  const limited = (cost: number) =>
+    [
+      JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: RESET } }),
+      JSON.stringify({ type: "assistant", error: "rate_limit" }),
+      result({ subtype: "success", is_error: true, total_cost_usd: cost, result: "You've hit your limit" }),
+    ].join("\n");
+  const failed = (cost: number) =>
+    result({ subtype: "error_during_execution", is_error: true, total_cost_usd: cost });
+  const done = (cost: number) => result({ subtype: "success", is_error: false, total_cost_usd: cost });
+  const waits = { options: ["--no-accept"] };
+  const setUp = (outputs: string[]) => {
+    const root = mkdtempSync(join(tmpdir(), "limit-"));
+    const log: string[] = [];
+    const prompts: string[] = [];
+    const start = (over: Partial<JobDeps> = {}) => {
+      const d = deps(outputs, log);
+      const claude: JobDeps["claude"] = (args, ...rest) => (prompts.push(args[1]!), d.claude(args, ...rest));
+      return { ...runJob(at(root), issue, budgets, { ...d, claude, waits, ...over }), caps: d.budgetsSeen };
+    };
+    return { home: join(root, "home"), log, prompts, start };
+  };
+
+  it("stops the job in the middle and goes on later: no retry used, same budget, told once each", () => {
+    const { home, log, prompts, start } = setUp([failed(1), limited(1), done(1)]);
+    expect(start()).toMatchObject({
+      status: "waiting_usage",
+      attempts: 1,
+      costUsd: 2,
+      caps: ["5.00", "4.00"],
+    });
+    expect(readWaiting(home, 42)).toMatchObject({
+      until: "2026-12-18T14:02:00.000Z",
+      started: true,
+      attempts: 1,
+      spentUsd: 2,
+      options: ["--no-accept"],
+    });
+    expect(log).toHaveLength(1);
+    expect(log[0]).toContain("goes on by itself");
+
+    expect(start()).toMatchObject({ status: "done", attempts: 2, costUsd: 1, caps: ["3.00"] });
+    expect(readWaiting(home, 42)).toBeUndefined();
+    expect(prompts[2]).toContain(RESUME_NOTE);
+    expect(log.filter((l) => l.includes("goes on: the usage limit has reset"))).toHaveLength(1);
+    expect(spentOn(readLedger(home), "2026-12-18")).toBe(3);
+  });
+
+  it("still ends as failed when the retries are used up after the wait", () => {
+    const { start } = setUp([failed(0), limited(0), failed(0), done(0)]);
+    start();
+    expect(start()).toMatchObject({ status: "failed", attempts: 2 });
+  });
+
+  it("ends the job when the limit is still there after three guessed waits, with one message for the wait", () => {
+    const blind = result({
+      subtype: "success",
+      is_error: true,
+      total_cost_usd: 0,
+      result: "5-hour limit reached",
+    });
+    const { home, log, start } = setUp(Array.from({ length: 5 }, () => blind));
+    for (let i = 0; i < 3; i++) expect(start()).toMatchObject({ status: "waiting_usage" });
+    expect(log).toHaveLength(1);
+    expect(start()).toMatchObject({ status: "failed", attempts: 2 });
+    expect(readWaiting(home, 42)).toBeUndefined();
+    expect(log).toHaveLength(2);
+    expect(log[1]).toContain("Failed after 2");
+  });
+
+  it("keeps a refused job waiting and says so only once", () => {
+    const { home, log, prompts, start } = setUp([done(1)]);
+    const planLimits = () => [{ label: "Current session", percent: 100, resets: "in a while" }];
+    for (let i = 0; i < 3; i++) expect(start({ planLimits })).toMatchObject({ status: "refused_plan_usage" });
+    expect(log).toHaveLength(1);
+    expect(log[0]).toContain("It starts by itself after the reset");
+    expect(readWaiting(home, 42)).toMatchObject({ until: "2026-12-18T10:30:00.000Z", started: false });
+    expect(start()).toMatchObject({ status: "done", attempts: 1 });
+    expect(prompts[0]).not.toContain(RESUME_NOTE);
+  });
+
+  it("keeps the daily cap: a waiting job goes on the next day", () => {
+    const { home, log, start } = setUp([]);
+    writeWaiting(home, { issue: 42, root: "/p", until: T, started: true, attempts: 0, spentUsd: 1, pid: 7 });
+    mkdirSync(join(home, "runs"), { recursive: true });
+    writeFileSync(
+      join(home, "runs", "ledger.jsonl"),
+      JSON.stringify({ day: "2026-12-18", issue: 1, costUsd: 8, status: "done" }) + "\n",
+    );
+    expect(start()).toMatchObject({ status: "refused_daily_cap" });
+    expect(readWaiting(home, 42)).toMatchObject({ until: "2026-12-19T00:01:00.000Z", spentUsd: 1, pid: 7 });
+    expect(log).toEqual([]);
+  });
+
+  it("stops at the job budget across the wait", () => {
+    const { home, start } = setUp([]);
+    writeWaiting(home, { issue: 42, root: "/p", until: T, started: true, attempts: 0, spentUsd: 5 });
+    expect(start()).toMatchObject({ status: "budget_exceeded", costUsd: 0, caps: [] });
+  });
+
+  it("does not wait where nothing could start it again", () => {
+    const { home, start } = setUp([limited(0), limited(0)]);
+    expect(start({ waits: undefined })).toMatchObject({ status: "failed", attempts: 2 });
+    expect(readWaiting(home, 42)).toBeUndefined();
   });
 });

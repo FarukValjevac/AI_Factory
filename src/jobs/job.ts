@@ -22,6 +22,15 @@ import type { UsageLevel } from "../usage/plan.js";
 import { findCacheBreaks, parseStream, type CallUsage } from "../usage/stream.js";
 import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
 import { guardFingerprint, pinGuards } from "./pin.js";
+import {
+  clearWaiting,
+  MAX_GUESSES,
+  readWaiting,
+  stoppedByLimit,
+  untilReset,
+  writeWaiting,
+  type WaitingJob,
+} from "./waiting.js";
 import { isAlive, RUN_MARKER, type RunMarker } from "../watchdog/watchdog.js";
 import { ciRule } from "../audit/ci.js";
 import { EFFORT_RULES } from "./depth.js";
@@ -50,6 +59,7 @@ export type JobStatus =
   | "budget_exceeded"
   | "refused_daily_cap"
   | "refused_plan_usage"
+  | "waiting_usage"
   | "failed";
 
 export interface JobResult {
@@ -87,6 +97,8 @@ export interface JobDeps {
   now: () => Date;
   /** Limits of the agent's subscription at or above `max` percent that this job would hit; none when unreadable. */
   planLimits?: (max: number) => UsageLevel[];
+  /** The job may wait for a usage limit to reset (waiting.ts); absent where nothing can start it again. */
+  waits?: { options: string[] };
   /** Docker, to remove the compose projects job helpers leave in worktrees; absent: no cleanup. */
   docker?: DockerDeps;
   /** The checkout's git state after the run, for a warning; undefined when it cannot be read. */
@@ -359,6 +371,17 @@ export function runJob(
   const reserved = reservedByRunning(home);
   const remainingToday = budgets.daily_max_usd - spent - reserved;
   const base = { issue: issue.number, cacheBreaks: [] as string[] };
+  // This job stopped at a usage limit before: it goes on with what it had left, and the owner knows already.
+  const before = readWaiting(home, issue.number);
+  const wait = (until: Date, job: Pick<WaitingJob, "started" | "attempts" | "spentUsd" | "guesses">) =>
+    writeWaiting(home, {
+      issue: issue.number,
+      root,
+      options: deps.waits?.options,
+      ...(before?.pid ? { pid: before.pid, seen: deps.now().toISOString() } : {}),
+      ...job,
+      until: until.toISOString(),
+    });
 
   if (remainingToday <= 0) {
     const r: JobResult = {
@@ -368,6 +391,10 @@ export function runJob(
       costUsd: 0,
       summary: `Daily cap reached: $${spent.toFixed(2)} of $${budgets.daily_max_usd} spent today${reserved ? `, $${reserved.toFixed(2)} held by running jobs` : ""}.`,
     };
+    if (before && deps.waits) {
+      wait(new Date(Date.parse(day) + 86_400_000 + 60_000), before); // the day of the cap ends at midnight UTC
+      return r;
+    }
     deps.notify(
       "budget_warning",
       `Job #${issue.number} not started. ${r.summary} Start it tomorrow or raise the cap in ${homePaths.activation(home)}.`,
@@ -387,22 +414,28 @@ export function runJob(
       costUsd: 0,
       summary: `Plan usage is at the ${budgets.plan_max_percent}% limit for new jobs: ${used}.`,
     };
-    deps.notify(
-      "budget_warning",
-      `Job #${issue.number} not started. ${r.summary} Start it after the reset, or raise plan_max_percent in ${homePaths.activation(home)}.`,
-    );
+    if (deps.waits)
+      wait(untilReset(full, deps.now()), before ?? { started: false, attempts: 0, spentUsd: 0 });
+    if (!before || !deps.waits)
+      deps.notify(
+        "budget_warning",
+        `Job #${issue.number} not started. ${r.summary} ${deps.waits ? "It starts by itself after the reset" : "Start it after the reset"}, or raise plan_max_percent in ${homePaths.activation(home)}${deps.waits ? " and start it now" : ""}.`,
+      );
     return r;
   }
 
   const dir = join(homePaths.runs(home), `${issue.number}-${deps.now().getTime()}`);
   mkdirSync(dir, { recursive: true });
   let cost = 0;
-  let attempts = 0;
+  const spentBefore = before?.spentUsd ?? 0;
+  let attempts = before?.attempts ?? 0;
   let status: JobStatus = "failed";
   let summary = "";
   let pullRequest: string | undefined;
   // Why the last attempt was incomplete; the next attempt is told to resume.
-  let incomplete: string | undefined;
+  let incomplete: string | undefined = before?.started ? "stopped by the usage limit" : undefined;
+  // Set when the usage limit stopped the job: when to go on.
+  let goOn: ReturnType<typeof stoppedByLimit>;
   const calls: CallUsage[] = [];
   // Every attempt runs the guards the job started with, whatever branch the job switches to.
   const pinned = pinGuards(root, dir, { home, cli: place.cli });
@@ -411,9 +444,17 @@ export function runJob(
     pid: process.pid,
     issue: issue.number,
     startedAt: deps.now().toISOString(),
-    capUsd: Math.min(budgets.job_max_usd, remainingToday),
+    capUsd: Math.min(budgets.job_max_usd - spentBefore, remainingToday),
     attempt: 0,
   };
+  // The run marker stands for the job from here on.
+  writeFileSync(join(dir, RUN_MARKER), JSON.stringify(marker) + "\n");
+  if (before) {
+    clearWaiting(home, issue.number);
+    // After a guessed time nobody knows yet whether it has.
+    if (!before.guesses)
+      deps.notify("budget_warning", `Job #${issue.number} goes on: the usage limit has reset.`);
+  }
 
   // Compose projects before the run: those that appear during it in a helper's worktree are removed after it.
   const composeBefore = safe(() => deps.docker?.list());
@@ -423,7 +464,7 @@ export function runJob(
 
   try {
     while (attempts <= budgets.max_retries) {
-      const cap = Math.min(budgets.job_max_usd - cost, remainingToday - cost);
+      const cap = Math.min(budgets.job_max_usd - spentBefore - cost, remainingToday - cost);
       if (cap <= 0.01) {
         status = "budget_exceeded";
         break;
@@ -508,6 +549,13 @@ export function runJob(
         }
       }
       if (!outcome.retry) break;
+      goOn = deps.waits && stoppedByLimit(stdout, summary, deps.now());
+      const tooOften = goOn?.guess && (before?.guesses ?? 0) >= MAX_GUESSES;
+      if (goOn && !tooOften && guardFingerprint(root) === pinned.fingerprint) {
+        attempts--; // the limit is not the job's fault
+        status = "waiting_usage";
+        break;
+      }
     }
   } finally {
     rmSync(join(dir, RUN_MARKER), { force: true });
@@ -546,6 +594,14 @@ export function runJob(
     JSON.stringify({ day, issue: issue.number, costUsd: cost, status }) + "\n",
   );
 
+  if (status === "waiting_usage" && goOn)
+    wait(goOn.until, {
+      started: true,
+      attempts,
+      spentUsd: spentBefore + cost,
+      guesses: goOn.guess ? (before?.guesses ?? 0) + 1 : 0,
+    });
+
   const cacheBreaks = findCacheBreaks(calls);
   if (cacheBreaks.length)
     deps.notify("cache_break", `Job #${issue.number}: ${cacheBreaks.join(", ")} stopped reading the cache.`);
@@ -556,15 +612,17 @@ export function runJob(
     budget_exceeded: `Stopped at the job budget ($${budgets.job_max_usd}).`,
     refused_daily_cap: "Not started (daily cap).",
     refused_plan_usage: "Not started (plan usage).",
+    waiting_usage: `Stopped by the usage limit of your plan. It goes on by itself after ${goOn?.until.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.`,
     failed: `Failed after ${attempts} attempt(s).`,
   };
   const costLine =
     `Cost: $${cost.toFixed(2)} · attempts: ${attempts}` +
     (composeRemoved.length ? ` · removed leftover containers: ${composeRemoved.join(", ")}` : "");
-  deps.notify(
-    status === "budget_exceeded" ? "budget_warning" : "run_finished",
-    `#${issue.number}: ${headline[status]} ${costLine}${summary ? `\n\n${summary.slice(0, 1500)}` : ""}`,
-  );
+  if (status !== "waiting_usage" || !before?.guesses)
+    deps.notify(
+      status === "budget_exceeded" ? "budget_warning" : "run_finished",
+      `#${issue.number}: ${headline[status]} ${costLine}${summary ? `\n\n${summary.slice(0, 1500)}` : ""}`,
+    );
 
   return { ...base, status, attempts, costUsd: cost, summary, pullRequest, cacheBreaks, composeRemoved };
 }
