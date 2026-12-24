@@ -122,19 +122,34 @@ export function takeOver(db: DatabaseSync, id: number, from: string, worker: str
   return Number(r.changes) > 0;
 }
 
-/** Marks a running job finished (`done` or `failed`, or the job's own status) with its cost. */
+/** Marks a running job finished (`done` or `failed`, or the job's own status); its cost comes on top of `requeueJob`'s. */
 export function finishJob(db: DatabaseSync, id: number, status: string, now: Date, costUsd?: number): void {
-  db.prepare("UPDATE jobs SET status = ?, finished_at = ?, cost_usd = ? WHERE id = ?").run(
-    status,
-    now.toISOString(),
-    costUsd ?? null,
-    id,
-  );
+  db.prepare(
+    "UPDATE jobs SET status = ?, finished_at = ?, cost_usd = coalesce(cost_usd + ?, ?, cost_usd) WHERE id = ?",
+  ).run(status, now.toISOString(), costUsd ?? null, costUsd ?? null, id);
 }
 
-/** Puts a running job back into the queue, at its old place. */
-export function requeueJob(db: DatabaseSync, id: number): void {
-  db.prepare("UPDATE jobs SET status = 'queued', worker = NULL WHERE id = ?").run(id);
+/**
+ * Puts a running job back into the queue, at its old place, with all it has spent so far. False when it does not run
+ * any more: it was taken out of the queue.
+ */
+export function requeueJob(db: DatabaseSync, id: number, spentUsd?: number): boolean {
+  const r = db
+    .prepare(
+      "UPDATE jobs SET status = 'queued', worker = NULL, cost_usd = coalesce(?, cost_usd) WHERE id = ? AND status = 'running'",
+    )
+    .run(spentUsd ?? null, id);
+  return Number(r.changes) > 0;
+}
+
+/** Ends a queued or running job as `stopped`. False when it is not as it was listed any more. */
+export function removeJob(db: DatabaseSync, job: ListedJob, now: Date): boolean {
+  const r = db
+    .prepare(
+      "UPDATE jobs SET status = 'stopped', finished_at = ? WHERE id = ? AND status = ? AND worker IS ?",
+    )
+    .run(now.toISOString(), job.id, job.status, job.worker);
+  return Number(r.changes) > 0;
 }
 
 /**

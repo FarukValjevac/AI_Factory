@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   claimIssue,
+  clearWaiting,
   MAX_FAILED_STARTS,
   readWaiting,
   releaseIssue,
@@ -22,10 +23,10 @@ import {
   writeWaiting,
   type WaitingJob,
 } from "../jobs/waiting.js";
-import { claimNext, dropQueued, enqueue, listQueue } from "../queue/queue.js";
+import { claimNext, dropQueued, enqueue, listQueue, removeJob } from "../queue/queue.js";
 import { openState } from "../state/db.js";
 import { localBackend, runArgs, type Backend } from "./backend.js";
-import { jobSpec, workerName, workOne } from "./worker.js";
+import { jobSpec, MAX_LOST_STARTS, workerName, workOne } from "./worker.js";
 
 // A stub docker on PATH: records each call's arguments, `wait` prints $STUB_EXIT, `run` fails when $STUB_RUN_FAIL.
 let dir: string;
@@ -267,7 +268,7 @@ describe("a queued job that a usage limit stopped", () => {
       return 1;
     };
     expect(work(0, stopped)).toMatchObject({ status: "waiting_usage" });
-    expect(rows(db)).toEqual([{ issue: 7, status: "queued", cost: null }]);
+    expect(rows(db)).toEqual([{ issue: 7, status: "queued", cost: 2 }]);
     expect(work(1, () => 0)).toBeUndefined();
     enqueue(db, { project: "app", repo: "me/app", issue: 8 }, at(1));
     expect(work(59, () => 0)).toMatchObject({ job: { issue: 8 }, status: "done" });
@@ -335,6 +336,25 @@ describe("a queued job that a usage limit stopped", () => {
     expect(r).toMatchObject({ status: "already_running" });
     expect(existsSync(join(dir, "calls"))).toBe(false);
     expect(listQueue(db)).toMatchObject([{ issue: 7, status: "queued", worker: null }]);
+  });
+
+  it("does not come back into the queue when it was removed while it ran", () => {
+    const { db, home } = setup();
+    const removed = () => {
+      expect(removeJob(db, listQueue(db)[0]!, at(0))).toBe(true);
+      writeWaiting(home, waiting());
+      return 1;
+    };
+    expect(worker(db, home).work(0, removed)).toMatchObject({ status: "failed", gaveUp: true });
+    expect(listQueue(db)).toEqual([]);
+    expect(readWaiting(home, 7)).toBeUndefined();
+  });
+
+  it("has a log from the moment its container has started", () => {
+    const { db, home } = setup();
+    let there: string[] = [];
+    worker(db, home).work(0, () => ((there = readdirSync(join(home, "runs"))), 0));
+    expect(there).toEqual(["container-1-20260101T100000Z.log"]);
   });
 
   it("keeps the output of each start", () => {
@@ -430,10 +450,48 @@ describe("a job whose worker was stopped", () => {
     expect(did).toEqual(["ps", "rm", "volume"]);
   });
 
-  it.each(["", "created"])("does not count as done when its container never ran (%j)", (state) => {
-    const { home, work } = left(state, 0);
+  it.each(["", "created"])("starts again when its container never ran (%j)", (state) => {
+    const { db, home, did, work } = left(state, 0);
     ledger(home, "done"); // an earlier job of this issue
+    expect(work()).toMatchObject({ status: "queued" });
+    expect(did).not.toContain("run");
+    expect(listQueue(db)).toMatchObject([{ issue: 7, status: "queued", worker: null }]);
+    expect(work()).toMatchObject({ status: "done" });
+    expect(did).toContain("run");
+  });
+
+  it("fails when its worker is stopped before the container each time, and says so", () => {
+    const { db, home, did, work } = left("");
+    ledger(home, "done"); // an earlier job of this issue
+    db.prepare("UPDATE jobs SET enqueued_at = ?").run(start.toISOString());
+    for (let i = 1; i < MAX_LOST_STARTS; i++) {
+      expect(work()).toMatchObject({ status: "queued" });
+      const worker = workerName({ name: "local" } as Backend, ended());
+      expect(claimNext(db, worker, new Date(start.getTime() + i * 1000))?.id).toBe(1);
+    }
+    expect(work()).toMatchObject({ status: "failed", gaveUp: true });
+    expect(did).not.toContain("run");
+    expect(db.prepare("SELECT status, cost_usd FROM jobs").get()).toEqual({
+      status: "failed",
+      cost_usd: null,
+    });
+  });
+
+  it("does not run again when its container has run and is gone without its output", () => {
+    const { log, work } = left("");
+    writeFileSync(log, "");
     expect(work()).toMatchObject({ status: "failed" });
+  });
+
+  it("counts what it spent before the wait, though the container has ended the wait", () => {
+    const { db, home, work } = left("exited");
+    waits(home, soon);
+    expect(work()).toMatchObject({ status: "waiting_usage" });
+    clearWaiting(home, 7);
+    claimNext(db, workerName({ name: "local" } as Backend, ended()), start);
+    ledger(home, "failed");
+    expect(work()).toMatchObject({ status: "failed" });
+    expect(db.prepare("SELECT cost_usd FROM jobs").get()).toEqual({ cost_usd: 5 });
   });
 
   it("stays as it is while docker cannot be asked, and other jobs run", () => {

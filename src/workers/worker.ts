@@ -1,5 +1,5 @@
 // A worker: takes the next job from the queue, runs it in a container on its backend, records the outcome.
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, uptime } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -19,6 +19,7 @@ import {
   listQueue,
   requeueJob,
   takeOver,
+  type ListedJob,
   type QueuedJob,
   type StartedJob,
 } from "../queue/queue.js";
@@ -59,11 +60,32 @@ export const CONTAINER_GUARDS = "/guards";
 /** Policy files of the home, mounted read-only over the (writable) home: a job cannot loosen them for later jobs. */
 export const POLICY_FILES = ["decisions.yml", "activation.yml"];
 
-const containerName = (job: QueuedJob) => `factory-job-${job.id}`;
+export const containerName = (job: QueuedJob) => `factory-job-${job.id}`;
 
-/** One file for each start of a job. */
+/** The name of a job's log for the start at this time: one file for each start, there once its container has started. */
+const logName = (job: QueuedJob, at: string) => `container-${job.id}-${at.replace(/[-:]|\.\d+/g, "")}.log`;
 const containerLog = (home: string, job: StartedJob) =>
-  join(homePaths.runs(home), `container-${job.id}-${job.started_at.replace(/[-:]|\.\d+/g, "")}.log`);
+  join(homePaths.runs(home), logName(job, job.started_at));
+
+function saveLog(home: string, job: StartedJob, text: string): void {
+  mkdirSync(homePaths.runs(home), { recursive: true });
+  writeFileSync(containerLog(home, job), text);
+}
+
+/** The log of a start whose worker was stopped before the container started. */
+const LOST_START = "The worker was stopped before the container started.\n";
+/** After so many of them the job fails: something stops the worker each time. */
+export const MAX_LOST_STARTS = 3;
+
+const lostStarts = (home: string, job: StartedJob): number =>
+  !existsSync(homePaths.runs(home))
+    ? 0
+    : readdirSync(homePaths.runs(home)).filter(
+        (f) =>
+          f.startsWith(`container-${job.id}-`) &&
+          f >= logName(job, job.enqueued_at) &&
+          readFileSync(join(homePaths.runs(home), f), "utf8") === LOST_START,
+      ).length;
 
 /**
  * The container for one queued job: clones the repository into /work and runs the issue headless. Its guards are
@@ -131,13 +153,23 @@ const workerPlace = (backend: Backend) => (backend.name === "local" ? "" : ` ${b
 export const workerName = (backend: Backend, pid = process.pid): string =>
   `${hostname()}-${pid}${workerPlace(backend)}`;
 
-/** The job's worker ran on this machine, with the same place for its containers, and its process has ended. */
-function workerGone(job: StartedJob, worker: string, backend: Backend, now: Date): boolean {
-  const pid = Number(worker.slice(hostname().length + 1, worker.length - workerPlace(backend).length));
-  if (!pid || worker !== workerName(backend, pid)) return false;
+/** The process number of a worker of this machine. */
+const pidHere = (worker: string): number | undefined =>
+  worker.startsWith(`${hostname()}-`)
+    ? Number(/^(\d+)(?: |$)/.exec(worker.slice(hostname().length + 1))?.[1]) || undefined
+    : undefined;
+
+/** The job's worker seems to run on this machine still: another program may have its process number by now. */
+export function workerLives({ worker, started_at }: Pick<ListedJob, "worker" | "started_at">, now: Date) {
+  const pid = worker && pidHere(worker);
+  if (!pid || !started_at) return false;
   // From before the computer started: the number belongs to another program.
-  return !isAlive(pid) || Date.parse(job.started_at) < now.getTime() - uptime() * 1000;
+  return isAlive(pid) && Date.parse(started_at) >= now.getTime() - uptime() * 1000;
 }
+
+/** The job's worker ran on this machine, with the same place for its containers, and its process has ended. */
+const workerGone = (job: StartedJob, worker: string, backend: Backend, now: Date): boolean =>
+  worker === workerName(backend, pidHere(worker)) && !workerLives({ ...job, worker }, now);
 
 /**
  * Takes a running job whose worker has ended, with its issue; `started` when it left a container. A job whose
@@ -169,7 +201,7 @@ function takeOrphan(
 /**
  * Brings a job to its end that a worker left behind when it was stopped, or else runs the next job that may start, if
  * any. The worker holds the issue meanwhile, wherever the container runs. A job that waits for a usage reset goes back
- * into the queue.
+ * into the queue, and so does one whose worker was stopped before its container started.
  */
 export function workOne(db: DatabaseSync, backend: Backend, o: WorkOptions): WorkResult | undefined {
   const now = o.now ?? (() => new Date());
@@ -220,23 +252,39 @@ function runClaimed(
   const { exitCode, lost } =
     run === "ended" ? { exitCode: exitOf(home, job), lost: false } : runAndFetch(backend, o, job, home, run);
   if (run === "ended") cleanUp(backend, o, job);
+  const lostStart = run === "ended" && !existsSync(log);
   const wait = readWaiting(home, job.issue);
   const waits = wait?.queue !== undefined;
   // The same time as before: the job did not begin, e.g. without a network. Results that are lost hold what the job
   // spent: it must not go on without them.
-  if (waits && exitCode !== 0 && !lost && (wait.until !== before?.until || retryStart(home, wait, now()))) {
-    requeueJob(db, job.id);
+  if (
+    waits &&
+    exitCode !== 0 &&
+    !lost &&
+    (wait.until !== before?.until || retryStart(home, wait, now())) &&
+    requeueJob(db, job.id, wait.spentUsd)
+  )
     return { job, status: "waiting_usage", exitCode, log };
-  }
   if (waits) clearWaiting(home, job.issue);
+  if (lostStart) {
+    const again = lostStarts(home, job) + 1 < MAX_LOST_STARTS && requeueJob(db, job.id);
+    saveLog(home, job, LOST_START);
+    if (again) return { job, status: "queued", exitCode, log };
+  }
 
-  const entry = lastEntry(home, job.issue);
+  // What the ledger has for a job that never ran is an earlier job's.
+  const entry = lostStart ? undefined : lastEntry(home, job.issue);
   // An entry from before the wait is not this run's: its cost is part of what the job had spent.
   const own = entry?.status === "waiting_usage" ? undefined : entry;
   const status = exitCode === 0 ? "done" : own && own.status !== "done" ? own.status : "failed";
-  const cost = own || before ? (before?.spentUsd ?? 0) + (own?.costUsd ?? 0) : undefined;
-  finishJob(db, job.id, status, now(), cost);
-  return { job, status, exitCode, log, ...(exitCode !== 0 && (waits || lost) ? { gaveUp: true } : {}) };
+  finishJob(db, job.id, status, now(), own?.costUsd);
+  return {
+    job,
+    status,
+    exitCode,
+    log,
+    ...(exitCode !== 0 && (waits || lost || lostStart) ? { gaveUp: true } : {}),
+  };
 }
 
 const lastEntry = (home: string, issue: number) =>
@@ -244,9 +292,12 @@ const lastEntry = (home: string, issue: number) =>
     .filter((e) => e.issue === issue)
     .at(-1);
 
-/** How a container ended that is gone. Without a log of this start the ledger's last entry is an earlier run's. */
-const exitOf = (home: string, job: StartedJob): number =>
-  existsSync(containerLog(home, job)) && lastEntry(home, job.issue)?.status === "done" ? 0 : 1;
+/** How a container ended that is gone. Without its output the ledger's last entry may be an earlier run's. */
+function exitOf(home: string, job: StartedJob): number {
+  const log = containerLog(home, job);
+  const ended = existsSync(log) && readFileSync(log, "utf8") !== "";
+  return ended && lastEntry(home, job.issue)?.status === "done" ? 0 : 1;
+}
 
 const guardsOf = (o: WorkOptions, job: QueuedJob) => join(o.guardsBase, containerName(job));
 
@@ -281,11 +332,11 @@ function runAndFetch(
       const guards = backend.share(join(guardsDir, PINNED_DIR));
       const policy = POLICY_FILES.filter((f) => existsSync(join(home, f)));
       startContainer(backend, jobSpec(job, { home: there, guards, policy }, o.image));
+      saveLog(home, job, "");
     }
     const r = waitForContainer(backend, containerName(job));
     exitCode = r.exitCode;
-    mkdirSync(homePaths.runs(home), { recursive: true });
-    writeFileSync(containerLog(home, job), r.logs);
+    saveLog(home, job, r.logs);
   } catch (e) {
     console.error(`job ${job.id} (#${job.issue}): ${(e as Error).message}`);
     removeContainer(backend, containerName(job)); // it may run still: nothing may write what is fetched now

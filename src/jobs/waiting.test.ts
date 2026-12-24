@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { keepAwakeArgs } from "../power/keep-awake.js";
@@ -425,6 +425,80 @@ describe("factory run-issue and work", () => {
     claimNext(db, "w", now);
     expect(add()).toMatchObject({ status: "already_running", id });
     expect(db.prepare("SELECT count(*) AS n FROM jobs").get()).toEqual({ n: 1 });
+  });
+
+  /** Job 42 with this worker, stopped by a usage limit meanwhile. */
+  const withWorker = (worker: string) => {
+    const s = setUp();
+    const { id, statuses } = queued(s.dir);
+    claimNext(openState(join(s.dir, "db")), worker, new Date());
+    writeWaiting(s.own, job({ queue: id }));
+    return { ...s, id, statuses, remove: (...a: string[]) => s.run({}, "queue", "remove", "42", ...a) };
+  };
+
+  it.each(["old-name-4242", "gone-1 ssh:me@server"])(
+    "queue remove frees an issue whose worker (%s) cannot come back",
+    { timeout: 60_000 },
+    (worker) => {
+      const { own, run, id, statuses, remove } = withWorker(worker);
+      mkdirSync(join(own, "state", "running"), { recursive: true });
+      writeFileSync(join(own, "state", "running", "42"), `${spawnSync("true").pid} old-name`);
+      for (const command of [
+        ["run-issue", "42"],
+        ["queue", "add", "42"],
+      ]) {
+        const r = run({}, ...command);
+        expect(status(r.stdout)).toBe("already_running");
+        expect(r.stderr).toContain("factory queue remove 42");
+        expect(r.stderr).toContain(`docker rm --force factory-job-${id}`);
+      }
+      const removed = remove();
+      expect(JSON.parse(removed.stdout)).toEqual({ id, issue: 42, status: "stopped" });
+      expect(removed.stderr).toContain(`docker rm --force factory-job-${id}`);
+      expect(statuses()).toEqual(["stopped"]);
+      expect(readWaiting(own, 42)).toBeUndefined();
+      expect(existsSync(join(own, "state", "running", "42"))).toBe(false);
+      expect(status(run({}, "run-issue", "42").stdout)).toBe("refused_plan_usage"); // it got past the queue
+      expect(status(remove().stdout)).toBe("not_queued");
+    },
+  );
+
+  it("queue remove refuses while the worker seems to live here, unless forced", { timeout: 60_000 }, () => {
+    const { own, statuses, remove } = withWorker(`${hostname()}-${process.pid}`);
+    const refused = () => {
+      const r = remove();
+      expect([r.status, status(r.stdout)]).toEqual([1, "already_running"]);
+      expect(r.stderr).toContain("--force");
+      expect(statuses()).toEqual(["running"]);
+      expect(readWaiting(own, 42)).toBeDefined();
+    };
+    refused();
+    claimIssue(own, 42);
+    refused();
+    expect(status(remove("--force").stdout)).toBe("stopped");
+    expect(statuses()).toEqual(["stopped"]);
+    expect(runningJob(own, 42)).toBe(false);
+  });
+
+  it(
+    "queue remove sees a live worker by its claim after the computer got another name",
+    { timeout: 60_000 },
+    () => {
+      const { own, statuses, remove } = withWorker("old-name-4242");
+      claimIssue(own, 42);
+      expect(status(remove().stdout)).toBe("already_running");
+      expect(statuses()).toEqual(["running"]);
+      expect(runningJob(own, 42)).toBe(true);
+    },
+  );
+
+  it("queue remove takes out a queued job, and leaves a start by hand alone", { timeout: 60_000 }, () => {
+    const { dir, own, run } = setUp();
+    const { statuses } = queued(dir);
+    claimIssue(own, 42);
+    expect(status(run({}, "queue", "remove", "42", "--force").stdout)).toBe("stopped");
+    expect(statuses()).toEqual(["stopped"]);
+    expect(runningJob(own, 42)).toBe(true);
   });
 
   it(

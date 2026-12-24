@@ -110,6 +110,7 @@ import {
   abandoned,
   claimIssue,
   clearWaiting,
+  dropClaim,
   readWaiting,
   runningJob,
   waitForJob,
@@ -225,10 +226,10 @@ import {
 } from "../src/projects/home.js";
 import { movedAway, moveIn, moveOut, runningHelpers } from "../src/projects/move.js";
 import { backupState, importHome, openState, summary } from "../src/state/db.js";
-import { dropQueued, enqueue, listQueue, type ListedJob } from "../src/queue/queue.js";
+import { dropQueued, enqueue, listQueue, removeJob, type ListedJob } from "../src/queue/queue.js";
 import { simulationReport } from "../src/queue/simulate.js";
 import { localBackend, sshBackend } from "../src/workers/backend.js";
-import { workerName, workOne } from "../src/workers/worker.js";
+import { containerName, workerLives, workerName, workOne } from "../src/workers/worker.js";
 import {
   applyPolicy,
   loadQuestions,
@@ -483,13 +484,17 @@ function listedJobs(): ListedJob[] {
   return listQueue(openState(stateDb())).filter((j) => j.project === project);
 }
 
+/** What to do about a job whose worker does not come to its end. */
+const stuckHint = (job: ListedJob) =>
+  `Job #${job.issue} is with worker ${job.worker}. If that one was stopped, start it again the same way (factory worker): it brings the job to its end. If it cannot come back, e.g. on another computer: factory queue remove ${job.issue}. ${mayRun(job)}`;
+
+const mayRun = (job: ListedJob) =>
+  `Its container may run still; to end it, where it runs: docker rm --force ${containerName(job)}`;
+
 /** A worker has the issue, also when it was stopped: its container may run still, and the next worker takes it over. */
 function withWorker(issue: number): boolean {
   const job = listedJobs().find((j) => j.issue === issue && j.status === "running");
-  if (job)
-    console.error(
-      `Job #${issue} is with worker ${job.worker}. If that one was stopped, start it again the same way (factory worker): it brings the job to its end.`,
-    );
+  if (job) console.error(stuckHint(job));
   return job !== undefined;
 }
 
@@ -2082,7 +2087,8 @@ switch (command) {
     break;
   }
   case "queue": {
-    // The job queue in the state database: `add <issue> [--priority n]` for this project, `list`, `simulate`.
+    // The job queue in the state database: `add <issue> [--priority n]` and `remove <issue> [--force]` for this
+    // project, `list`, `simulate`.
     const action = args[0] ?? "list";
     if (action === "add") {
       const issue = Number(args[1]);
@@ -2109,6 +2115,7 @@ switch (command) {
           already_queued: "it is in the queue already",
         }[status];
         console.error(`Job #${issue} not queued again: ${text}.`);
+        if (listed?.status === "running") console.error(stuckHint(listed));
         out({ status, id: listed?.id, issue, priority: listed?.priority });
         break;
       }
@@ -2118,11 +2125,45 @@ switch (command) {
         new Date(),
       );
       out({ status: "queued", id, issue, priority });
+    } else if (action === "remove") {
+      const issue = Number(args[1]);
+      if (!Number.isInteger(issue) || issue <= 0) {
+        console.error("usage: factory queue remove <issue> [--force]");
+        process.exit(2);
+      }
+      const job = listedJobs().find((j) => j.issue === issue);
+      if (!job) {
+        out({ issue, status: "not_queued" });
+        break;
+      }
+      const running = job.status === "running";
+      const force = args.includes("--force");
+      if (running && force) dropClaim(home, issue);
+      // The claim, kept until this process ends, replaces a dead worker's: nothing starts the issue meanwhile.
+      if (running && ((!force && workerLives(job, new Date())) || !claimIssue(home, issue))) {
+        console.error(
+          `Job #${issue} not removed: its worker ${job.worker} seems to run on this machine. Stop that one first; if its number belongs to another program by now: factory queue remove ${issue} --force`,
+        );
+        out({ id: job.id, issue, status: "already_running" });
+        process.exit(1);
+      }
+      if (!removeJob(openState(stateDb()), job, new Date())) {
+        console.error(
+          `Job #${issue} not removed: a worker has just taken it or ended it. Look again: queue list`,
+        );
+        out({ id: job.id, issue, status: "changed" });
+        process.exit(1);
+      }
+      if (readWaiting(home, issue)?.queue !== undefined) clearWaiting(home, issue);
+      if (running) console.error(`Job #${issue} was with worker ${job.worker}. ${mayRun(job)}`);
+      out({ id: job.id, issue, status: "stopped" });
     } else if (action === "list") out(listQueue(openState(stateDb())));
     else if (action === "simulate")
       console.log(simulationReport({ products: 100, busyProducts: 10, seed: 42 }, [2, 4, 8, 16]));
     else {
-      console.error("usage: factory queue add <issue> [--priority n] | list | simulate");
+      console.error(
+        "usage: factory queue add <issue> [--priority n] | remove <issue> [--force] | list | simulate",
+      );
       process.exit(2);
     }
     break;
@@ -2156,7 +2197,7 @@ switch (command) {
           await notifyOwner(
             tgClient(cfg),
             "job_stopped",
-            `Job #${r.job.issue} does not go on by itself: its container did not start for a day, or its results could not be copied back. Queue it again: queue add ${r.job.issue}. Log: ${r.log}`,
+            `Job #${r.job.issue} does not go on by itself: its container did not start, or its results could not be copied back. Queue it again: queue add ${r.job.issue}. Log: ${r.log}`,
             r.job.repo,
           ).catch((e: Error) => console.error(`owner not told: ${e.message}`));
         syncState();
@@ -2223,7 +2264,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | wait-job <n> [--stop] | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | move-out <file> | move-in <file> [--replace] | migrate-out | home | lead-prompt | telegram off|on|status | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | findings [note|publish|drop] | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | wait-job <n> [--stop] | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | move-out <file> | move-in <file> [--replace] | migrate-out | home | lead-prompt | telegram off|on|status | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | findings [note|publish|drop] | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|remove <issue> [--force]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
     );
     process.exit(2);
 }

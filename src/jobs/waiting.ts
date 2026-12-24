@@ -198,6 +198,10 @@ export function claimIssue(home: string, issue: number, alive = isAlive, uptimeS
   return false;
 }
 
+/** Takes an issue from whatever process has it, for an owner who knows that this is not a job. */
+export const dropClaim = (home: string, issue: number): void =>
+  rmSync(claimFile(home, issue), { force: true });
+
 const claimFile = (home: string, issue: number) => join(homePaths.state(home), "running", String(issue));
 
 function readClaim(file: string): string | undefined {
