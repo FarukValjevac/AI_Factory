@@ -25,6 +25,7 @@ describe("alerts from a cloud session", () => {
     expect(text).toContain("&lt;40&gt; rows");
     expect(text).toContain("• Keep it (recommended)");
     expect(text).toContain('<a href="https://claude.ai/code/session_01Abc">Answer in Claude</a>');
+    expect(text).toContain("Replies here in Telegram are not read.");
     expect(sessionLink({ CLAUDE_CODE_REMOTE_SESSION_ID: 'x"><b>' })).toBeUndefined();
   });
 

@@ -82,8 +82,8 @@ You should get the card with a diagram and buttons. Tap one: the command prints 
 ## 5. Cloud sessions: alerts with a link
 
 In a Claude cloud session the factory never waits for Telegram: an idle machine pauses, and only one program may poll a
-bot. It sends each question that needs you as one message with a link, and you answer in the session. Other notes stay in
-the session. One bot serves all projects, also the decision bot from step 3 while a computer listens to it.
+bot. It sends each question that needs you as one message with a link, and you answer in the session: a reply typed in Telegram
+does not reach it. While the hub still runs on a computer, it saves such a reply for the next session you open there. Other notes stay in the session. One bot serves all projects, also the decision bot from step 3 while a computer listens to it.
 
 Once, in the settings of the cloud environment your projects use (never in a chat):
 
