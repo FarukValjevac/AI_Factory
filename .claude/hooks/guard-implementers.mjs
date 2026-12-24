@@ -64,7 +64,22 @@ const type = String(input.tool_input?.subagent_type ?? "");
 if (input.tool_name !== "Agent" || !/^(factory:)?implementer$/.test(type)) process.exit(0);
 const pending = join(dir, `pending-${input.tool_use_id}`);
 
+/** The project moved to another place (src/projects/move.ts): a session still open here starts nothing. */
+function movedAway() {
+  try {
+    return JSON.parse(readFileSync(join(home, "move.json"), "utf8")).away === true;
+  } catch {
+    return false;
+  }
+}
+
 if (event === "PreToolUse") {
+  if (movedAway()) {
+    process.stderr.write(
+      "Blocked: this project moved to another place and is worked on there. Tell the owner and start nothing here.\n",
+    );
+    process.exit(2);
+  }
   const running = active().length;
   const limit = cap();
   if (running >= limit) {

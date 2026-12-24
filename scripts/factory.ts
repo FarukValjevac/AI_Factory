@@ -47,6 +47,9 @@
 //                                             review; result in the job's folder. Exit 9 when red
 //   npm run factory -- merge <pr> [--job j --task t] [--dry-run]  merges only with green CI, a review of exactly this
 //                                             change and the owner's yes where it is needed. Exit 9 when refused
+//   npm run factory -- move-out <file.tgz>    packs the project's home to go on in another place (cloud, computer); the
+//                                             factory starts nothing for it here until it comes back (exit 6)
+//   npm run factory -- move-in <file.tgz> [--replace]  puts it in place there; what it replaces is kept aside
 //   npm run factory -- work [numbers] [--json]  the open issues in order: resume, start, wait (owner) or skip
 //   npm run factory -- cost [job] [--json]    time and list-price cost of the helpers, per job or of one job
 //   npm run factory -- delegate <capability> [--input file|-] [--image file]... [--audio file]... [--out file] [--task t] [--product p] [--project-data] [--session id]
@@ -137,7 +140,13 @@ import {
   weeklyLog,
   weeklyState,
 } from "../src/schedule/weekly.js";
-import { closeQuestion, openQuestion, type WatchProject } from "../src/watchdog/watchdog.js";
+import {
+  closeQuestion,
+  openQuestion,
+  readJobs,
+  readQuestions,
+  type WatchProject,
+} from "../src/watchdog/watchdog.js";
 import { loadActivation } from "../src/config/activation.js";
 import {
   CAPABILITIES,
@@ -202,6 +211,7 @@ import {
   remoteRepo,
   stateDb,
 } from "../src/projects/home.js";
+import { movedAway, moveIn, moveOut, runningHelpers } from "../src/projects/move.js";
 import { backupState, importHome, openState, summary } from "../src/state/db.js";
 import { enqueue, listQueue } from "../src/queue/queue.js";
 import { simulationReport } from "../src/queue/simulate.js";
@@ -286,6 +296,22 @@ const cliPath = () => join(cliFactoryDir(), "bin", "factory.mjs");
 const register = () => registerFile();
 /** The project's factory home: config, notes, runs, state and decision log, outside the project. */
 const home = factoryHome(root, register());
+
+// A project works in one place at a time (src/projects/move.ts): once it left, everything stops here that is not listed.
+const WITHOUT_PROJECT = new Set(
+  "move-in move-out home status projects cost depth usage-check permission cleanup listen inbox-ack telegram telegram-whoami agents models delegate schedule db worker".split(
+    " ",
+  ),
+);
+if (command && !WITHOUT_PROJECT.has(command)) {
+  const away = movedAway(home);
+  if (away) {
+    // The session's Claude reads the first one instead of its instructions; the second one runs unasked in every session.
+    if (command === "lead-prompt") console.log(`STOP: ${away} Tell the owner this and start nothing.`);
+    else if (command !== "session-listen") console.error(away);
+    process.exit(command === "lead-prompt" || command === "session-listen" ? 0 : 6);
+  }
+}
 
 if (command === "work" || command === "lead-prompt") {
   const newer = newerInstalled(factoryRoot());
@@ -383,7 +409,11 @@ function claudeHeadless(a: string[], env: Record<string, string>): string {
 /** Starts the Coach and Gardener in the background when a week has passed (src/schedule/weekly.ts). */
 function startWeeklyRun(): void {
   const dir = weeklyDir();
-  if (weeklyState(dir, new Date()).missing)
+  const { checkout, missing } = weeklyState(dir, new Date());
+  // The week stays open for the place where that project is now.
+  if (checkout && movedAway(factoryHome(checkout, register(), { ...process.env, FACTORY_HOME: undefined })))
+    return;
+  if (missing)
     console.error(
       "Note: the weekly Coach cannot run, its checkout is gone. Tell the owner: factory schedule status",
     );
@@ -845,6 +875,59 @@ switch (command) {
         "",
       ].join("\n"),
     );
+    break;
+  }
+  case "move-out":
+  case "move-in": {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { replace: { type: "boolean", default: false } },
+    });
+    const file = positionals[0];
+    if (!file) {
+      console.error("usage: factory move-out <file.tgz> | factory move-in <file.tgz> [--replace]");
+      process.exit(2);
+    }
+    // The name can differ between places, the repository does not.
+    const name = projectRepo() ?? projectName(root, register());
+    try {
+      if (command === "move-out") {
+        requireHome();
+        const queued = existsSync(stateDb())
+          ? listQueue(openState(stateDb())).filter((j) => j.repo === name)
+          : [];
+        const helpers = runningHelpers(home, new Date());
+        const busy = [
+          ...readJobs(home, name, name)
+            .filter((j) => j.alive)
+            .map((j) => `the job for #${j.marker.issue} runs`),
+          ...queued.map((j) => `job ${j.id} (#${j.issue}) is ${j.status} in the queue`),
+          ...readQuestions(home).map((q) => `a question waits for an answer: ${q.title}`),
+          ...(helpers
+            ? [
+                `${helpers} implementer(s) run in a session (one that a closed session left counts for up to 3 hours)`,
+              ]
+            : []),
+          ...(currentPreview(home) ? ["a preview runs (preview --stop)"] : []),
+        ];
+        if (busy.length) throw new Error(`Not moved, work goes on here: ${busy.join("; ")}`);
+        out({
+          status: "moved_out",
+          project: name,
+          ...moveOut(home, name, file, new Date()),
+          stays: "raw job logs, queue and costs database, and the hidden acceptance scenarios",
+        });
+      } else {
+        const moved = moveIn(home, name, file, new Date(), values.replace);
+        // Registers the project here and takes over newer defaults, never against what the owner changed.
+        initProject(cliFactoryDir(), root, home, { file: register(), repo: projectRepo(), today: today() });
+        out({ status: "moved_in", project: name, ...moved });
+      }
+    } catch (e) {
+      console.error((e as Error).message);
+      process.exit(1);
+    }
     break;
   }
   case "init": {
@@ -1830,7 +1913,7 @@ switch (command) {
   }
   default:
     console.error(
-      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | migrate-out | home | lead-prompt | telegram off|on|status | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
+      "usage: factory [--project <path>] decide <card.json> | log-decision <card.json> <result> | notify <event> <text> | usage-check <usage.jsonl> | run-issue <n> | coach [--days 7] [--dry-run] | garden [--dry-run] | permission | init | move-out <file> | move-in <file> [--replace] | migrate-out | home | lead-prompt | telegram off|on|status | telegram-whoami | kickoff [--list] | audit [--no-review] [--no-card] [--skip] | audit-pick <numbers|all|none> | kickoff-answer <id> <answer> | listen | session-listen | cleanup | inbox-ack <id> | models [--capability c] | delegate <capability> [--input f] [--image f] [--audio f] [--out f] | projects [add|set] | db migrate|summary|backup <file> | queue add <issue> [--priority n]|list|simulate | worker [--once] [--image tag] [--host h --remote-dir d --env-file f]",
     );
     process.exit(2);
 }
