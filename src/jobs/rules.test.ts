@@ -27,7 +27,16 @@ describe("workingRules", () => {
   it("treats a missing merge event as a question, and a broken file as one for everything", () => {
     const none = { ...shipped, ask: shipped.ask.filter((e) => e.event !== "merge_to_main") };
     expect(workingRules(none, false)).not.toContain("Merge without asking");
+    expect(workingRules(none, false)).toContain("an event decisions.yml does not name");
     expect(workingRules(undefined, false)).toContain("ask before every merge, release and deploy");
+  });
+
+  it("keeps the card for technical questions the factory answers itself", () => {
+    expect(workingRules(shipped, false)).toMatch(
+      /Technical questions \(architecture choice, escalation, context contradiction\) still get a card/,
+    );
+    const asks = { ...shipped, fyi: shipped.fyi.filter((e) => e.event !== "escalation") };
+    expect(workingRules(asks, false)).toContain("(architecture choice, context contradiction)");
   });
 
   it("carries the attribution rule only when it is switched off", () => {
@@ -105,6 +114,11 @@ describe("lead-prompt", () => {
     const broken = run(["lead-prompt"]);
     expect(broken.status).toBe(0);
     expect(broken.stdout).toContain("decisions.yml does not load");
+    writeFileSync(join(home, "templates", "kickoff.yml"), "questions: nonsense\n");
+    const both = run(["lead-prompt"]);
+    expect(both.status).toBe(0);
+    expect(both.stdout).toContain("do not load: tell the owner");
+    expect(both.stdout).toContain("## Paths for this session");
   }, 20_000);
 });
 

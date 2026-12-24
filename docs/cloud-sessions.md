@@ -23,12 +23,12 @@ as blocked or behind its base stays blocked too. The pull request must be writte
 
 In the cloud environment that your projects share:
 
-| Variable                      | What it does                                                                                                                                        |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FACTORY_HOMES`, `FACTORY_DB` | Put settings, notes and the database in the project's storage (`/mnt/project-files/…`). Elsewhere they are lost: `/factory:start` stops and says so |
-| `FACTORY_OWNER_DEFAULTS`      | Your kickoff answers for all projects ([decision-policies.md](decision-policies.md#the-same-choice-for-every-project))                              |
-| `FACTORY_ATTRIBUTION=off`     | No credits to Claude on GitHub: the rule goes to the Lead and its helpers, and a hook refuses commits, pull requests and comments that carry them   |
-| `FACTORY_TELEGRAM=off`        | Questions only in the session                                                                                                                       |
+| Variable                      | What it does                                                                                                                                                                              |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FACTORY_HOMES`, `FACTORY_DB` | Put settings, notes and the database in the project's storage (`/mnt/project-files/…`). Elsewhere they are lost: `/factory:start` stops when the settings and notes would be, and says so |
+| `FACTORY_OWNER_DEFAULTS`      | Your kickoff answers for all projects ([decision-policies.md](decision-policies.md#the-same-choice-for-every-project))                                                                    |
+| `FACTORY_ATTRIBUTION=off`     | No credits to Claude on GitHub: the rule goes to the Lead and its helpers, and a hook refuses commits, pull requests and comments that carry them                                         |
+| `FACTORY_TELEGRAM=off`        | Questions only in the session                                                                                                                                                             |
 
 Rules for work without the factory go into the environment's setup script, which writes `~/.claude/CLAUDE.md`.
 

@@ -1,10 +1,12 @@
 // What `lead-prompt` adds for the project at hand, so no project needs the rules in its own instructions: what the
 // owner decides there (its decisions.yml), and the setup steps that are still open.
 import type { KickoffQuestion } from "../kickoff/kickoff.js";
-import { classify, type DecisionPolicy } from "../decisions/policy.js";
+import { classify, type DecisionPolicy, TECHNICAL_EVENTS } from "../decisions/policy.js";
 
 /** Settled before a job or outside it: no question the Lead meets while it works. */
 const NOT_IN_A_JOB = ["project_kickoff", "audit_pick", "publish_finding"];
+
+const words = (event: string) => event.replaceAll("_", " ");
 
 /** FACTORY_ATTRIBUTION=off: nothing that is published credits Claude (guard-hygiene checks it). */
 export const attributionOff = (env = process.env): boolean =>
@@ -16,10 +18,15 @@ export function workingRules(policy: DecisionPolicy | undefined, noAttribution: 
   if (policy) {
     const asks = policy.ask
       .filter((e) => !NOT_IN_A_JOB.includes(e.event))
-      .map((e) => e.event.replaceAll("_", " ") + (e.limit_usd ? ` ($${e.limit_usd})` : ""));
+      .map((e) => words(e.event) + (e.limit_usd ? ` ($${e.limit_usd})` : ""));
     rules.push(
-      `Ask the owner only about: ${asks.join(", ")}; and about anything else that cannot be undone. Decide the rest yourself and go on.`,
+      `Ask the owner only about: ${asks.join(", ")}; about an event decisions.yml does not name; and about anything else that cannot be undone. Decide the rest yourself and go on.`,
     );
+    const technical = TECHNICAL_EVENTS.filter((e) => classify(policy, e).class !== "ask");
+    if (technical.length)
+      rules.push(
+        `Technical questions (${technical.map(words).join(", ")}) still get a card: \`<cli> decide <card.json>\` answers it itself, or hands it back when the owner is needed. Ask only then.`,
+      );
     const alone = [
       ["merge_to_main", "Merge"],
       ["release", "Release"],
@@ -33,7 +40,7 @@ export function workingRules(policy: DecisionPolicy | undefined, noAttribution: 
       "decisions.yml does not load: tell the owner, and ask before every merge, release and deploy.",
     );
   rules.push(
-    "One job at a time in this project. When another session works on it, tell the owner and start nothing.",
+    "One session at a time works on this project. When another session does, tell the owner and start nothing. An issue that `<cli> work` lists as `wait` is only left alone.",
   );
   if (noAttribution)
     rules.push(

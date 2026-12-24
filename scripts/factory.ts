@@ -628,12 +628,12 @@ function repoVisibility(): Visibility {
   }
 }
 
-/** Existing code and no finished or skipped audit: the audit runs before the first job. */
 function existingCode(): boolean {
   const tracked = spawnSync("git", ["-C", root, "ls-files"], { encoding: "utf8" }).stdout ?? "";
   return hasExistingCode(tracked.split("\n").filter(Boolean));
 }
 
+/** Existing code and no finished or skipped audit: the audit runs before the first job. */
 function auditPending(): boolean {
   return existingCode() && !auditDone(homePaths.audit(home));
 }
@@ -1014,9 +1014,17 @@ switch (command) {
     // An interactive session has no FACTORY_HOME or FACTORY_CLI: give the absolute paths.
     const ci = projectRepo() ? ciRule(root) : undefined;
     const set = existsSync(homePaths.decisions(home));
-    const setup = set
-      ? setupSteps(openQuestions(home, loadQuestions(home, cliFactoryDir())), existingCode(), auditPending())
-      : undefined;
+    let setup: string | undefined;
+    try {
+      if (set)
+        setup = setupSteps(
+          openQuestions(home, loadQuestions(home, cliFactoryDir())),
+          existingCode(),
+          auditPending(),
+        );
+    } catch (e) {
+      setup = `The kickoff questions in ${homePaths.templates(home)} do not load: tell the owner. ${(e as Error).message.replace(/\s+/g, " ").slice(0, 200)}`;
+    }
     let policy: DecisionPolicy | undefined;
     try {
       policy = set ? loadHomePolicy(home) : loadDecisionPolicy(cliFactoryDir(), "decisions.yml");
@@ -1044,8 +1052,8 @@ switch (command) {
         ...(isCloudSession()
           ? [
               telegramOff()
-                ? "- Cloud session: put every question for the owner through `<cli> decide <card.json>` first (it knows what needs no question), then ask it here with the same options."
-                : "- Cloud session: send every question for the owner through `<cli> decide <card.json>` first (Telegram alerts them), then ask it here with the same options. Nothing else goes to Telegram.",
+                ? "- Cloud session: put every question for the owner, except those of the setup, through `<cli> decide <card.json>` first (it knows what needs no question), then ask it here with the same options."
+                : "- Cloud session: send every question for the owner, except those of the setup, through `<cli> decide <card.json>` first (Telegram alerts them), then ask it here with the same options. Nothing else goes to Telegram.",
               ...(storage.warn ? [`- ${storage.warn} Tell the owner once.`] : []),
               "- GitHub in a cloud session: `gh pr` and `gh issue` are refused; use `gh api repos/<owner>/<repo>/...` instead, and tell every helper so. Merge only with `<cli> merge <pr> --job <job> --task <task>`: it checks CI, the review and the owner's rules itself.",
             ]
