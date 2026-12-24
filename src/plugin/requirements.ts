@@ -2,7 +2,7 @@
 // Node.js itself is checked by the SessionStart hook (plugin/hooks.json): without it no code here runs.
 import { spawnSync } from "node:child_process";
 
-/** The oldest GitHub CLI with every field the factory reads (closingIssuesReferences in `gh pr list`). */
+/** The oldest GitHub CLI supported; it has every option the factory uses, such as `gh api --slurp`. */
 export const MIN_GH: [number, number] = [2, 72];
 
 export type GhRunner = (...args: string[]) => { status: number | null; stdout: string | null };
