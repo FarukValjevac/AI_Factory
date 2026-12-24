@@ -1366,6 +1366,86 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
     expect(bash(`git worktree add ${w} claude/totals && cd ${w} && git push`).status).toBe(2);
   });
 
+  describe("a push after leaving the worktree the same command adds", () => {
+    const onClaude = repoOn("claude/totals");
+    const w = join(mkdtempSync(join(tmpdir(), "worktrees-")), "w");
+    const add = `git worktree add -b 4-totals ${w}`;
+    it.each([
+      `${add} && cd ${w} && npm ci && cd - && git push`,
+      `${add} && cd ${w} && npm ci && cd "$OLDPWD" && git push`,
+      `${add} && cd ${w} && npm ci && cd "$REPO" && git push`,
+      `${add} && (cd ${w} && npm ci) && git push`,
+      `${add} && cd ${w} && git -C "$REPO" push`,
+      `${add} && (cd ${w} && (npm ci)) && git push`,
+      `${add} && cd ${w} && cd "$(git rev-parse --show-toplevel)/.." && git push`,
+    ])("refuses the session's own branch: %s", (c) => {
+      expect(bash(c, onClaude).status).toBe(2);
+    });
+    it.each([
+      `${add} && (cd ${w} && git push -u origin HEAD)`,
+      `${add} && cd ${w} && msg="$(git log -1)" && git push`,
+      `${add} && cd ${w} && cd src && cd - && git push`,
+    ])("allows a push that stays in the worktree: %s", (c) => {
+      expect(bash(c, onClaude).status).toBe(0);
+    });
+  });
+
+  it("counts the folder before the worktree when the last cd cannot be read", () => {
+    const w = join(mkdtempSync(join(tmpdir(), "worktrees-")), "w");
+    const leave = `cd ${repoOn("claude/totals")} && git worktree add -b 4-x ${w} && cd ${w} && cd "$REPO"`;
+    expect(bash(`${leave} && git push`).status).toBe(2);
+  });
+
+  it("takes the bracket of a case pattern for no way out of the folder", () => {
+    const c = `cd ${project}; case $x in a) git push;; esac`;
+    expect(bash(c, repoOn("claude/totals")).status).toBe(0);
+  });
+
+  describe("a switch to a claude/ branch whose folder or name is not certain", () => {
+    const w = join(mkdtempSync(join(tmpdir(), "worktrees-")), "w");
+    it.each([
+      `git worktree add ${w} origin/main && cd ${w} && git switch claude/totals && git push -u origin HEAD`,
+      `git worktree add -b 4-x ${w} && cd ${w} && git checkout claude/totals && git push`,
+      `git worktree add "$W" claude/totals && cd "$W" && git push`,
+      "git switch claude/totals && git switch -c 4-x && git switch - && git push",
+    ])("refuses the push: %s", (c) => {
+      expect(bash(c).status).toBe(2);
+    });
+    it("allows the push of another branch", () => {
+      for (const c of [
+        `git worktree add ${w} origin/main && cd ${w} && git switch 4-x && git push -u origin HEAD`,
+        'cd "$REPO" && git push',
+      ])
+        expect([c, bash(c).status]).toEqual([c, 0]);
+    });
+  });
+
+  it("reads the words after a $(…)", () => {
+    const body = "\"$(cat <<'EOF'\nCloses #4 (it's done)\nEOF\n)\"";
+    for (const c of [
+      `gh pr create --title Totals --body ${body} --head claude/totals`,
+      `gh pr create --title "$(git log -1 --format=%s)" --body ${body} --head claude/totals`,
+      `gh api repos/me/app/pulls -f body=${body} -f head=claude/totals`,
+      'git push "$(git remote)" claude/totals',
+    ])
+      expect([c, bash(c).status]).toEqual([c, 2]);
+    for (const c of [
+      `gh pr create --title Totals --body ${body} --head 4-totals`,
+      `gh pr create --title Totals --body ${body} && gh pr list --head claude/totals`,
+    ])
+      expect([c, bash(c).status]).toEqual([c, 0]);
+  });
+
+  it("answers fast on shells nested deeper than it reads, and refuses only what looks like a write", () => {
+    const nest = (inner: string) =>
+      Array.from({ length: 40 }).reduce<string>((c) => `bash -c "$(${c} x)"`, inner);
+    const start = Date.now();
+    expect(bash(nest("ls")).status).toBe(0);
+    expect(bash(nest("git push origin claude/totals")).status).toBe(2);
+    expect(bash(nest("gh pr create --head claude/totals")).status).toBe(2);
+    expect(Date.now() - start).toBeLessThan(5000);
+  });
+
   it("sees the command behind a timeout whose limit is a variable", () => {
     for (const c of [
       'timeout "$LIMIT" git push origin claude/totals',

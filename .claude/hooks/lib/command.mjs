@@ -44,8 +44,9 @@ const matchAt = (regex, text, at) => {
  * spaces is `text`, and what runs inside `$(…)`, `<(…)` or backticks stays visible, also between quotes. Words keep
  * their quotes, except plain ones (`git "push"`). Here-documents are gone too, but what runs inside them stays.
  * Never throws; a command that ends inside a quote is returned as far as it was read. `kind`: what `source` is, a
- * command or (`double`) a text in which `$(…)` runs. `quotes`, when given, collects the quoted texts with spaces and the here-documents, for a
- * guard that knows which of them a shell runs: each is marked (QUOTE) with its place in that list.
+ * command or (`double`) a text in which `$(…)` runs. `quotes`, when given, collects the quoted texts with spaces and
+ * the here-documents, for a guard that knows which of them a shell runs: each is marked (QUOTE) with its place in that
+ * list.
  */
 export function readCommand(source, kind = "command", quotes = undefined) {
   const out = [];
