@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { ciOnPullRequests } from "./ci.js";
 import { duplicateRules } from "../learning/garden.js";
 import { KEY_PATTERNS } from "../models/privacy.js";
+import { guarded } from "../jobs/guarded.js";
 
 export type CheckStatus = "pass" | "fail" | "skipped" | "info";
 
@@ -31,7 +32,7 @@ export type Runner = (cmd: string, args: string[], cwd: string, timeoutMs?: numb
 
 export const runCommand: Runner = (cmd, args, cwd, timeoutMs = 600_000) => {
   const start = Date.now();
-  const r = spawnSync(cmd, args, {
+  const r = spawnSync(...guarded(cmd, args), {
     cwd,
     encoding: "utf8",
     timeout: timeoutMs,
