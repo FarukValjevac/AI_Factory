@@ -145,6 +145,13 @@ describe("local Docker worker", () => {
     expect(runArgs(jobSpec(job, there, "i", false)).join(" ")).not.toContain("FACTORY_TELEGRAM=");
   });
 
+  it("tells a job that attribution is switched off", () => {
+    const job = { id: 1, project: "a", repo: "me/a", issue: 1, priority: 0, enqueued_at: "" };
+    const there = { home: "/h", guards: "/g", policy: [] };
+    expect(runArgs(jobSpec(job, there, "i", true, "off"))).toContain("FACTORY_ATTRIBUTION=off");
+    expect(runArgs(jobSpec(job, there, "i", true, "")).join(" ")).not.toContain("FACTORY_ATTRIBUTION");
+  });
+
   it("passes secrets by name only and refuses mount paths docker would misread", () => {
     const spec = jobSpec(
       { id: 1, project: "a", repo: "me/a", issue: 1, priority: 0, enqueued_at: "" },
