@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { releaseContainerClaim } from "../jobs/waiting.js";
+import { releaseContainerClaim, runningJob } from "../jobs/waiting.js";
 import { home as homePaths } from "../projects/home.js";
 import { claimNext, finishJob, type QueuedJob } from "../queue/queue.js";
 import { readLedger } from "../jobs/job.js";
@@ -97,6 +97,12 @@ export function workOne(db: DatabaseSync, backend: Backend, o: WorkOptions): Wor
   const job = claimNext(db, o.worker, now());
   if (!job) return undefined;
   const home = o.homeOf(job.project);
+  if (runningJob(home, job.issue)) {
+    // The container could not see that process and would start a second run.
+    console.error(`job ${job.id} (#${job.issue}): already running on this machine`);
+    finishJob(db, job.id, "already_running", now());
+    return { job, status: "already_running", exitCode: 1 };
+  }
   const guardsDir = join(o.guardsBase, `factory-job-${job.id}`);
   let exitCode = 1;
   try {
