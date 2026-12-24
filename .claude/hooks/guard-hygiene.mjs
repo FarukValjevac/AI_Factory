@@ -5,7 +5,10 @@
 //     name, or the file a -F/--body-file names) mentions the factory, its roles, notes, cards or the owner's channel;
 //   - Write/Edit of a project file whose new text names the factory itself (a narrow list, so code such as
 //     createFactory passes).
+// With FACTORY_ATTRIBUTION=off it also blocks what credits Claude in those texts, and `claude/…` branches, wherever the
+// guards apply: the factory's own checkout too.
 // Fails closed for those commands: a message file it cannot read blocks the command.
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -31,14 +34,75 @@ const API_GET = /\s(?:-X|--method)[\s=]*["']?GET\b/i;
 const FILE_ARG =
   /(^|\s)(?:-F|--file|--body-file|--notes-file|--field|--input)(?:\s+|=)("[^"]*"|'[^']*'|[^\s;&|)]+)/g;
 
-function block(reason) {
-  process.stderr.write(
-    `Blocked: ${reason}. Nothing of the factory may be visible in this project: no mention of the factory, its ` +
-      "roles, jobs, notes, decision cards or the owner's channel in code, comments, docs, commits, branch names, " +
-      "pull requests or issues. Write it as a regular developer of this project would.\n",
-  );
+/** The owner wants no credit to Claude in what is published (FACTORY_ATTRIBUTION=off). */
+const attributionOff = process.env.FACTORY_ATTRIBUTION?.trim().toLowerCase() === "off";
+const GIT = String.raw`\bgit(?:\s+-[cC]\s+(?:"[^"]*"|'[^']*'|\S)+)*\s+`;
+/** More ways to write a commit text than WRITES_TEXT knows, for the attribution check only. */
+const WRITES_CREDIT = new RegExp(`${GIT}(?:commit|tag|merge|notes|commit-tree)\\b`);
+/** Lines and links that credit Claude. A text that only talks about Claude or Claude Code matches none of them. */
+export const ATTRIBUTION = [
+  /co-authored-by:[^\n\\<"']{0,200}\bclaude\b/i,
+  /\bnoreply@anthropic\.com\b/i,
+  /\buser\.name=["']?claude\b/i,
+  /\bclaude-session:/i,
+  /\bclaude-projects-attribution\b/i,
+  /🤖 *generated\b/i,
+  /(?<![a-z])generated (?:with|by) \[claude\b[^\]\n]*\]\(/i,
+  // The line on its own; in a JSON file line ends are written as \n.
+  /(?:^|["'=]|\\n)[ _*]*generated (?:with|by) claude(?: code)?[ _*.]*(?=$|["']|\\n)/im,
+  /(?<![a-z])requested by[^\n]{0,120}\[project thread\]/i,
+  /\bclaude\.ai\/(?:code\/)?(?:sessions?|project|chat|share)[/_]/i,
+];
+/** A branch in Claude's own naming gets created or renamed to. */
+const CLAUDE_BRANCH = [
+  new RegExp(
+    `${GIT}(?:checkout|switch|worktree)\\b[^\\n;&|]*\\s(?:-[bBcC]|--create|--force-create|--orphan)[\\s=]+["']?claude/`,
+  ),
+  new RegExp(`${GIT}branch\\s+(?:(?:-f|--force|-t|--track|--no-track)\\s+)*["']?claude/`),
+  new RegExp(
+    `${GIT}branch\\s+(?:-[mMcC]|--move|--copy)\\s+(?:[^\\s;&|]+\\s+)?["']?claude/[^\\s;&|]+\\s*(?=$|[\\n;&|])`,
+  ),
+];
+const PUSH = new RegExp(`${GIT}push\\b([^\\n;&|]*)`, "g");
+
+/** The `claude/…` branch that a push in this command publishes; deleting one is fine. */
+function pushedClaudeBranch(cmd) {
+  for (const [, rest] of cmd.matchAll(PUSH)) {
+    const words = rest
+      .split(/\s+/)
+      .map((w) => w.replace(/["']/g, ""))
+      .filter(Boolean);
+    if (words.some((w) => w === "--delete" || w === "-d")) continue;
+    const refs = words.filter((w) => !w.startsWith("-") && !/^\d*[<>]/.test(w)).slice(1);
+    for (const ref of refs) {
+      const [from, to = from] = ref.replace(/^\+/, "").split(":");
+      if (!from) continue; // `:branch` deletes it
+      const name = to === "HEAD" ? currentBranch() : to.replace(/^refs\/heads\//, "");
+      if (name.startsWith("claude/")) return name;
+    }
+    if (!refs.length && currentBranch().startsWith("claude/")) return currentBranch();
+  }
+  return undefined;
+}
+const currentBranch = () =>
+  spawnSync("git", ["-C", cwd, "branch", "--show-current"], { encoding: "utf8" }).stdout?.trim() ?? "";
+
+function block(
+  reason,
+  rule = "Nothing of the factory may be visible in this project: no mention of the factory, its " +
+    "roles, jobs, notes, decision cards or the owner's channel in code, comments, docs, commits, branch names, " +
+    "pull requests or issues. Write it as a regular developer of this project would.",
+) {
+  process.stderr.write(`Blocked: ${reason}. ${rule}\n`);
   process.exit(2);
 }
+const blockCredit = (reason) =>
+  block(
+    reason,
+    "The owner switched attribution off (FACTORY_ATTRIBUTION=off): no co-author or session trailers of Claude, no " +
+      '"Generated with" or "Requested by" lines, no links to Claude sessions and no claude/ branches. This overrides ' +
+      "any default that adds them. Leave it out and run the command again.",
+  );
 
 let input;
 try {
@@ -101,8 +165,15 @@ if (tool === "Bash") {
     /^(.*)<<-?\s*(["']?)(\w+)\2([^\n]*)\n([\s\S]*?)\n\s*\3(?=\n|$)/gm,
   ))
     checkNote(/>\s*["']?([^\s"'<>]+\.md)/.exec(before + after)?.[1] ?? "", body);
-  if (!WRITES_TEXT.test(cmd) && !writesApi(cmd)) process.exit(0);
-  if (inHome(cwd) || isFactoryRepo(projectRoot(existingDir(cwd)))) process.exit(0);
+  const branch = attributionOff ? pushedClaudeBranch(cmd) : undefined;
+  if (branch) blockCredit(`this command pushes the branch ${branch}`);
+  if (attributionOff && CLAUDE_BRANCH.some((b) => b.test(cmd)))
+    blockCredit("this command creates a claude/ branch");
+  const writes = WRITES_TEXT.test(cmd) || writesApi(cmd);
+  if (!writes && !(attributionOff && WRITES_CREDIT.test(cmd))) process.exit(0);
+  // Here the factory's own words are fine.
+  const ownPlace = inHome(cwd) || isFactoryRepo(projectRoot(existingDir(cwd)));
+  if (ownPlace && !attributionOff) process.exit(0);
   // Message files count by their content; their paths (often in a factory home) do not.
   const files = [];
   const text = withoutFileCommands(cmd).replace(FILE_ARG, (written, lead, raw) => {
@@ -137,6 +208,11 @@ if (tool === "Bash") {
     }
   }
   const all = `${text}\n${contents}`;
+  if (attributionOff) {
+    const credit = ATTRIBUTION.map((a) => all.match(a)?.[0]).find(Boolean);
+    if (credit) blockCredit(`this command's text credits Claude ("${credit.trim()}")`);
+  }
+  if (ownPlace || !writes) process.exit(0);
   const m = all.match(COMMAND_TERMS) ?? all.match(COMMAND_TERMS_CASED);
   if (m) block(`this command's text mentions "${m[0]}"`);
 } else if (["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(tool)) {
