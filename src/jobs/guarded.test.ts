@@ -3,11 +3,14 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { runCommand } from "../audit/checks.js";
+import { runShell } from "../selfcheck/selfcheck.js";
+import { runCheck } from "./gate.js";
 import { guarded } from "./guarded.js";
 
-/** A shell that starts a program that starts a program; the last one writes its id to `file` and never ends. */
-const endless = (file: string) =>
-  guarded("sh", ["-c", `sh -c 'echo $$ > "${file}"; while :; do sleep 0.1; done'; echo never`]);
+/** A shell command that starts a program that writes its id to `file` and never ends. */
+const loop = (file: string) => `sh -c 'echo $$ > "${file}"; while :; do sleep 0.1; done'`;
+const endless = (file: string) => guarded("sh", ["-c", `${loop(file)}; echo never`]);
 const pidFile = () => join(mkdtempSync(join(tmpdir(), "guarded-")), "pid");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -25,7 +28,7 @@ async function isGone(file: string): Promise<boolean> {
   return false;
 }
 
-describe("guarded", () => {
+describe("guarded", { timeout: 15_000 }, () => {
   it("leaves nothing running after a time limit", async () => {
     const file = pidFile();
     const r = spawnSync(...endless(file), { timeout: 1500, encoding: "utf8" });
@@ -33,12 +36,38 @@ describe("guarded", () => {
     expect(await isGone(file)).toBe(true);
   });
 
-  it.each(["SIGINT", "SIGHUP"] as const)("leaves nothing running after %s", async (signal) => {
+  it.each(["SIGINT", "SIGHUP", "SIGQUIT"] as const)("leaves nothing running after %s", async (signal) => {
     const file = pidFile();
     const p = spawn(...endless(file), { stdio: "ignore" });
     while (!existsSync(file) || !readFileSync(file, "utf8").trim()) await wait(20);
     p.kill(signal);
     expect(await isGone(file)).toBe(true);
+  });
+
+  it("ends a runner inside a runner, too", async () => {
+    const file = pidFile();
+    const [cmd, args] = endless(file);
+    spawnSync(...guarded(cmd, args), { timeout: 1500 });
+    expect(await isGone(file)).toBe(true);
+  });
+
+  it("does not wait for what a finished command left in the background, and ends it", async () => {
+    const file = pidFile();
+    const r = spawnSync(...guarded("sh", ["-c", `${loop(file)} & sleep 0.5; echo ok`]), {
+      timeout: 10_000,
+      encoding: "utf8",
+    });
+    expect([r.error, r.status, r.stdout]).toEqual([undefined, 0, "ok\n"]);
+    expect(await isGone(file)).toBe(true);
+  });
+
+  it("is used by the self-check, the gate and the audit", { timeout: 30_000 }, async () => {
+    const files = [pidFile(), pidFile(), pidFile()] as const;
+    const dir = tmpdir();
+    expect(runShell(dir, loop(files[0]), 1000)).toMatchObject({ exitCode: null, timedOut: true });
+    expect((await runCheck(loop(files[1]), dir, 1000)).ok).toBe(false);
+    expect(runCommand("sh", ["-c", loop(files[2])], dir, 1000).status).toBe(null);
+    for (const file of files) expect(await isGone(file)).toBe(true);
   });
 
   it("passes on output, input and exit code", () => {

@@ -241,14 +241,22 @@ fetch(url, { method: "POST", headers: { "content-type": "application/json" }, bo
 `)){let c;try{c=JSON.parse(u)}catch{continue}if(c.type==="result"&&(n=c),c.type!=="assistant"||!c.message)continue;let l=c.message,d=c.parent_tool_use_id?r.get(c.parent_tool_use_id)??"subagent":"lead";for(let m of l.content??[])m.type==="tool_use"&&m.name==="Agent"&&m.id&&r.set(m.id,m.input?.subagent_type??"subagent");if(!l.id||!l.usage||i.has(l.id))continue;let f=l.model??"unknown";i.set(l.id,{agent:d,instance:c.parent_tool_use_id??"lead",model:f,effort:t[d],input:l.usage.input_tokens??0,output:l.usage.output_tokens??0,cacheRead:l.usage.cache_read_input_tokens??0,cacheCreation:l.usage.cache_creation_input_tokens??0,costUsd:Ev(f,l.usage)})}let o=[...i.values()],s=typeof n?.total_cost_usd=="number"?n.total_cost_usd:void 0,a=o.reduce((u,c)=>u+c.costUsd,0);if(s!==void 0&&a>0)for(let u of o)u.costUsd=u.costUsd*s/a;return{calls:o,result:n}}function Qn(e,t=3){let r=[],i=new Map;for(let n of e)i.set(n.instance,[...i.get(n.instance)??[],n]);for(let n of i.values()){let o=n[0]?.agent??"unknown",s=0;for(let a of n.slice(1))if(s=a.cacheRead===0?s+1:0,s>=t){r.includes(o)||r.push(o);break}}return r}var nO=$e(he(),1);import{spawnSync as eO}from"node:child_process";import{existsSync as ol,mkdtempSync as Y6,readFileSync as Tv,rmSync as tO,symlinkSync as H6,writeFileSync as Q0}from"node:fs";import{tmpdir as X6}from"node:os";import{join as vn,normalize as Q6}from"node:path";var G6=`
 const { spawn } = require("node:child_process");
 const [cmd, ...args] = process.argv.slice(1);
-const child = spawn(cmd, args, { stdio: "inherit", detached: true });
+const grace = Number(process.env.FACTORY_STOP_MS) || 2000;
+let child, ending;
+const send = (signal) => { try { return process.kill(-child.pid, signal); } catch { return false; } };
 const end = (code) => {
-  try { process.kill(-child.pid, "SIGKILL"); } catch {}
-  process.exit(code);
+  if (ending) return;
+  ending = true;
+  if (!child?.pid || !send("SIGTERM")) process.exit(code);
+  setInterval(() => send(0) || process.exit(code), 20);
+  setTimeout(() => { send("SIGKILL"); process.exit(code); }, grace);
 };
-for (const [signal, n] of [["SIGTERM", 15], ["SIGINT", 2], ["SIGHUP", 1]]) process.on(signal, () => end(128 + n));
+const numbers = require("node:os").constants.signals;
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP", "SIGQUIT"]) process.on(signal, () => end(128 + numbers[signal]));
+const env = { ...process.env, FACTORY_STOP_MS: String(grace / 2) };
+child = spawn(cmd, args, { stdio: "inherit", detached: true, env });
 child.on("error", (e) => { console.error(e.message); process.exit(127); });
-child.on("exit", (code, signal) => process.exit(code ?? 128 + (require("node:os").constants.signals[signal] ?? 0)));
+child.on("exit", (code, signal) => end(code ?? 128 + (numbers[signal] ?? 0)));
 `,er=(e,t)=>[process.execPath,["-e",G6,"--",e,...t]];var eM=g.object({id:g.string().regex(/^[a-z0-9][a-z0-9-]*$/,"lowercase letters, digits and dashes"),file:g.string().min(1).refine(e=>!e.startsWith("/")&&!Q6(e).startsWith(".."),"a path inside the project"),find:g.string().min(1),replace:g.string(),why:g.string().min(3)}),tM=g.object({check:g.string().min(1),timeout_seconds:g.number().int().positive().default(600),link:g.array(g.string().min(1)).default(["node_modules"]),defects:g.array(eM).min(1)}).superRefine((e,t)=>{let r=new Set;e.defects.forEach((i,n)=>{r.has(i.id)&&t.addIssue({code:"custom",path:["defects",n,"id"],message:`duplicate id ${i.id}`}),r.add(i.id),i.find===i.replace&&t.addIssue({code:"custom",path:["defects",n,"replace"],message:"replace equals find"})})}),Pv=e=>vn(e,"selfcheck.yml");function sl(e){let t=Pv(e);if(!ol(t))throw new Error(`No ${t}. Add the check command and the defects to plant there.`);return tM.parse((0,nO.parse)(Tv(t,"utf8")))}var mi=(e,t,r)=>{let i=Date.now(),n=eO(...er("sh",["-c",t]),{cwd:e,timeout:r,encoding:"utf8",maxBuffer:64*1024*1024,env:{...process.env,CI:"1"}}),o=n.error!==void 0&&n.error.code==="ETIMEDOUT",s=`${n.stdout??""}${n.stderr??""}`.trimEnd().split(`
 `).slice(-15).join(`
 `);return{exitCode:o?null:n.status,timedOut:o,ms:Date.now()-i,tail:s}},nM=(e,t)=>e.split(t).length-1;function rM(e,t){let r=[];for(let i of t){let n=vn(e,i.file);if(!ol(n)){r.push(`${i.id}: ${i.file} not found`);continue}let o=nM(Tv(n,"utf8"),i.find);o!==1&&r.push(`${i.id}: the find text occurs ${o} times in ${i.file}, expected exactly once`)}return r}function ds(e,t,r="HEAD",i="factory-selfcheck-"){let n=Y6(vn(X6(),i)),o=eO("sh",["-c",'git -C "$1" archive --format=tar "$3" | tar -x -C "$2"',"sh",e,n,r],{encoding:"utf8"});if(o.status!==0)throw tO(n,{recursive:!0,force:!0}),new Error(`Could not copy the committed tree of ${e}: ${o.stderr.trim()}`);for(let s of t)ol(vn(e,s))&&!ol(vn(n,s))&&H6(vn(e,s),vn(n,s));return n}function iM(e,t,r=mi){let i=rM(e,t.defects);if(i.length)throw new Error(`Defects that cannot be planted:
