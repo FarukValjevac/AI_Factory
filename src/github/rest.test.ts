@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -184,7 +184,11 @@ describe("factory merge", () => {
     event: "pull_request",
     head_branch: "7-thing",
   });
-  const merge = (single: object, policy: "ask" | "fyi" = "fyi") => {
+  const merge = (
+    single: object,
+    policy: "ask" | "fyi" = "fyi",
+    extra: { args?: string[]; review?: string } = {},
+  ) => {
     const dir = mkdtempSync(join(tmpdir(), "merge-"));
     const git = (...a: string[]) => spawnSync("git", ["-C", dir, ...a]);
     git("init", "-q", "-b", "main");
@@ -194,6 +198,7 @@ describe("factory merge", () => {
     for (const f of ["decisions.yml", "activation.yml"]) cpSync(resolve("factory", f), join(home, f));
     if (policy === "fyi") setEventClasses(home, { merge_to_main: "fyi" }, "test");
     writeFileSync(join(home, "jobs", "7", "plan.md"), "| # | Depth |\n| - | - |\n| 1 | light |\n");
+    if (extra.review) writeFileSync(join(home, "jobs", "7", "review-1.md"), extra.review);
     const answers = {
       pull: pull(single),
       // The check failed first and passed after the text was edited; the lists have two pages.
@@ -218,7 +223,16 @@ describe("factory merge", () => {
     writeFileSync(join(dir, "gh"), gh.join("\n"), { mode: 0o755 });
     const r = spawnSync(
       process.execPath,
-      [resolve("factory/bin/factory.mjs"), "--project", dir, "merge", "9", "--job", "7"],
+      [
+        resolve("factory/bin/factory.mjs"),
+        "--project",
+        dir,
+        "merge",
+        "9",
+        "--job",
+        "7",
+        ...(extra.args ?? []),
+      ],
       {
         encoding: "utf8",
         env: {
@@ -231,7 +245,13 @@ describe("factory merge", () => {
         },
       },
     );
-    return { status: r.status, out: r.stdout, calls: readFileSync(join(dir, "calls"), "utf8") };
+    const friction = join(home, "state", "friction.jsonl");
+    return {
+      status: r.status,
+      out: r.stdout,
+      calls: readFileSync(join(dir, "calls"), "utf8"),
+      notes: existsSync(friction) ? readFileSync(friction, "utf8").match(/"kind":"\w+"/g) : [],
+    };
   };
 
   it("merges the checked commit with REST calls only", () => {
@@ -248,6 +268,16 @@ describe("factory merge", () => {
     expect(r.status).toBe(9);
     expect(r.out).toMatch(/branch protection/);
     expect(r.calls).not.toContain("PUT");
+  });
+
+  it("notes in the home what went badly, never for a dry run", { timeout: 60_000 }, () => {
+    expect(merge({ mergeable_state: "blocked" }).notes).toEqual(['"kind":"merge_refused"']);
+    expect(merge({ mergeable_state: "blocked" }, "fyi", { args: ["--dry-run"] }).notes).toEqual([]);
+    const review = (round: number) => `Round: ${round}\nCommit: abc123\nVerdict: approve\n`;
+    expect(merge({ mergeable_state: "clean" }, "fyi", { review: review(2) }).notes).toEqual([]);
+    expect(merge({ mergeable_state: "clean" }, "fyi", { review: review(3) }).notes).toEqual([
+      '"kind":"review_rounds"',
+    ]);
   });
 
   it("asks the owner for the default branch, whatever its name", () => {

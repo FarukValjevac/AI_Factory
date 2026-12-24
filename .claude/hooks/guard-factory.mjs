@@ -6,9 +6,11 @@
 // and the pause marker are not the job's to change.
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
+import { noteTrouble } from "./lib/note.mjs";
 
 if (process.env.FACTORY_HEADLESS !== "1" || process.env.FACTORY_SELF_EDIT === "1") process.exit(0);
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
+noteTrouble("guard-factory", input);
 const PROTECTED =
   /(^|[\s/"'=])(\.claude\/hooks(\/|\b)|\.claude\/settings(\.local)?\.json|plugin\/hooks\.json|factory\/bin\/|factory\/decisions\.yml|factory\/activation\.yml|pinned-guards(\/|\b))/;
 

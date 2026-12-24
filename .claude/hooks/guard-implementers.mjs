@@ -19,8 +19,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { factoryHome, projectRoot } from "./lib/home.mjs";
+import { noteTrouble } from "./lib/note.mjs";
 
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
+noteTrouble("guard-implementers", input);
 const root = projectRoot(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
 // Slots live in the project's factory home, never in the project.
 const home = factoryHome(root);

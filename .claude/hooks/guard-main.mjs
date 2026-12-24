@@ -10,9 +10,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expandVariables, readCommand } from "./lib/command.mjs";
 import { guardsApply } from "./lib/home.mjs";
+import { noteTrouble } from "./lib/note.mjs";
 
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
 if (!guardsApply(input)) process.exit(0); // a project that does not use the factory
+noteTrouble("guard-main", input);
 const typed = String(input?.tool_input?.command ?? "");
 const shell = /\b(?:(?:ba|z|da)?sh|eval)\b/.test(typed);
 const withoutHeredocs = typed.replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3");

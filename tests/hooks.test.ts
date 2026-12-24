@@ -781,6 +781,26 @@ describe("permission-bridge", () => {
   }, 60_000);
 });
 
+describe("notes about refusals", () => {
+  it("writes which guard refused, and nothing of the command", () => {
+    const project = repoOn("main");
+    const guard = (command: string) => runHook("guard-main.mjs", { cwd: project, tool_input: { command } });
+    const file = join(homes, basename(project), "state", "friction.jsonl");
+    expect(guard("git status").status).toBe(0);
+    expect(existsSync(file)).toBe(false);
+    expect(guard("git commit -m 'private words'").status).toBe(2);
+    const text = readFileSync(file, "utf8");
+    expect(JSON.parse(text)).toMatchObject({ kind: "guard_refused", what: "guard-main" });
+    expect(text).not.toMatch(/private|commit/);
+  });
+
+  it("writes nothing in a project without a factory home", () => {
+    const project = repoOn("main", false);
+    runHook("guard-factory.mjs", { cwd: project, tool_input: {} }, { FACTORY_HEADLESS: "1" });
+    expect(existsSync(join(homes, basename(project)))).toBe(false);
+  });
+});
+
 describe("guard-implementers", () => {
   function project(cap: number): string {
     // The project folder doubles as its factory home (FACTORY_HOME) in these tests.

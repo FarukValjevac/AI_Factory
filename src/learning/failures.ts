@@ -3,7 +3,7 @@
 import { existsSync, globSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-export type FailureSource = "eval" | "ci" | "review" | "override";
+export type FailureSource = "eval" | "ci" | "review" | "override" | "use";
 
 export interface Failure {
   id: string;
@@ -120,3 +120,12 @@ export function overrideFailures(home: string, recent: Recent): Failure[] {
   }
   return out;
 }
+
+/** Open issues that reported a problem from using the factory in projects (src/learning/friction.ts). */
+export const useFailures = (issues: { number: number; title: string; html_url: string }[]): Failure[] =>
+  issues.map((i) => ({
+    id: `use:${i.number}`,
+    source: "use",
+    summary: `${i.title} (issue #${i.number} is open for it: fix it there)`,
+    ref: i.html_url,
+  }));

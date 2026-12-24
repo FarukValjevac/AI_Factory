@@ -35,6 +35,9 @@ ask:
     why: The spec no longer matches the request
   - event: agent_or_skill_change
     why: Changes how the factory itself behaves
+  # A problem of the factory, without anything of the project in it, as an issue in the factory's public repository.
+  - event: publish_finding
+    why: An issue in a public repository can be read by everyone
 
 fyi:
   # Technical questions: still write the card and run `decide`. It takes the recommended option, logs it as the
