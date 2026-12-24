@@ -105,7 +105,14 @@ import {
 } from "../src/telegram/client.js";
 import { cleanupHelpers } from "../src/jobs/cleanup.js";
 import { headlessProblem } from "../src/jobs/cloud.js";
-import { abandoned, clearWaiting, readWaiting, runningJob, waitForJob } from "../src/jobs/waiting.js";
+import {
+  abandoned,
+  claimIssue,
+  clearWaiting,
+  readWaiting,
+  runningJob,
+  waitForJob,
+} from "../src/jobs/waiting.js";
 import { dockerCompose } from "../src/jobs/hygiene.js";
 import { ciRule } from "../src/audit/ci.js";
 import { runSession } from "../src/telegram/session.js";
@@ -739,6 +746,12 @@ switch (command) {
       process.exit(1);
     }
     currentHome();
+    // Before anything slow: the wait for a usage reset and the owner may start the same job at once.
+    if (!claimIssue(home, n)) {
+      console.error(`Job #${n} not started: it is running already.`);
+      out({ issue: n, status: "already_running" });
+      process.exit(1);
+    }
     // No job before the owner has settled the project's formalities (kickoff.md in the home). Only the owner hears
     // about it: nothing is posted to the project (lesson 42).
     // On existing code the audit comes first too: finished (the owner picked) or skipped.
@@ -763,11 +776,6 @@ switch (command) {
       state?: string;
       author_association?: string;
     };
-    if (runningJob(home, n)) {
-      console.error(`Job #${n} not started: it is running already.`);
-      out({ issue: n, status: "already_running" });
-      process.exit(1);
-    }
     if (raw.state === "closed" && readWaiting(home, n)) {
       clearWaiting(home, n);
       out({ issue: n, status: "closed", summary: "Closed while it waited for the usage reset." });
@@ -826,8 +834,8 @@ switch (command) {
       activation.budgets,
       {
         ...systemJobDeps(ctx),
-        // A machine of GitHub Actions is gone after the job: nothing could go on there.
-        ...(process.env.CI ? {} : { waits: { options: args.slice(1) } }),
+        // GitHub Actions and a worker's container are gone after the job: nothing could go on there.
+        ...(process.env.CI || process.env.FACTORY_HEADLESS ? {} : { waits: { options: args.slice(1) } }),
       },
       activation.jobs.extra_allowed_tools,
     );
@@ -895,6 +903,19 @@ switch (command) {
           { cwd: job.root, env: { ...process.env, FACTORY_WAITER: "1" }, stdio: "inherit" },
         );
       },
+      giveUp: (job) =>
+        spawnSync(
+          process.execPath,
+          [
+            cliPath(),
+            "--project",
+            job.root,
+            "notify",
+            "job_stopped",
+            `Job #${n} waited for the usage reset, but its start failed for a day. Start it again: run-issue ${n}. Log: ${join(homePaths.state(home), "waiting", `${n}.log`)}`,
+          ],
+          { stdio: "inherit" },
+        ),
     });
     break;
   }

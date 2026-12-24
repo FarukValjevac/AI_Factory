@@ -1,15 +1,29 @@
 // Jobs that wait for a usage limit of the owner's subscription to reset (#548). Each is a file in the home, so a
 // restart of the computer loses none; `factory wait-job` sleeps beside it and starts the job again. No timer: when that
 // process is gone, the next factory session starts it again (scripts/factory.ts).
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { uptime } from "node:os";
+import { dirname, join } from "node:path";
 import { home as homePaths } from "../projects/home.js";
 import { jsonLines } from "../runtimes/runtime.js";
 import { resetTime, type UsageLevel } from "../usage/plan.js";
-import { isAlive, readJobs } from "../watchdog/watchdog.js";
+import { isAlive } from "../watchdog/watchdog.js";
 
 /** How long to wait when no reset time can be read. */
 export const RETRY_MS = 30 * 60_000;
+/** After so many guessed waits the limit is no longer the likely reason: the job fails like any other. */
+export const MAX_GUESSES = 3;
+/** Starts in a row that did not work (no network, no checkout) before the wait ends: a day. */
+export const MAX_FAILED_STARTS = 48;
 /** Limits reset on the minute: a little later is safe. */
 const MARGIN_MS = 2 * 60_000;
 /** A sleeping computer stops timers, so a long wait is made of short ones. */
@@ -27,6 +41,8 @@ export interface WaitingJob {
   attempts: number;
   /** Already spent by this job, for its own budget. */
   spentUsd: number;
+  /** Stops in a row whose reset time could not be read; the owner heard of the first. */
+  guesses?: number;
   /** Options `run-issue` got. */
   options?: string[];
   /** The process that waits, and its last sign of life (a process id alone may belong to another program by now). */
@@ -63,44 +79,95 @@ export function abandoned(home: string, now: Date, alive = isAlive): WaitingJob[
     .filter((w) => !w.pid || !alive(w.pid) || now.getTime() - Date.parse(w.seen ?? w.until) > 3 * STEP_MS);
 }
 
-/** Another process works on this issue now. */
-export const runningJob = (home: string, issue: number, alive = isAlive): boolean =>
-  readJobs(home, "", "", alive).some(
-    (j) => j.alive && j.marker.issue === issue && j.marker.pid !== process.pid,
-  );
-
 /** When to try again: after the last of these limits has reset. */
 export function untilReset(levels: UsageLevel[], now: Date): Date {
   const times = levels.map((l) => (l.resets ? resetTime(l.resets, now) : undefined));
   if (!times.length || times.some((t) => !t)) return new Date(now.getTime() + RETRY_MS);
-  return new Date(Math.max(...times.map((t) => t!.getTime())) + MARGIN_MS);
+  return new Date(Math.max(now.getTime(), ...times.map((t) => t!.getTime())) + MARGIN_MS);
 }
 
 /** Said by Claude Code when the subscription is used up, with the reset time behind it. */
 const LIMIT_TEXT = /(?:usage|session|weekly|5-hour|opus|sonnet) limit reached|you've hit your .*limit/i;
+/** A limit on money has no reset to wait for. */
+const MONEY_TEXT = /spend|monthly|credit|billing/i;
+
+interface LimitInfo {
+  status?: string;
+  resetsAt?: number;
+  rateLimitType?: string;
+  isUsingOverage?: boolean;
+  errorCode?: string;
+}
 
 /**
- * When a failed attempt was stopped by the subscription's usage limit: the time to go on. Undefined for any other
- * failure, also a short "too many requests", which a normal retry solves.
+ * When a failed attempt was stopped by the subscription's usage limit: the time to go on, and whether that is only a
+ * guess. Undefined for any other failure: a limit on money, or a short "too many requests", which a retry solves.
  */
-export function stoppedByLimit(stdout: string, summary: string, now: Date): Date | undefined {
-  const last = jsonLines(stdout)
-    .filter((l) => l.type === "rate_limit_event")
-    .map((l) => l.rate_limit_info as { status?: string; resetsAt?: number } | undefined)
-    .at(-1);
-  const words = LIMIT_TEXT.test(summary);
-  if (last?.status !== "rejected" && !words) return undefined;
-  const at = last?.resetsAt ? last.resetsAt * 1000 : undefined;
-  if (at && at > now.getTime()) return new Date(at + MARGIN_MS);
+export function stoppedByLimit(
+  stdout: string,
+  summary: string,
+  now: Date,
+): { until: Date; guess: boolean } | undefined {
+  const lines = jsonLines(stdout);
+  // The latest word on each limit (five hours, seven days, one model): the run may have hit one and be near another.
+  const limits = new Map<string | undefined, LimitInfo>();
+  for (const l of lines) {
+    if (l.type !== "rate_limit_event" || !l.rate_limit_info) continue;
+    const info = l.rate_limit_info as LimitInfo;
+    limits.set(info.rateLimitType, info);
+  }
+  const hit = [...limits.values()].filter(
+    (l) => l.status === "rejected" && !l.isUsingOverage && !l.errorCode && l.rateLimitType !== "overage",
+  );
+  const lastError = lines.filter((l) => l.type === "assistant").at(-1)?.error;
+  if (MONEY_TEXT.test(summary)) return undefined;
+  if (!LIMIT_TEXT.test(summary) && !(hit.length && lastError === "rate_limit")) return undefined;
+  const at = Math.max(0, ...hit.map((l) => (l.resetsAt ?? 0) * 1000));
+  if (at > now.getTime()) return { until: new Date(at + MARGIN_MS), guess: false };
   const said = /resets (?:at )?([^·∙\n]+)/i.exec(summary)?.[1];
-  return untilReset([{ label: "", percent: 100, ...(said ? { resets: said } : {}) }], now);
+  const known = said && resetTime(said, now);
+  return { until: untilReset([{ label: "", percent: 100, resets: said }], now), guess: !known };
 }
+
+/** The work on an issue belongs to one process: false when another one has it. Given back when this process ends. */
+export function claimIssue(home: string, issue: number, alive = isAlive, uptimeS = uptime()): boolean {
+  const file = join(homePaths.state(home), "running", String(issue));
+  mkdirSync(dirname(file), { recursive: true });
+  for (let i = 0; i < 2; i++) {
+    try {
+      writeFileSync(file, String(process.pid), { flag: "wx" });
+      process.on("exit", () => rmSync(file, { force: true }));
+      return true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+    if (claimed(file, alive, uptimeS)) return false;
+    rmSync(file, { force: true }); // left by a process that was killed
+  }
+  return false;
+}
+
+function claimed(file: string, alive: (pid: number) => boolean, uptimeS: number): boolean {
+  try {
+    const pid = Number(readFileSync(file, "utf8"));
+    // Empty: being written now. From before the computer started: the number belongs to another program.
+    return !pid || (alive(pid) && Date.now() - statSync(file).mtimeMs < uptimeS * 1000);
+  } catch {
+    return false;
+  }
+}
+
+/** Another process works on this issue now. */
+export const runningJob = (home: string, issue: number, alive = isAlive): boolean =>
+  claimed(join(homePaths.state(home), "running", String(issue)), alive, uptime());
 
 export interface WaitDeps {
   now: () => Date;
   sleep: (ms: number) => Promise<void>;
   /** Runs the job to its end. */
   run: (job: WaitingJob) => void;
+  /** Tells the owner that the job never started. */
+  giveUp: (job: WaitingJob) => void;
   pid?: number;
 }
 
@@ -117,6 +184,7 @@ export async function waitForJob(home: string, issue: number, deps: WaitDeps): P
   if (!first) return;
   writeWaiting(home, { ...first, pid, seen: deps.now().toISOString() });
   await deps.sleep(1000); // two that start together: the one that wrote last stays
+  let failedStarts = 0;
   while (mine({})) {
     const job = readWaiting(home, issue)!;
     const left = Date.parse(job.until) - deps.now().getTime();
@@ -126,7 +194,10 @@ export async function waitForJob(home: string, issue: number, deps: WaitDeps): P
     }
     deps.run(job);
     // Neither started nor waiting for a new time, e.g. no network right after the computer woke up.
-    if (readWaiting(home, issue)?.until === job.until)
-      mine({ until: new Date(deps.now().getTime() + RETRY_MS).toISOString() });
+    if (readWaiting(home, issue)?.until !== job.until) failedStarts = 0;
+    else if (++failedStarts >= MAX_FAILED_STARTS) {
+      clearWaiting(home, issue);
+      deps.giveUp(job);
+    } else mine({ until: new Date(deps.now().getTime() + RETRY_MS).toISOString() });
   }
 }

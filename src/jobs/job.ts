@@ -24,6 +24,7 @@ import { parseClaudeOutput, type RunUsage } from "../evals/run.js";
 import { guardFingerprint, pinGuards } from "./pin.js";
 import {
   clearWaiting,
+  MAX_GUESSES,
   readWaiting,
   stoppedByLimit,
   untilReset,
@@ -372,7 +373,7 @@ export function runJob(
   const base = { issue: issue.number, cacheBreaks: [] as string[] };
   // This job stopped at a usage limit before: it goes on with what it had left, and the owner knows already.
   const before = readWaiting(home, issue.number);
-  const wait = (until: Date, job: Pick<WaitingJob, "started" | "attempts" | "spentUsd">) =>
+  const wait = (until: Date, job: Pick<WaitingJob, "started" | "attempts" | "spentUsd" | "guesses">) =>
     writeWaiting(home, {
       issue: issue.number,
       root,
@@ -434,7 +435,7 @@ export function runJob(
   // Why the last attempt was incomplete; the next attempt is told to resume.
   let incomplete: string | undefined = before?.started ? "stopped by the usage limit" : undefined;
   // Set when the usage limit stopped the job: when to go on.
-  let goOn: Date | undefined;
+  let goOn: ReturnType<typeof stoppedByLimit>;
   const calls: CallUsage[] = [];
   // Every attempt runs the guards the job started with, whatever branch the job switches to.
   const pinned = pinGuards(root, dir, { home, cli: place.cli });
@@ -450,7 +451,9 @@ export function runJob(
   writeFileSync(join(dir, RUN_MARKER), JSON.stringify(marker) + "\n");
   if (before) {
     clearWaiting(home, issue.number);
-    deps.notify("budget_warning", `Job #${issue.number} goes on: the usage limit has reset.`);
+    // After a guessed time nobody knows yet whether it has.
+    if (!before.guesses)
+      deps.notify("budget_warning", `Job #${issue.number} goes on: the usage limit has reset.`);
   }
 
   // Compose projects before the run: those that appear during it in a helper's worktree are removed after it.
@@ -547,7 +550,8 @@ export function runJob(
       }
       if (!outcome.retry) break;
       goOn = deps.waits && stoppedByLimit(stdout, summary, deps.now());
-      if (goOn && guardFingerprint(root) === pinned.fingerprint) {
+      const tooOften = goOn?.guess && (before?.guesses ?? 0) >= MAX_GUESSES;
+      if (goOn && !tooOften && guardFingerprint(root) === pinned.fingerprint) {
         attempts--; // the limit is not the job's fault
         status = "waiting_usage";
         break;
@@ -591,7 +595,12 @@ export function runJob(
   );
 
   if (status === "waiting_usage" && goOn)
-    wait(goOn, { started: true, attempts, spentUsd: spentBefore + cost });
+    wait(goOn.until, {
+      started: true,
+      attempts,
+      spentUsd: spentBefore + cost,
+      guesses: goOn.guess ? (before?.guesses ?? 0) + 1 : 0,
+    });
 
   const cacheBreaks = findCacheBreaks(calls);
   if (cacheBreaks.length)
@@ -603,16 +612,17 @@ export function runJob(
     budget_exceeded: `Stopped at the job budget ($${budgets.job_max_usd}).`,
     refused_daily_cap: "Not started (daily cap).",
     refused_plan_usage: "Not started (plan usage).",
-    waiting_usage: `Stopped by the usage limit of your plan. It goes on by itself after ${goOn?.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.`,
+    waiting_usage: `Stopped by the usage limit of your plan. It goes on by itself after ${goOn?.until.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.`,
     failed: `Failed after ${attempts} attempt(s).`,
   };
   const costLine =
     `Cost: $${cost.toFixed(2)} · attempts: ${attempts}` +
     (composeRemoved.length ? ` · removed leftover containers: ${composeRemoved.join(", ")}` : "");
-  deps.notify(
-    status === "budget_exceeded" ? "budget_warning" : "run_finished",
-    `#${issue.number}: ${headline[status]} ${costLine}${summary ? `\n\n${summary.slice(0, 1500)}` : ""}`,
-  );
+  if (status !== "waiting_usage" || !before?.guesses)
+    deps.notify(
+      status === "budget_exceeded" ? "budget_warning" : "run_finished",
+      `#${issue.number}: ${headline[status]} ${costLine}${summary ? `\n\n${summary.slice(0, 1500)}` : ""}`,
+    );
 
   return { ...base, status, attempts, costUsd: cost, summary, pullRequest, cacheBreaks, composeRemoved };
 }

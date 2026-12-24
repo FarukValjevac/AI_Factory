@@ -36,10 +36,12 @@ export function resetTime(text: string, now: Date): Date | undefined {
   const [, month, day, hour, minute, half] = m;
   const h = half ? (Number(hour) % 12) + (half.toLowerCase() === "pm" ? 12 : 0) : Number(hour);
   if (!half && !minute) return undefined;
+  // Read in the minute of the reset itself, the time is over but still the one meant.
+  const over = now.getTime() - 5 * 60_000;
   const at = new Date(now);
   at.setHours(h, Number(minute ?? 0), 0, 0);
   if (!month) {
-    if (at <= now) at.setDate(at.getDate() + 1);
+    if (at.getTime() <= over) at.setDate(at.getDate() + 1);
     return at;
   }
   const index = MONTHS.indexOf(month.toLowerCase());
@@ -47,5 +49,5 @@ export function resetTime(text: string, now: Date): Date | undefined {
   at.setMonth(index, Number(day));
   // Said in December about January.
   if (now.getTime() - at.getTime() > 180 * 86_400_000) at.setFullYear(at.getFullYear() + 1);
-  return at > now ? at : undefined;
+  return at.getTime() > over ? at : undefined;
 }

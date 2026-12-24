@@ -549,6 +549,7 @@ describe("a usage limit of the subscription", () => {
   const limited = (cost: number) =>
     [
       JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: RESET } }),
+      JSON.stringify({ type: "assistant", error: "rate_limit" }),
       result({ subtype: "success", is_error: true, total_cost_usd: cost, result: "You've hit your limit" }),
     ].join("\n");
   const failed = (cost: number) =>
@@ -596,6 +597,22 @@ describe("a usage limit of the subscription", () => {
     const { start } = setUp([failed(0), limited(0), failed(0), done(0)]);
     start();
     expect(start()).toMatchObject({ status: "failed", attempts: 2 });
+  });
+
+  it("ends the job when the limit is still there after three guessed waits, with one message for the wait", () => {
+    const blind = result({
+      subtype: "success",
+      is_error: true,
+      total_cost_usd: 0,
+      result: "5-hour limit reached",
+    });
+    const { home, log, start } = setUp(Array.from({ length: 5 }, () => blind));
+    for (let i = 0; i < 3; i++) expect(start()).toMatchObject({ status: "waiting_usage" });
+    expect(log).toHaveLength(1);
+    expect(start()).toMatchObject({ status: "failed", attempts: 2 });
+    expect(readWaiting(home, 42)).toBeUndefined();
+    expect(log).toHaveLength(2);
+    expect(log[1]).toContain("Failed after 2");
   });
 
   it("keeps a refused job waiting and says so only once", () => {

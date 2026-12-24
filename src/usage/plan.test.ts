@@ -26,6 +26,7 @@ describe("resetTime", () => {
     ["Dec 29 at 4pm", new Date(2026, 11, 29, 16)],
     ["Jan 2, 3:10am (Europe/Vienna)", new Date(2027, 0, 2, 3, 10)],
     ["4pm", new Date(2026, 11, 28, 16)],
+    ["3:30pm", new Date(2026, 11, 28, 15, 30)],
     ["12am", new Date(2026, 11, 29, 0)],
     ["3:10am", new Date(2026, 11, 29, 3, 10)],
     ["16:45", new Date(2026, 11, 28, 16, 45)],
