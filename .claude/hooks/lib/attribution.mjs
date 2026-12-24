@@ -1,6 +1,8 @@
 // What credits Claude in a git or gh command: lines and links in the texts it publishes, and `claude/…` branches it
 // creates or pushes. For owners who switched attribution off (FACTORY_ATTRIBUTION=off).
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { expandVariables, readCommand } from "./command.mjs";
 import { COMMAND, messageFiles, readMessageFile, unreadable, writesApi } from "./message.mjs";
@@ -10,7 +12,7 @@ const CREDITS = [
   /co-authored-by:[^\n\\<"']{0,200}\bclaude\b/i,
   /\bnoreply@anthropic\.com\b/i,
   /\buser\.name=["']?claude\b/i,
-  /\bclaude-session:/i,
+  /\bclaude-session:\s*(?:https?:|\w+_\w)/i,
   /\bclaude-projects-attribution\b/i,
   /🤖 *generated\b/i,
   /(?<![a-z])generated (?:with|by) \[claude\b[^\]\n]*\]\(/i,
@@ -23,6 +25,7 @@ const GIT_TEXTS = new Set(["commit", "tag", "merge", "notes", "commit-tree"]);
 const GH_TEXTS =
   /^(?:pr (?:create|edit|comment|review|merge|close|reopen)|issue (?:create|edit|comment|close|reopen)|release (?:create|edit)|repo (?:create|edit))$/;
 const HEREDOC = /<<-?[ \t]*(["']?)\\?(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=[\s)]|$)/g;
+const SHELL = /\b(?:(?:ba|z|da)?sh\s+-\w*c|eval)\s+('([^']*)'|"((?:\\[\s\S]|[^"\\])*)")/g;
 /** Words before the command itself: `then git …`, `env A=b git …`. */
 const BEFORE = /^(?:then|do|else|elif|if|while|until|time|command|exec|env|nohup|sudo|!|\{|\w+=.*)$/;
 /** Options of git itself that take the next word. */
@@ -37,7 +40,11 @@ function parse(command) {
     .split(/\s+/)
     .map((w) => w.replace(/["']/g, ""))
     .filter(Boolean);
-  while (words.length && BEFORE.test(words[0])) words.shift();
+  while (words.length && (BEFORE.test(words[0]) || words[0] === "timeout"))
+    if (words.shift() === "timeout") {
+      // Its options and how long: `-k 5 60`, `-s KILL 2m`.
+      while (/^(?:-|[\d.]+[smhd]?$|(?:SIG)?[A-Z]+$)/.test(words[0] ?? "")) words.shift();
+    }
   const program = words.shift();
   const dirs = [];
   if (program === "git")
@@ -46,6 +53,8 @@ function parse(command) {
       const value = WITH_VALUE.test(option) ? words.shift() : undefined;
       if (option === "-C" && value) dirs.push(value);
     }
+  const repo = program === "gh" ? words.findIndex((w) => w === "-R" || w === "--repo") : -1;
+  if (repo >= 0) words.splice(repo, 2);
   return { program, verb: words.shift(), args: words, dirs };
 }
 
@@ -63,16 +72,32 @@ function createdBy({ args }) {
 function claudeBranch(commands, cwd) {
   const on = new Map(); // branch per folder, as far as this command changes it
   const current = (dir) => {
-    if (!on.has(dir)) on.set(dir, git(dir, "branch", "--show-current").stdout?.trim());
+    if (!on.has(dir)) {
+      const r = git(dir, "branch", "--show-current");
+      // No repository: left in a subshell, or the folder was read wrong. The session's own branch counts.
+      if (r.status !== 0) return dir === cwd ? undefined : current(cwd);
+      on.set(dir, r.stdout.trim());
+    }
     return on.get(dir);
   };
   let here = cwd;
   for (const command of commands) {
     const { program, verb, args, dirs } = command;
-    if (program === "cd" && verb) here = resolve(here, verb);
+    if (program === "cd" && verb) {
+      const to = verb
+        .replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir())
+        .replace(/^\$(?:PWD|\{PWD\})/, here);
+      if (existsSync(resolve(here, to))) here = resolve(here, to);
+    }
     if (program === "gh" && verb === "api" && args.some((a) => /\/git\/refs$/.test(a))) {
       const ref = args.map((a) => /^(?:-[fF]|--(?:raw-)?field=)?ref=(.+)/.exec(a)?.[1]).find(Boolean);
       if (ref && isClaude(branchName(ref))) return branchName(ref);
+    }
+    if (program === "gh" && /^(?:pr|api)$/.test(verb)) {
+      const head = args.find(
+        (a, i) => /^(?:-[fF]|--(?:raw-)?field=)?(?:--)?head=/.test(a) || /^(?:--head|-H)$/.test(args[i - 1]),
+      );
+      if (isClaude(head?.replace(/^.*?=/, ""))) return head.replace(/^.*?=/, "");
     }
     if (program !== "git") continue;
     const dir = dirs.reduce((d, next) => resolve(d, next), here);
@@ -94,6 +119,7 @@ function claudeBranch(commands, cwd) {
         if (isClaude(named[0])) return named[0];
     } else if (verb === "push" && !args.some((a) => a === "-d" || a === "--delete")) {
       const refs = named.slice(1);
+      if (!refs.length && args.includes("--tags")) continue;
       for (const ref of refs.length ? refs : ["HEAD"]) {
         const [from, to = from] = ref.replace(/^\+/, "").split(":");
         if (!from) continue; // `:branch` deletes it
@@ -112,6 +138,11 @@ const publishes = ({ program, verb, args }) =>
 
 /** Why this command may not run; undefined when it credits nobody. A text it cannot read counts as a reason. */
 export function creditIn(typed, cwd) {
+  // What another shell gets to run is a command too.
+  for (const [, , single, double] of typed.matchAll(SHELL)) {
+    const inner = creditIn(single ?? double.replace(/\\([$`"\\])/g, "$1"), cwd);
+    if (inner) return inner;
+  }
   const read = expandVariables(readCommand(typed)).replace(/\d*[<>]&\d*-?|&>{1,2}/g, " ");
   const commands = read.split(/[;&|\n()]+/).map(parse);
   const branch = claudeBranch(commands, cwd);

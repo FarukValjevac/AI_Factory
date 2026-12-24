@@ -1197,6 +1197,13 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
     'gh pr merge 5 --squash --body "Co-Authored-By: Claude <noreply@anthropic.com>"',
     'gh issue close 4 --comment "- Generated with Claude Code (https://claude.com/claude-code)"',
     "gh api repos/me/app/git/refs -f ref=refs/heads/claude/totals -f sha=abc",
+    'timeout 60 git commit -m "fix: totals\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
+    "timeout -k 5 60 git push -u origin claude/totals",
+    `timeout 60 gh pr create --title Totals --body "${footer}"`,
+    `bash -c 'git commit -m "${footer}"'`,
+    `gh pr -R me/app comment 5 --body "${footer}"`,
+    "gh pr create --title Totals --body x --head claude/totals",
+    "gh api repos/me/app/pulls -f title=Totals -f head=claude/totals -f base=main",
     '# don\'t stop here\ngit commit -m "fix: totals\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
     "git commit -m \"$(cat <<'EOF'\nfix: it's done\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"",
   ];
@@ -1225,6 +1232,8 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
     "git push origin claude/totals:4-totals",
     "git push -u origin 4-totals",
     "git log --grep 'Co-Authored-By: Claude'",
+    'git commit -m "fix: drop the Claude-Session: trailer from messages"',
+    "gh api repos/me/app/pulls -f title=Totals -f head=4-totals -f base=main",
     'git commit -m "docs: say that git push origin claude/x is refused"',
     'gh api repos/me/app/issues -f title=Guard -f body="Run git checkout -b claude/x to see it"',
     "grep -rn 'git push origin claude/x' docs",
@@ -1262,6 +1271,14 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
     }
     for (const c of ["git push origin @", 'git push origin "$(git branch --show-current)"'])
       expect(bash(c, onClaude).status).toBe(2);
+    for (const c of [
+      'cd "$(git rev-parse --show-toplevel)" && git push -u origin HEAD',
+      'cd "$PWD" && git push',
+      "cd $SOMEWHERE/app && git push",
+      "(cd /tmp && ls); git push",
+    ])
+      expect([c, bash(c, onClaude).status]).toEqual([c, 2]);
+    expect(bash("git push --tags", onClaude).status).toBe(0);
     expect(bash(`git -C ${onClaude} push -u origin HEAD`).status).toBe(2);
     expect(bash(`git -C ${project} push`, onClaude).status).toBe(0);
     for (const c of ["git switch -c 4-totals", "git checkout -b 4-totals", "git branch -m 4-totals"])
