@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { guarded } from "../jobs/guarded.js";
 
 export const TaskSchema = z.object({
   id: z.string().regex(/^[a-z][0-9]{2}-[a-z0-9-]+$/),
@@ -203,7 +204,7 @@ export function runChecks(task: Task, work: string): CheckResult[] {
     writeFileSync(hidden, task.hidden_tests as string);
   }
   return task.checks.map((command) => {
-    const r = spawnSync("sh", ["-c", command], { cwd: work, encoding: "utf8", timeout: 300_000 });
+    const r = spawnSync(...guarded("sh", ["-c", command]), { cwd: work, encoding: "utf8", timeout: 300_000 });
     const output = `${r.stdout ?? ""}${r.stderr ?? ""}`.split("\n").slice(-40).join("\n");
     return { command, ok: r.status === 0, output };
   });

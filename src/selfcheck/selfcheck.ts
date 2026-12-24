@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { guarded } from "../jobs/guarded.js";
 
 export const DefectSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "lowercase letters, digits and dashes"),
@@ -83,7 +84,7 @@ export type RunCheck = (cwd: string, command: string, timeoutMs: number) => Chec
 
 export const runShell: RunCheck = (cwd, command, timeoutMs) => {
   const start = Date.now();
-  const r = spawnSync("sh", ["-c", command], {
+  const r = spawnSync(...guarded("sh", ["-c", command]), {
     cwd,
     timeout: timeoutMs,
     encoding: "utf8",
@@ -92,7 +93,7 @@ export const runShell: RunCheck = (cwd, command, timeoutMs) => {
   });
   const timedOut = r.error !== undefined && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT";
   const output = `${r.stdout ?? ""}${r.stderr ?? ""}`.trimEnd().split("\n").slice(-15).join("\n");
-  return { exitCode: r.status, timedOut, ms: Date.now() - start, tail: output };
+  return { exitCode: timedOut ? null : r.status, timedOut, ms: Date.now() - start, tail: output };
 };
 
 const occurrences = (text: string, find: string) => text.split(find).length - 1;
