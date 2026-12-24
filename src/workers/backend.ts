@@ -34,8 +34,11 @@ export interface Backend {
   docker: (args: string[]) => ExecResult;
   /** Makes a local folder available where the containers run; returns its path there. */
   share: (localDir: string) => string;
-  /** Copies a shared folder back after the job (results, notes, ledger). */
-  fetch: (localDir: string) => void;
+  /**
+   * Copies a shared folder back after the job (results, notes, ledger), without the folders in `skip`. Files the job
+   * deleted stay, except `mirror`: it is there afterwards only if the job left it.
+   */
+  fetch: (localDir: string, sync: { skip: string[]; mirror: string }) => void;
   /** Removes a shared folder where the containers run, when it is a copy. */
   unshare?: (localDir: string) => void;
 }
@@ -128,8 +131,8 @@ export function sshBackend(o: SshOptions): Backend {
   const remote = (d: string) =>
     `${o.remoteDir}/${basename(d)}-${createHash("sha256").update(d).digest("hex").slice(0, 8)}`;
   const run = (words: string[]) => exec("ssh", [...ssh, o.host, words.map(shellQuote).join(" ")]);
-  const rsync = (from: string, to: string, del = false) => {
-    const r = exec("rsync", ["-a", ...(del ? ["--delete"] : []), "-e", `ssh ${ssh.join(" ")}`, from, to]);
+  const rsync = (from: string, to: string, ...options: string[]) => {
+    const r = exec("rsync", ["-a", ...options, "-e", `ssh ${ssh.join(" ")}`, from, to]);
     if (r.status !== 0) throw new Error(`rsync ${from} ${to} failed: ${r.stderr.trim()}`);
   };
   return {
@@ -146,10 +149,17 @@ export function sshBackend(o: SshOptions): Backend {
     share: (d) => {
       const r = run(["mkdir", "-p", remote(d)]);
       if (r.status !== 0) throw new Error(`ssh ${o.host} mkdir failed: ${r.stderr.trim()}`);
-      rsync(`${d}/`, `${o.host}:${remote(d)}/`, true);
+      rsync(`${d}/`, `${o.host}:${remote(d)}/`, "--delete");
       return remote(d);
     },
-    fetch: (d) => rsync(`${o.host}:${remote(d)}/`, `${d}/`),
+    fetch: (d, { skip, mirror }) => {
+      const from = `${o.host}:${remote(d)}/`;
+      rsync(from, `${d}/`, ...skip.map((f) => `--exclude=/${f}/`));
+      // rsync never deletes what is excluded, so here --delete can only remove the one file.
+      const parents = mirror.split("/").map((_, i, all) => all.slice(0, i).join("/"));
+      const only = [...parents.slice(1).map((p) => `/${p}/`), `/${mirror}`];
+      rsync(from, `${d}/`, "--delete", ...only.map((f) => `--include=${f}`), "--exclude=*");
+    },
     unshare: (d) => void run(["rm", "-rf", remote(d)]),
   };
 }

@@ -5,12 +5,15 @@ import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { keepAwakeArgs } from "../power/keep-awake.js";
 import { loadQuestions, recordAnswer } from "../kickoff/kickoff.js";
+import { enqueue } from "../queue/queue.js";
+import { openState } from "../state/db.js";
 import {
   abandoned,
   claimIssue,
   clearWaiting,
   MAX_FAILED_STARTS,
   readWaiting,
+  releaseIssue,
   runningJob,
   stoppedByLimit,
   untilReset,
@@ -155,6 +158,9 @@ describe("after a restart of the computer", () => {
     // The number belongs to another program now.
     writeWaiting(home, job({ pid: 7, seen: later(-60) }));
     expect(issues(true)).toEqual([42]);
+    // A worker starts the queue's jobs.
+    writeWaiting(home, job({ queue: 1 }));
+    expect(issues(false)).toEqual([]);
   });
 
   it("goes on when the next session starts", { timeout: 60_000 }, async () => {
@@ -218,6 +224,16 @@ describe("claimIssue", () => {
     expect(runningJob(home, 42)).toBe(true);
     expect(claimIssue(home, 42)).toBe(false);
     expect(claimIssue(home, 43)).toBe(true);
+  });
+
+  it("gives back its own claim, not the one of a process that has the issue since", () => {
+    claimIssue(home, 42);
+    releaseIssue(home, 42);
+    expect(runningJob(home, 42)).toBe(false);
+    claimIssue(home, 42);
+    claim(8);
+    releaseIssue(home, 42);
+    expect(runningJob(home, 42, (pid) => pid === 8)).toBe(true);
   });
 
   it("takes over from a process that is gone, or from before the computer started", () => {
@@ -314,15 +330,69 @@ describe("factory run-issue and work", () => {
     },
   );
 
-  it.each<Record<string, string>>([{ CI: "true" }, { FACTORY_HEADLESS: "1" }])(
-    "does not wait with %j",
+  const queued = (dir: string) => {
+    const db = openState(join(dir, "db"));
+    const id = enqueue(db, { project: "checkout", repo: "o/r", issue: 42 }, now);
+    const statuses = () =>
+      db
+        .prepare("SELECT status FROM jobs WHERE issue = 42")
+        .all()
+        .map((r) => r.status);
+    return { id, statuses };
+  };
+
+  it(
+    "waits for the queue in a worker's container, tells the owner once, and leaves the worker's claim",
     { timeout: 60_000 },
-    (env) => {
+    () => {
       const { own, run } = setUp();
-      const r = run(env, "run-issue", "42");
-      expect(status(r.stdout)).toBe("refused_plan_usage");
-      expect(r.stderr).toContain("Start it after the reset");
-      expect(readWaiting(own, 42)).toBeUndefined();
+      const worker = { FACTORY_HEADLESS: "1", FACTORY_QUEUE_JOB: "5", FACTORY_WAITER: "" };
+      expect(claimIssue(own, 42)).toBe(true);
+      const first = run(worker, "run-issue", "42");
+      expect(status(first.stdout)).toBe("refused_plan_usage");
+      expect(first.stderr).toContain("It starts by itself after the reset");
+      expect(readWaiting(own, 42)).toMatchObject({ queue: 5, started: false });
+      expect(existsSync(join(own, "state", "waiting", "42.log"))).toBe(false); // no waiting process
+      expect(runningJob(own, 42)).toBe(true);
+      const second = run(worker, "run-issue", "42");
+      expect(status(second.stdout)).toBe("refused_plan_usage");
+      expect(second.stderr).not.toContain("not started");
     },
   );
+
+  it("takes a waiting job out of the queue when it is started by hand", { timeout: 60_000 }, () => {
+    const { dir, own, project, run } = setUp();
+    const { id, statuses } = queued(dir);
+    writeWaiting(own, job({ queue: id, root: "/work/repo", attempts: 1, spentUsd: 2 }));
+    expect(status(run({}, "run-issue", "42").stdout)).toBe("refused_plan_usage");
+    expect(statuses()).toEqual(["started_by_hand"]);
+    const wait = readWaiting(own, 42);
+    expect(wait).toMatchObject({ root: project, attempts: 1, spentUsd: 2 });
+    expect(wait?.queue).toBeUndefined();
+  });
+
+  it("wait-job --stop takes it out of the queue too, but not while it runs", { timeout: 60_000 }, () => {
+    const { dir, own, run } = setUp();
+    const { id, statuses } = queued(dir);
+    writeWaiting(own, job({ queue: id }));
+    expect(status(run({}, "wait-job", "42", "--stop").stdout)).toBe("stopped");
+    expect(statuses()).toEqual(["stopped"]);
+    expect(readWaiting(own, 42)).toBeUndefined();
+    writeWaiting(own, job({ queue: id }));
+    claimIssue(own, 42);
+    expect(status(run({}, "wait-job", "42", "--stop").stdout)).toBe("already_running");
+    expect(readWaiting(own, 42)).toBeDefined();
+  });
+
+  it.each<Record<string, string>>([
+    { CI: "true" },
+    { CI: "true", FACTORY_QUEUE_JOB: "5" },
+    { FACTORY_HEADLESS: "1" },
+  ])("does not wait with %j", { timeout: 60_000 }, (env) => {
+    const { own, run } = setUp();
+    const r = run(env, "run-issue", "42");
+    expect(status(r.stdout)).toBe("refused_plan_usage");
+    expect(r.stderr).toContain("Start it after the reset");
+    expect(readWaiting(own, 42)).toBeUndefined();
+  });
 });

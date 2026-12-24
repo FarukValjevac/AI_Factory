@@ -2,9 +2,17 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { releaseContainerClaim, runningJob } from "../jobs/waiting.js";
+import {
+  claimIssue,
+  clearWaiting,
+  readWaiting,
+  releaseIssue,
+  retryStart,
+  runningJob,
+  waitingSync,
+} from "../jobs/waiting.js";
 import { home as homePaths } from "../projects/home.js";
-import { claimNext, finishJob, type QueuedJob } from "../queue/queue.js";
+import { claimNext, finishJob, requeueJob, type QueuedJob } from "../queue/queue.js";
 import { readLedger } from "../jobs/job.js";
 import { PINNED_DIR, pinGuards } from "../jobs/pin.js";
 import { switchedOff, telegramOff } from "../telegram/switch.js";
@@ -53,6 +61,8 @@ export function jobSpec(
       `FACTORY_HOME=${CONTAINER_HOME}`,
       `FACTORY_GUARDS=${CONTAINER_GUARDS}`,
       "FACTORY_HEADLESS=1",
+      // The worker holds the issue's claim, and starts the job again when it waits for a usage reset.
+      `FACTORY_QUEUE_JOB=${job.id}`,
       // With its value, for each job: a worker that runs already follows too, and SSH drops names without one.
       ...(noTelegram ? ["FACTORY_TELEGRAM=off"] : []),
     ],
@@ -73,6 +83,8 @@ export interface WorkResult {
   job: QueuedJob;
   status: string;
   exitCode: number;
+  /** The owner heard that this job goes on by itself, and it does not. */
+  gaveUp?: boolean;
 }
 
 export interface WorkOptions {
@@ -89,28 +101,87 @@ export interface WorkOptions {
 }
 
 /**
- * Runs the next job that may start, if any. The home is shared with the backend before the job and fetched back
- * after; the job's last ledger entry gives its cost. The guards pinned for the job are removed after it.
+ * Runs the next job that may start, if any. The worker holds the issue meanwhile, wherever the container runs. A job
+ * that waits for a usage reset goes back into the queue.
  */
 export function workOne(db: DatabaseSync, backend: Backend, o: WorkOptions): WorkResult | undefined {
   const now = o.now ?? (() => new Date());
-  const job = claimNext(db, o.worker, now());
+  const ready = ({ project, issue }: QueuedJob): boolean => {
+    const wait = readWaiting(o.homeOf(project), issue);
+    // Started by hand just now: that start takes the job out of the queue, or fails and leaves it.
+    return !wait || (Date.parse(wait.until) <= now().getTime() && !runningJob(o.homeOf(project), issue));
+  };
+  const job = claimNext(db, o.worker, now(), ready);
   if (!job) return undefined;
   const home = o.homeOf(job.project);
-  if (runningJob(home, job.issue)) {
-    // The container could not see that process and would start a second run.
+  if (!claimIssue(home, job.issue)) {
     console.error(`job ${job.id} (#${job.issue}): already running on this machine`);
-    finishJob(db, job.id, "already_running", now());
+    if (readWaiting(home, job.issue)?.queue !== undefined) requeueJob(db, job.id);
+    else finishJob(db, job.id, "already_running", now());
     return { job, status: "already_running", exitCode: 1 };
   }
+  try {
+    return runClaimed(db, backend, o, job, home, now);
+  } finally {
+    // Last: a start by hand must see the job in the queue or finished, not in between.
+    releaseIssue(home, job.issue);
+  }
+}
+
+/** Runs a job in its container and records in the queue how it ended. */
+function runClaimed(
+  db: DatabaseSync,
+  backend: Backend,
+  o: WorkOptions,
+  job: QueuedJob,
+  home: string,
+  now: () => Date,
+): WorkResult {
+  const before = readWaiting(home, job.issue);
+  const { exitCode, lost } = runAndFetch(backend, o, job, home);
+  const wait = readWaiting(home, job.issue);
+  const waits = wait?.queue !== undefined;
+  // The same time as before: the job did not begin, e.g. without a network. Results that are lost hold what the job
+  // spent: it must not go on without them.
+  if (waits && exitCode !== 0 && !lost && (wait.until !== before?.until || retryStart(home, wait, now()))) {
+    requeueJob(db, job.id);
+    return { job, status: "waiting_usage", exitCode };
+  }
+  if (waits) clearWaiting(home, job.issue);
+
+  const entry = readLedger(home)
+    .filter((e) => e.issue === job.issue)
+    .at(-1);
+  // An entry from before the wait is not this run's: its cost is part of what the job had spent.
+  const own = entry?.status === "waiting_usage" ? undefined : entry;
+  const status = exitCode === 0 ? "done" : own && own.status !== "done" ? own.status : "failed";
+  const cost = own || before ? (before?.spentUsd ?? 0) + (own?.costUsd ?? 0) : undefined;
+  finishJob(db, job.id, status, now(), cost);
+  return { job, status, exitCode, ...(exitCode !== 0 && (waits || lost) ? { gaveUp: true } : {}) };
+}
+
+/**
+ * Shares the home with the backend, runs the container and fetches the home back; `lost` when that failed. The guards
+ * pinned for the job are removed after it.
+ */
+function runAndFetch(
+  backend: Backend,
+  o: WorkOptions,
+  job: QueuedJob,
+  home: string,
+): { exitCode: number; lost: boolean } {
   const guardsDir = join(o.guardsBase, `factory-job-${job.id}`);
   let exitCode = 1;
+  let shared = false;
+  let lost = false;
   try {
     pinGuards(o.factoryRoot, guardsDir, { home }, {});
+    const there = backend.share(home);
+    shared = true;
     const spec = jobSpec(
       job,
       {
-        home: backend.share(home),
+        home: there,
         guards: backend.share(join(guardsDir, PINNED_DIR)),
         policy: POLICY_FILES.filter((f) => existsSync(join(home, f))),
       },
@@ -125,17 +196,14 @@ export function workOne(db: DatabaseSync, backend: Backend, o: WorkOptions): Wor
   } finally {
     backend.unshare?.(join(guardsDir, PINNED_DIR));
     rmSync(guardsDir, { recursive: true, force: true });
-    try {
-      backend.fetch(home);
-    } catch (e) {
-      console.error(`job ${job.id}: results not fetched back: ${(e as Error).message}`);
-    }
-    releaseContainerClaim(home, job.issue);
+    // A copy that never got there in full has nothing new, only what an earlier job left.
+    if (shared)
+      try {
+        backend.fetch(home, waitingSync(job.issue));
+      } catch (e) {
+        lost = true;
+        console.error(`job ${job.id}: results not fetched back: ${(e as Error).message}`);
+      }
   }
-  const entry = readLedger(home)
-    .filter((e) => e.issue === job.issue)
-    .at(-1);
-  const status = exitCode === 0 ? "done" : entry && entry.status !== "done" ? entry.status : "failed";
-  finishJob(db, job.id, status, now(), entry?.costUsd);
-  return { job, status, exitCode };
+  return { exitCode, lost };
 }

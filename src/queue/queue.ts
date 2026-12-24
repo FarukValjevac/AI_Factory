@@ -60,8 +60,16 @@ export function listQueue(db: DatabaseSync): (QueuedJob & { status: string; work
     .all() as unknown as (QueuedJob & { status: string; worker: string | null })[];
 }
 
-/** Atomically picks the next job and marks it running on `worker`; undefined when nothing can start. */
-export function claimNext(db: DatabaseSync, worker: string, now: Date): QueuedJob | undefined {
+/**
+ * Atomically picks the next job and marks it running on `worker`; undefined when nothing can start. Jobs that are not
+ * `ready` keep their place and hold up no other.
+ */
+export function claimNext(
+  db: DatabaseSync,
+  worker: string,
+  now: Date,
+  ready: (job: QueuedJob) => boolean = () => true,
+): QueuedJob | undefined {
   db.exec("BEGIN IMMEDIATE");
   try {
     const all = listQueue(db);
@@ -74,7 +82,7 @@ export function claimNext(db: DatabaseSync, worker: string, now: Date): QueuedJo
       ).map((r) => [r.project, r.n]),
     );
     const next = pickNext(
-      all.filter((j) => j.status === "queued"),
+      all.filter((j) => j.status === "queued" && ready(j)),
       all.filter((j) => j.status === "running"),
       recent,
     );
@@ -100,4 +108,23 @@ export function finishJob(db: DatabaseSync, id: number, status: string, now: Dat
     costUsd ?? null,
     id,
   );
+}
+
+/** Puts a running job back into the queue, at its old place. */
+export function requeueJob(db: DatabaseSync, id: number): void {
+  db.prepare("UPDATE jobs SET status = 'queued', worker = NULL WHERE id = ?").run(id);
+}
+
+/**
+ * Ends what is queued for the issue of job `id` with `status`, also when it was queued twice. False when nothing was,
+ * e.g. because a worker has just taken it.
+ */
+export function dropQueued(db: DatabaseSync, id: number, status: string, now: Date): boolean {
+  const r = db
+    .prepare(
+      `UPDATE jobs SET status = ?, finished_at = ? WHERE status = 'queued'
+       AND (project, issue) = (SELECT project, issue FROM jobs WHERE id = ?)`,
+    )
+    .run(status, now.toISOString(), id);
+  return Number(r.changes) > 0;
 }

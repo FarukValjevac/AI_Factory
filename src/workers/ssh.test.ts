@@ -57,7 +57,13 @@ describe("SSH backend", () => {
     expect(run).toMatch(/source=\/srv\/jobs\/home-[0-9a-f]{8},target=\/home\/node\/factory-home'/);
     expect(run).toMatch(/source=\/srv\/jobs\/pinned-guards-[0-9a-f]{8},target=\/guards,readonly'/);
     expect(calls.filter((c) => c.startsWith("rsync")).map((c) => c.split(" ").slice(0, 3).join(" "))).toEqual(
-      ["rsync -a --delete", "rsync -a --delete", "rsync -a -e"],
+      ["rsync -a --delete", "rsync -a --delete", "rsync -a --exclude=/state/running/", "rsync -a --delete"],
+    );
+    // Back come the results, but not the claims and waits of other jobs as they were before this one.
+    const [all, own] = calls.filter((c) => c.startsWith("rsync")).slice(2);
+    expect(all).toContain(" --exclude=/state/running/ --exclude=/state/waiting/ ");
+    expect(own).toContain(
+      " --delete --include=/state/ --include=/state/waiting/ --include=/state/waiting/7.json --exclude=* ",
     );
     expect(calls.some((c) => c.includes("'docker' 'rm' '--force' '--volumes' 'factory-job-1'"))).toBe(true);
     expect(calls.some((c) => /'rm' '-rf' '\/srv\/jobs\/pinned-guards-/.test(c))).toBe(true);

@@ -1,6 +1,7 @@
 // Jobs that wait for a usage limit of the owner's subscription to reset (#548). Each is a file in the home, so a
 // restart of the computer loses none; `factory wait-job` sleeps beside it and starts the job again. No timer: when that
-// process is gone, the next factory session starts it again (scripts/factory.ts).
+// process is gone, the next factory session starts it again (scripts/factory.ts). A job of the queue has no such process:
+// its worker puts it back into the queue and starts it after the reset (src/workers/worker.ts, #561).
 import {
   existsSync,
   mkdirSync,
@@ -43,8 +44,12 @@ export interface WaitingJob {
   spentUsd: number;
   /** Stops in a row whose reset time could not be read; the owner heard of the first. */
   guesses?: number;
+  /** Starts in a row that did not work. */
+  failedStarts?: number;
   /** Options `run-issue` got. */
   options?: string[];
+  /** The queue's job (its id): a worker starts it again, no process waits for it. */
+  queue?: number;
   /** The process that waits, and its last sign of life (a process id alone may belong to another program by now). */
   pid?: number;
   seen?: string;
@@ -52,6 +57,12 @@ export interface WaitingJob {
 
 const waitingDir = (home: string) => join(homePaths.state(home), "waiting");
 const waitingFile = (home: string, issue: number) => join(waitingDir(home), `${issue}.json`);
+
+/** What a worker's job on another machine may change of these files: its own wait, not other jobs' waits and claims. */
+export const waitingSync = (issue: number) => ({
+  skip: ["state/running", "state/waiting"],
+  mirror: `state/waiting/${issue}.json`,
+});
 
 export function readWaiting(home: string, issue: number): WaitingJob | undefined {
   try {
@@ -71,11 +82,23 @@ export function writeWaiting(home: string, job: WaitingJob): void {
 export const clearWaiting = (home: string, issue: number): void =>
   rmSync(waitingFile(home, issue), { force: true });
 
-/** Waiting jobs nobody waits for any more, e.g. after a restart of the computer. */
+/** After a start that neither began the job nor gave it a new time: tries later. False after too many: the wait is over. */
+export function retryStart(home: string, job: WaitingJob, now: Date): boolean {
+  const failedStarts = (job.failedStarts ?? 0) + 1;
+  if (failedStarts >= MAX_FAILED_STARTS) {
+    clearWaiting(home, job.issue);
+    return false;
+  }
+  writeWaiting(home, { ...job, failedStarts, until: new Date(now.getTime() + RETRY_MS).toISOString() });
+  return true;
+}
+
+/** Waiting jobs nobody waits for any more, e.g. after a restart of the computer. The queue's belong to its worker. */
 export function abandoned(home: string, now: Date, alive = isAlive): WaitingJob[] {
   if (!existsSync(waitingDir(home))) return [];
   return readdirSync(waitingDir(home))
     .flatMap((f) => readWaiting(home, Number(/^(\d+)\.json$/.exec(f)?.[1])) ?? [])
+    .filter((w) => w.queue === undefined)
     .filter((w) => !w.pid || !alive(w.pid) || now.getTime() - Date.parse(w.seen ?? w.until) > 3 * STEP_MS);
 }
 
@@ -129,14 +152,30 @@ export function stoppedByLimit(
   return { until: untilReset([{ label: "", percent: 100, resets: said }], now), guess: !known };
 }
 
+/** Claims of this process; undefined before the first. */
+let held: Set<string> | undefined;
+
+function release(file: string): void {
+  if (held?.delete(file) && readClaim(file) === myClaim()) rmSync(file, { force: true });
+}
+
+const myClaim = () => `${process.pid} ${hostname()}`;
+
+/** Gives an issue back before this process ends. */
+export const releaseIssue = (home: string, issue: number): void => release(claimFile(home, issue));
+
 /** The work on an issue belongs to one process: false when another one has it. Given back when this process ends. */
 export function claimIssue(home: string, issue: number, alive = isAlive, uptimeS = uptime()): boolean {
   const file = claimFile(home, issue);
   mkdirSync(dirname(file), { recursive: true });
   for (let i = 0; i < 2; i++) {
     try {
-      writeFileSync(file, `${process.pid} ${hostname()}`, { flag: "wx" });
-      process.on("exit", () => rmSync(file, { force: true }));
+      writeFileSync(file, myClaim(), { flag: "wx" });
+      if (!held) {
+        held = new Set();
+        process.once("exit", () => held?.forEach(release));
+      }
+      held.add(file);
       return true;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
@@ -167,12 +206,6 @@ function readClaim(file: string): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** After a worker's container ended, also when it was killed: gives back what a process in it had, not one of this machine. */
-export function releaseContainerClaim(home: string, issue: number): void {
-  const claim = readClaim(claimFile(home, issue));
-  if (claim && claim.split(" ")[1] !== hostname()) rmSync(claimFile(home, issue), { force: true });
 }
 
 function claimed(file: string, alive: (pid: number) => boolean, uptimeS: number): boolean {
@@ -209,10 +242,9 @@ export async function waitForJob(home: string, issue: number, deps: WaitDeps): P
     return true;
   };
   const first = readWaiting(home, issue);
-  if (!first) return;
+  if (!first || first.queue !== undefined) return;
   writeWaiting(home, { ...first, pid, seen: deps.now().toISOString() });
   await deps.sleep(1000); // two that start together: the one that wrote last stays
-  let failedStarts = 0;
   while (mine({})) {
     const job = readWaiting(home, issue)!;
     const left = Date.parse(job.until) - deps.now().getTime();
@@ -222,10 +254,8 @@ export async function waitForJob(home: string, issue: number, deps: WaitDeps): P
     }
     deps.run(job);
     // Neither started nor waiting for a new time, e.g. no network right after the computer woke up.
-    if (readWaiting(home, issue)?.until !== job.until) failedStarts = 0;
-    else if (++failedStarts >= MAX_FAILED_STARTS) {
-      clearWaiting(home, issue);
+    const after = readWaiting(home, issue);
+    if (after?.pid === pid && after.until === job.until && !retryStart(home, after, deps.now()))
       deps.giveUp(job);
-    } else mine({ until: new Date(deps.now().getTime() + RETRY_MS).toISOString() });
   }
 }

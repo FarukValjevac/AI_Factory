@@ -1,9 +1,26 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { claimIssue } from "../jobs/waiting.js";
-import { enqueue, listQueue } from "../queue/queue.js";
+import {
+  claimIssue,
+  MAX_FAILED_STARTS,
+  readWaiting,
+  releaseIssue,
+  runningJob,
+  writeWaiting,
+  type WaitingJob,
+} from "../jobs/waiting.js";
+import { dropQueued, enqueue, listQueue } from "../queue/queue.js";
 import { openState } from "../state/db.js";
 import { localBackend, runArgs, type Backend } from "./backend.js";
 import { jobSpec, workOne } from "./worker.js";
@@ -108,25 +125,12 @@ describe("local Docker worker", () => {
     expect(listQueue(db)).toEqual([]);
   });
 
-  it("frees the issue after a container that was killed, and starts none while a process here works on it", () => {
+  it("starts no container while a process here works on the issue", () => {
     const { db, home } = setup();
-    const claim = join(home, "state", "running", "7");
-    const killed: Backend = {
-      ...localBackend(),
-      share: (d) => {
-        // As the container leaves it: process 1, its id as the host name.
-        mkdirSync(dirname(claim), { recursive: true });
-        writeFileSync(claim, "1 0a1b2c3d4e5f");
-        return d;
-      },
-    };
-    workOne(db, killed, opts(home));
     expect(claimIssue(home, 7)).toBe(true);
-    const before = calls().length;
-    enqueue(db, { project: "app", repo: "me/app", issue: 7 }, new Date());
-    expect(workOne(db, killed, opts(home))).toMatchObject({ status: "already_running" });
-    expect(calls()).toHaveLength(before);
-    expect(readFileSync(claim, "utf8")).toMatch(new RegExp(`^${process.pid} `));
+    expect(workOne(db, localBackend(), opts(home))).toMatchObject({ status: "already_running" });
+    expect(existsSync(join(dir, "calls"))).toBe(false);
+    expect(runningJob(home, 7)).toBe(true);
     expect(listQueue(db)).toEqual([]);
   });
 
@@ -148,5 +152,187 @@ describe("local Docker worker", () => {
     );
     expect(runArgs(spec).filter((a) => a.startsWith("GH_TOKEN"))).toEqual(["GH_TOKEN"]);
     expect(() => runArgs({ ...spec, mounts: [{ source: "/a,b", target: "/x" }] })).toThrow(/mount path/);
+  });
+});
+
+describe("the worker holds the issue", () => {
+  /** A server: the home is a copy there, and the container sees only that. */
+  const server = (
+    inContainer: (home: string) => number,
+    seen: (step: string) => void = () => {},
+  ): Backend => {
+    const there = join(dir, "server");
+    return {
+      name: "server",
+      share: (d) => {
+        seen("share");
+        rmSync(there, { recursive: true, force: true });
+        cpSync(d, there, { recursive: true });
+        return there;
+      },
+      docker: (args) => {
+        seen(args[0]!);
+        const stdout = args[0] === "wait" ? String(inContainer(there)) : "";
+        return { status: 0, stdout, stderr: "" };
+      },
+      fetch: () => seen("fetch"),
+    };
+  };
+
+  it("from before the container starts until its results are back, also on a server", () => {
+    const { db, home } = setup();
+    const held: [string, boolean][] = [];
+    const backend = server(
+      () => 0,
+      (step) => held.push([step, runningJob(home, 7)]),
+    );
+    expect(workOne(db, backend, opts(home))?.status).toBe("done");
+    expect(held.map(([step]) => step)).toEqual([
+      "share",
+      "share",
+      "run",
+      "wait",
+      "logs",
+      "rm",
+      "volume",
+      "fetch",
+    ]);
+    expect(held.every(([, running]) => running)).toBe(true);
+    expect(runningJob(home, 7)).toBe(false);
+  });
+
+  it("tells the container so, and gives the issue back after an error", () => {
+    const { db, home } = setup();
+    process.env.STUB_RUN_FAIL = "1";
+    workOne(db, localBackend(), opts(home));
+    expect(calls()[0]).toContain("--env FACTORY_QUEUE_JOB=1 ");
+    expect(claimIssue(home, 7)).toBe(true);
+  });
+});
+
+describe("a queued job that a usage limit stopped", () => {
+  const start = Date.parse("2026-01-01T10:00:00Z");
+  const at = (minutes: number) => new Date(start + minutes * 60_000);
+
+  /** Works the queue with a container that does `job` with the home; the clock is `minutes` after the start. */
+  const worker = (db: ReturnType<typeof openState>, home: string) => {
+    const runs: number[] = [];
+    return {
+      runs,
+      work: (minutes: number, job: () => number, over: Partial<Backend> = {}) =>
+        workOne(
+          db,
+          {
+            name: "stub",
+            share: (d) => d,
+            fetch: () => undefined,
+            docker: (args) => {
+              if (args[0] === "run") runs.push(Number(args.at(-1)));
+              return { status: 0, stdout: args[0] === "wait" ? String(job()) : "", stderr: "" };
+            },
+            ...over,
+          },
+          { ...opts(home), now: () => at(minutes) },
+        ),
+    };
+  };
+  const waiting = (over: Partial<WaitingJob> = {}): WaitingJob => ({
+    issue: 7,
+    root: "/work/repo",
+    until: at(60).toISOString(),
+    started: true,
+    attempts: 1,
+    spentUsd: 2,
+    queue: 1,
+    ...over,
+  });
+  const ledger = (home: string, status: string, costUsd: number) =>
+    writeFileSync(
+      join(home, "runs", "ledger.jsonl"),
+      JSON.stringify({ day: "2026-01-01", issue: 7, costUsd, status }) + "\n",
+      { flag: "a" },
+    );
+  const rows = (db: ReturnType<typeof openState>) =>
+    db.prepare("SELECT issue, status, cost_usd AS cost FROM jobs ORDER BY id").all();
+
+  it("goes back into the queue, lets others run, and starts after the reset with what it had used", () => {
+    const { db, home } = setup();
+    const { runs, work } = worker(db, home);
+    const stopped = () => {
+      ledger(home, "waiting_usage", 2);
+      writeWaiting(home, waiting());
+      return 1;
+    };
+    expect(work(0, stopped)).toMatchObject({ status: "waiting_usage" });
+    expect(rows(db)).toEqual([{ issue: 7, status: "queued", cost: null }]);
+    expect(work(1, () => 0)).toBeUndefined();
+    enqueue(db, { project: "app", repo: "me/app", issue: 8 }, at(1));
+    expect(work(59, () => 0)).toMatchObject({ job: { issue: 8 }, status: "done" });
+
+    let had: WaitingJob | undefined;
+    const goesOn = () => {
+      had = readWaiting(home, 7);
+      rmSync(join(home, "state", "waiting", "7.json"));
+      ledger(home, "done", 3);
+      return 0;
+    };
+    expect(work(60, goesOn)).toMatchObject({ job: { id: 1 }, status: "done" });
+    expect(had).toMatchObject({ started: true, attempts: 1, spentUsd: 2 });
+    expect(runs).toEqual([7, 8, 7]);
+    expect(rows(db)[0]).toEqual({ issue: 7, status: "done", cost: 5 });
+    expect(work(120, () => 0)).toBeUndefined();
+  });
+
+  it("tries again later when it could not start, and gives up after a day", () => {
+    const { db, home } = setup();
+    const { work } = worker(db, home);
+    writeWaiting(home, waiting());
+    expect(work(60, () => 1)).toMatchObject({ status: "waiting_usage" });
+    expect(readWaiting(home, 7)).toMatchObject({ until: at(90).toISOString(), attempts: 1, spentUsd: 2 });
+    expect(work(89, () => 1)).toBeUndefined();
+    writeWaiting(home, waiting({ failedStarts: MAX_FAILED_STARTS - 1 }));
+    expect(work(90, () => 1)).toMatchObject({ status: "failed", gaveUp: true });
+    expect(readWaiting(home, 7)).toBeUndefined();
+    expect(listQueue(db)).toEqual([]);
+  });
+
+  it("does not go on when its results are lost: nobody knows what it spent", () => {
+    const { db, home } = setup();
+    writeWaiting(home, waiting());
+    const noNetwork = () => {
+      throw new Error("rsync failed");
+    };
+    expect(worker(db, home).work(60, () => 1, { fetch: noNetwork })).toMatchObject({
+      status: "failed",
+      gaveUp: true,
+    });
+    expect(readWaiting(home, 7)).toBeUndefined();
+  });
+
+  it("fetches nothing when the home never reached the server, and tries later", () => {
+    const { db, home } = setup();
+    writeWaiting(home, waiting());
+    const fetched: string[] = [];
+    const r = worker(db, home).work(60, () => 1, {
+      share: () => {
+        throw new Error("no network");
+      },
+      fetch: (d) => void fetched.push(d),
+    });
+    expect(r).toMatchObject({ status: "waiting_usage" });
+    expect(fetched).toEqual([]);
+  });
+
+  it("stays in the queue while a start by hand has not begun, and is gone once that took it", () => {
+    const { db, home } = setup();
+    const { runs, work } = worker(db, home);
+    writeWaiting(home, waiting());
+    claimIssue(home, 7);
+    expect(work(60, () => 0)).toBeUndefined();
+    expect(listQueue(db)).toHaveLength(1);
+    dropQueued(db, 1, "started_by_hand", at(60));
+    releaseIssue(home, 7);
+    expect(work(61, () => 0)).toBeUndefined();
+    expect(runs).toEqual([]);
   });
 });

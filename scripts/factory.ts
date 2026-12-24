@@ -112,6 +112,7 @@ import {
   readWaiting,
   runningJob,
   waitForJob,
+  writeWaiting,
 } from "../src/jobs/waiting.js";
 import { dockerCompose } from "../src/jobs/hygiene.js";
 import { ciRule } from "../src/audit/ci.js";
@@ -223,7 +224,7 @@ import {
 } from "../src/projects/home.js";
 import { movedAway, moveIn, moveOut, runningHelpers } from "../src/projects/move.js";
 import { backupState, importHome, openState, summary } from "../src/state/db.js";
-import { enqueue, listQueue } from "../src/queue/queue.js";
+import { dropQueued, enqueue, listQueue } from "../src/queue/queue.js";
 import { simulationReport } from "../src/queue/simulate.js";
 import { localBackend, sshBackend } from "../src/workers/backend.js";
 import { workOne } from "../src/workers/worker.js";
@@ -446,6 +447,12 @@ function startWeeklyRun(): void {
     stdio: ["ignore", log, log],
   }).unref();
   closeSync(log);
+}
+
+/** Takes a job that waits for a usage reset out of the queue; false when it is not there. */
+function leaveQueue(issue: number, status: string): boolean {
+  const id = readWaiting(home, issue)?.queue;
+  return id !== undefined && dropQueued(openState(stateDb()), id, status, new Date());
 }
 
 /** Starts a waiting process for each job in this home that waits for a usage reset and has none. */
@@ -746,8 +753,10 @@ switch (command) {
       process.exit(1);
     }
     currentHome();
+    // Set in a worker's container: the worker holds the claim and starts the job again after a usage reset.
+    const queueJob = Number(process.env.FACTORY_QUEUE_JOB) || undefined;
     // Before anything slow: the wait for a usage reset and the owner may start the same job at once.
-    if (!claimIssue(home, n)) {
+    if (!queueJob && !claimIssue(home, n)) {
       console.error(`Job #${n} not started: it is running already.`);
       out({ issue: n, status: "already_running" });
       process.exit(1);
@@ -758,6 +767,7 @@ switch (command) {
     const openKickoff = openQuestions(home, loadQuestions(home, cliFactoryDir())).map((q) => q.id);
     const needsAudit = !openKickoff.length && auditPending();
     if (openKickoff.length || needsAudit) {
+      if (!queueJob) leaveQueue(n, "stopped");
       clearWaiting(home, n); // the owner starts it again after the kickoff: no message every half hour
       const text = needsAudit
         ? `Job #${n} not started: the audit of the existing code has not finished. Run \`factory audit --project ${root}\` (or \`audit --skip\`), then start the job again.`
@@ -777,6 +787,7 @@ switch (command) {
       author_association?: string;
     };
     if (raw.state === "closed" && readWaiting(home, n)) {
+      if (!queueJob) leaveQueue(n, "stopped");
       clearWaiting(home, n);
       out({ issue: n, status: "closed", summary: "Closed while it waited for the usage reset." });
       break;
@@ -828,18 +839,26 @@ switch (command) {
     const tg = tgConfig ? tgClient(tgConfig) : undefined;
     const pending: Promise<unknown>[] = [];
     const ctx: RunIssueContext = { root, home, repo: projectRepo(), gh: ghApi, tg, pending };
+    const wait = readWaiting(home, n);
+    if (!queueJob && wait?.queue !== undefined) {
+      // Started by hand: from here on the job is this machine's, also when it has to wait again.
+      leaveQueue(n, "started_by_hand");
+      writeWaiting(home, { ...wait, queue: undefined, root, options: args.slice(1) });
+    }
     const result = runJob(
       { root, home, pluginDir: factoryRoot(), cli: cliPath(), agents, orchestrator: activation.orchestrator },
       { number: raw.number, title: raw.title, body: raw.body ?? "", url: raw.html_url },
       activation.budgets,
       {
         ...systemJobDeps(ctx),
-        // GitHub Actions and a worker's container are gone after the job: nothing could go on there.
-        ...(process.env.CI || process.env.FACTORY_HEADLESS ? {} : { waits: { options: args.slice(1) } }),
+        // GitHub Actions is gone after the job: nothing could go on there. A worker's container is too, but the worker stays.
+        ...(process.env.CI || (process.env.FACTORY_HEADLESS && !queueJob)
+          ? {}
+          : { waits: { options: args.slice(1), queue: queueJob } }),
       },
       activation.jobs.extra_allowed_tools,
     );
-    if (process.env.FACTORY_WAITER !== "1") startWaiting(home);
+    if (process.env.FACTORY_WAITER !== "1" && !queueJob) startWaiting(home);
     // Final acceptance (#254): check the job's pull request on a fresh copy and get the merge decided.
     let acceptance: Acceptance | undefined;
     const prNumber = Number(/\/pull\/(\d+)/.exec(result.pullRequest ?? "")?.[1]);
@@ -887,6 +906,11 @@ switch (command) {
     }
     if (args.includes("--stop")) {
       const was = readWaiting(home, n);
+      if (was?.queue !== undefined && !leaveQueue(n, "stopped") && runningJob(home, n)) {
+        console.error(`Job #${n} runs now, it does not wait.`);
+        out({ issue: n, status: "already_running" });
+        process.exit(1);
+      }
       clearWaiting(home, n);
       out({ issue: n, status: was ? "stopped" : "not_waiting" });
       break;
@@ -1942,6 +1966,14 @@ switch (command) {
       db.close();
       if (r) {
         out({ id: r.job.id, project: r.job.project, issue: r.job.issue, status: r.status, exit: r.exitCode });
+        const cfg = r.gaveUp ? telegramConfigFromEnv() : undefined;
+        if (cfg)
+          await notifyOwner(
+            tgClient(cfg),
+            "job_stopped",
+            `Job #${r.job.issue} does not go on by itself: its container did not start for a day, or its results could not be copied back. Queue it again: queue add ${r.job.issue}. Log: ${join(homePaths.runs(join(homesBase(), r.job.project)), `container-${r.job.id}.log`)}`,
+            r.job.repo,
+          ).catch((e: Error) => console.error(`owner not told: ${e.message}`));
         syncState();
       }
       if (args.includes("--once")) break;
