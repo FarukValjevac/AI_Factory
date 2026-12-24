@@ -84,6 +84,16 @@ describe("guard-main: merges in headless jobs", () => {
       expect(run("gh pr merge 5" + between + command, "2-m0-foundation").status).toBe(2);
   });
 
+  it("asks about the right pull request next to redirections and the values of options", () => {
+    for (const [command, number] of [
+      ["gh pr merge 55 >log", "55"],
+      ["gh pr merge 55>log", "--json"], // the shell reads the number as the one of the file, not as a word
+      ["gh pr merge 5 2>&1", "5"],
+      ['gh pr merge --subject 6 --body "a b" 5', "5"],
+    ] as const)
+      expect(readFileSync(run(command, "2-m0-foundation").log, "utf8")).toMatch(`pr view ${number} `);
+  });
+
   it("checks every merge in the command", () => {
     const log = "gh pr merge 5 && gh pr merge 6";
     expect(run(log, "main").status).toBe(2);
@@ -417,6 +427,14 @@ describe("guard-main: no text before a command hides it", () => {
     "env A=b gh pr merge 9",
     "gh pr -R o/r merge 9",
     "gh pr merge --help; gh pr merge 9",
+    'GH_TOKEN="$(gh auth token)" gh pr merge 9',
+    "timeout 60 gh pr merge 9",
+    "git push origin main>/dev/null",
+    'git -C "$(pwd)" push origin main',
+    `git ${'-c "a=b" '.repeat(40)}push origin main`,
+    "git commit -m \"$(cat <<'EOF'\nfix: x\nEOF)\"\n# don't wait\ngit push origin main && echo 'all done'",
+    "a[1<<2]=3\n# don't wait\ngit push origin main && echo 'all done'",
+    "cat <<$'E'\nx\nE\n# don't wait\ngit push origin main && echo 'all done'",
   ])("finds the command in: %s", (command) => {
     expect(guard(command)).toBe(2);
   });
@@ -444,6 +462,16 @@ describe("guard-main", () => {
     const r = runHook("guard-main.mjs", { cwd: repoOn("main"), tool_input: { command: "git commit -m x" } });
     expect(r.status).toBe(2);
     expect(r.stderr).toMatch(/Blocked/);
+  });
+
+  it("looks at the branch of every folder that the command commits or pushes in", () => {
+    const [main, feature] = [repoOn("main"), repoOn("7-feature")];
+    const guard = (command: string) =>
+      runHook("guard-main.mjs", { cwd: feature, tool_input: { command } }).status;
+    expect(guard(`git commit -m x && git -C ${main} push`)).toBe(2);
+    expect(guard(`git push origin 7-x && git -C ${main} commit -m x`)).toBe(2);
+    expect(guard(`git -C ${feature} commit -m x && git push origin 7-x`)).toBe(0);
+    expect(guard(`git -C ${main} log && git push origin 7-x`)).toBe(0);
   });
 
   it("allows git commit on a feature branch", () => {

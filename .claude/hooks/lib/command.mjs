@@ -50,6 +50,7 @@ export function readCommand(source, kind = "command") {
   // text, or `${…}`.
   const stack = [{ kind, close: "", cases: 0 }];
   let heredocs = []; // started on this line; their texts follow it
+  const endless = new Set(); // here-documents without an end, looked for once
   let text = ""; // the literal text read so far between double quotes
   let wordStart = true; // a word (or a comment) can start here
   let first = true; // that word is the name of a command
@@ -170,16 +171,26 @@ export function readCommand(source, kind = "command") {
       out.push(c);
       for (const { tabs, name, quoted } of heredocs) {
         const from = i + 1;
+        const key = `${name}\n${tabs}\n${stack.length > 1}`;
+        if (endless.has(key)) break;
         let to;
         let line;
+        let closes; // `E)` ends it inside `$(…)`
         do {
           to = i + 1; // where this line starts
           i = source.indexOf("\n", to);
           if (i < 0) i = source.length;
           line = source.slice(to, i);
           if (tabs) line = line.replace(/^\t+/, "");
-        } while (line !== name && i < source.length);
-        if (line !== name) to = source.length; // it has no end
+          closes = stack.length > 1 && line.startsWith(`${name})`);
+        } while (line !== name && !closes && i < source.length);
+        if (closes)
+          i -= line.length - name.length + 1; // before the bracket
+        else if (line !== name) {
+          endless.add(key);
+          i = from - 1; // no end: perhaps no here-document at all, so its lines stay
+          break;
+        }
         if (!quoted) out.push(readCommand(source.slice(from, to), "double"), "\n");
       }
       heredocs = [];
