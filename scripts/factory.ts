@@ -46,6 +46,9 @@
 //                                             review; result in the job's folder. Exit 9 when red
 //   npm run factory -- merge <pr> [--job j --task t] [--dry-run]  merges only with green CI, a review of exactly this
 //                                             change and the owner's yes where it is needed. Exit 9 when refused
+//   npm run factory -- move-out <file.tgz>    packs the project's home to go on in another place (cloud, computer); the
+//                                             factory starts nothing for it here until it comes back (exit 6)
+//   npm run factory -- move-in <file.tgz> [--replace]  puts it in place there; what it replaces is kept aside
 //   npm run factory -- work [numbers] [--json]  the open issues in order: resume, start, wait (owner) or skip
 //   npm run factory -- cost [job] [--json]    time and list-price cost of the helpers, per job or of one job
 //   npm run factory -- delegate <capability> [--input file|-] [--image file]... [--audio file]... [--out file] [--task t] [--product p] [--project-data] [--session id]
@@ -183,6 +186,7 @@ import {
   remoteRepo,
   stateDb,
 } from "../src/projects/home.js";
+import { movedAway, moveIn, moveOut } from "../src/projects/move.js";
 import { backupState, importHome, openState, summary } from "../src/state/db.js";
 import { enqueue, listQueue } from "../src/queue/queue.js";
 import { simulationReport } from "../src/queue/simulate.js";
@@ -259,6 +263,16 @@ const cliPath = () => join(cliFactoryDir(), "bin", "factory.mjs");
 const register = () => registerFile();
 /** The project's factory home: config, notes, runs, state and decision log, outside the project. */
 const home = factoryHome(root, register());
+
+// A project works in one place at a time (src/projects/move.ts): what starts or finishes work stops here once it left.
+if (["init", "work", "lead-prompt", "run-issue", "merge", "audit", "kickoff"].includes(command ?? "")) {
+  const away = movedAway(home);
+  if (away) {
+    if (command === "lead-prompt") console.log(`STOP: ${away} Tell the owner this and start nothing.`);
+    else console.error(away);
+    process.exit(command === "lead-prompt" ? 0 : 6);
+  }
+}
 
 if (command === "work" || command === "lead-prompt") {
   const newer = newerInstalled(factoryRoot());
@@ -806,6 +820,35 @@ switch (command) {
         "",
       ].join("\n"),
     );
+    break;
+  }
+  case "move-out":
+  case "move-in": {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { replace: { type: "boolean", default: false } },
+    });
+    const file = positionals[0];
+    if (!file) {
+      console.error("usage: factory move-out <file.tgz> | factory move-in <file.tgz> [--replace]");
+      process.exit(2);
+    }
+    const name = projectName(root, register());
+    try {
+      if (command === "move-out") {
+        requireHome();
+        out({ status: "moved_out", project: name, ...moveOut(home, name, file, new Date()) });
+      } else {
+        const moved = moveIn(home, name, file, new Date(), values.replace);
+        // Registers the project here and adds what a newer factory expects; what came along stays as it is.
+        initProject(cliFactoryDir(), root, home, { file: register(), repo: projectRepo(), today: today() });
+        out({ status: "moved_in", project: name, ...moved });
+      }
+    } catch (e) {
+      console.error((e as Error).message);
+      process.exit(1);
+    }
     break;
   }
   case "init": {
