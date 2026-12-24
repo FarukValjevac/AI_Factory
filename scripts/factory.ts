@@ -209,7 +209,7 @@ import { fileURLToPath } from "node:url";
 import { answerPermission } from "../src/decisions/bridge.js";
 import type { PermissionRequest } from "../src/decisions/permission.js";
 import { factorySource, initProject, migrateOut, setAgent } from "../src/plugin/init.js";
-import { refreshHome } from "../src/plugin/refresh.js";
+import { followDefaults } from "../src/kickoff/defaults.js";
 import { detectHost, hostModel } from "../src/runtimes/index.js";
 import {
   factoryHome,
@@ -221,6 +221,7 @@ import {
   readRegisterEntries,
   remoteRepo,
   stateDb,
+  storageProblem,
 } from "../src/projects/home.js";
 import { movedAway, moveIn, moveOut, runningHelpers } from "../src/projects/move.js";
 import { backupState, importHome, openState, summary } from "../src/state/db.js";
@@ -232,6 +233,7 @@ import {
   applyPolicy,
   loadQuestions,
   openQuestions,
+  readAnswers,
   recordAnswer,
   runKickoff,
 } from "../src/kickoff/kickoff.js";
@@ -344,6 +346,14 @@ if (command && !WITHOUT_PROJECT.has(command)) {
   }
 }
 
+// Before anything is written into a home that the end of this cloud session would delete.
+const storage = storageProblem(home, isCloudSession() && !process.env.FACTORY_HEADLESS);
+if (storage.stop && (command === "init" || command === "lead-prompt")) {
+  if (command === "lead-prompt") console.log(`STOP: ${storage.stop} Tell the owner this and start nothing.`);
+  else console.error(storage.stop);
+  process.exit(command === "lead-prompt" ? 0 : 6);
+}
+
 if (command === "work" || command === "lead-prompt") {
   const newer = newerInstalled(factoryRoot());
   if (newer)
@@ -368,9 +378,10 @@ function requireHome(): string {
 /** requireHome, on the factory's newest defaults; a running job never changes its own settings. */
 function currentHome(): string {
   const h = requireHome();
-  const changed = process.env.FACTORY_HEADLESS ? [] : refreshHome(cliFactoryDir(), h);
-  if (changed.length)
-    console.error(`Settings updated to the factory's newest defaults: ${changed.join("; ")}`);
+  if (process.env.FACTORY_HEADLESS) return h;
+  const { updated, notes } = followDefaults(cliFactoryDir(), h, process.env.FACTORY_OWNER_DEFAULTS, today());
+  if (updated.length) console.error(`Settings updated to the newest defaults: ${updated.join("; ")}`);
+  for (const note of notes) console.error(note);
   return h;
 }
 
@@ -1056,7 +1067,13 @@ switch (command) {
       } else {
         const moved = moveIn(home, name, file, new Date(), values.replace);
         // Registers the project here and takes over newer defaults, never against what the owner changed.
-        initProject(cliFactoryDir(), root, home, { file: register(), repo: projectRepo(), today: today() });
+        initProject(
+          cliFactoryDir(),
+          root,
+          home,
+          { file: register(), repo: projectRepo(), today: today() },
+          process.env.FACTORY_OWNER_DEFAULTS,
+        );
         out({ status: "moved_in", project: name, ...moved });
       }
     } catch (e) {
@@ -1067,11 +1084,13 @@ switch (command) {
   }
   case "init": {
     // The name comes from the register once the project is in it, so register before choosing the home.
-    const report = initProject(cliFactoryDir(), root, home, {
-      file: register(),
-      repo: projectRepo(),
-      today: today(),
-    });
+    const report = initProject(
+      cliFactoryDir(),
+      root,
+      home,
+      { file: register(), repo: projectRepo(), today: today() },
+      process.env.FACTORY_HEADLESS ? undefined : process.env.FACTORY_OWNER_DEFAULTS,
+    );
     const settled = factoryHome(root, register());
     if (settled !== home) {
       console.error(`The project's home is ${settled}, not ${home}; run init again.`);
@@ -1081,7 +1100,7 @@ switch (command) {
       status: "ok",
       ...report,
       agent: setAgent(home, detectHost()),
-      missing: missingRequirements(projectRepo()),
+      missing: [...missingRequirements(projectRepo()), ...(storage.warn ? [storage.warn] : [])],
     });
     break;
   }
@@ -1136,15 +1155,26 @@ switch (command) {
     break;
   }
   case "kickoff-answer": {
-    const [id, ...words] = args;
+    const fromRepo = args.includes("--from-repo");
+    const [id, ...words] = args.filter((a) => a !== "--from-repo");
     requireHome();
     const q = loadQuestions(home, cliFactoryDir()).find((x) => x.id === id);
     if (!q || !words.join(" ").trim()) {
-      console.error("usage: factory kickoff-answer <question-id> <answer>  (ids: factory kickoff --list)");
+      console.error(
+        "usage: factory kickoff-answer <question-id> [--from-repo] <answer>  (ids: factory kickoff --list)",
+      );
+      process.exit(2);
+    }
+    if (fromRepo && (!q.from_repo || readAnswers(home).has(q.id))) {
+      console.error(
+        q.from_repo
+          ? `"${q.id}" has an answer already; only the owner changes it.`
+          : `"${q.id}" is the owner's to answer, a repository cannot show it. Ask them.`,
+      );
       process.exit(2);
     }
     const policy = applyPolicy(home, q, words.join(" "));
-    recordAnswer(home, q, words.join(" "), "session", today());
+    recordAnswer(home, q, words.join(" "), fromRepo ? "repository" : "session", today());
     const open = openQuestions(home, loadQuestions(home, cliFactoryDir())).map((x) => x.id);
     out({ status: open.length ? "recorded" : "complete", id, open, ...(policy ? { policy } : {}) });
     break;
