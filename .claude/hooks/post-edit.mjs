@@ -25,7 +25,7 @@ function projectWith(name) {
 const formattable = [".ts", ".tsx", ".js", ".mjs", ".json", ".md", ".yml", ".yaml", ".css", ".html"];
 if (formattable.includes(extname(file))) {
   spawnSync("npx", ["--no-install", "prettier", "--write", "--ignore-unknown", resolve(root, file)], {
-    cwd: projectWith("package.json") ?? root,
+    cwd: projectWith(".prettierignore") ?? projectWith("package.json") ?? root,
   });
 }
 

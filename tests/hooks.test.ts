@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -392,6 +401,14 @@ describe("post-edit", () => {
     const wrong = edit('export const n: number = "x";\n');
     expect(wrong.status).toBe(2);
     expect(wrong.stderr).toMatch(/a\.ts\(1,14\): error TS2322/);
+    // The formatter keeps to the project's ignore file, also from a nested package.
+    mkdirSync(join(project, "web"));
+    writeFileSync(join(project, "web", "package.json"), "{}");
+    writeFileSync(join(project, ".prettierignore"), "web/gen.json\n");
+    edit('{"a":1}', "web/gen.json");
+    edit('{"a":1}', "web/x.json");
+    expect(readFileSync(join(project, "web/gen.json"), "utf8")).toBe('{"a":1}');
+    expect(readFileSync(join(project, "web/x.json"), "utf8")).toBe('{ "a": 1 }\n');
     rmSync(join(project, "tsconfig.json"));
     expect(edit('export const n: number = "x";\n').status).toBe(0);
   }, 30_000);
