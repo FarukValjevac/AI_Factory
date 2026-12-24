@@ -91,6 +91,8 @@ Once, in the settings of the cloud environment your projects use (never in a cha
 2. **Environment variables**: `FACTORY_TELEGRAM_BOT_TOKEN` and `FACTORY_TELEGRAM_OWNER_ID`, the same values as in step 3. Everyone who uses the environment can read them; a network secret does not work, because Telegram expects the token in the address.
 3. Start a new session, so that it has the new values.
 
+Not covered yet: questions of a headless job (`run-issue`) in a cloud session, such as a risky command or its merge. The job pauses or leaves its pull request open, and no alert is sent.
+
 Only the factory reads these variables: a project that does not use it sends nothing. When a message could not be sent,
 the question is still asked in the session, and `decide` prints the reason as `alert_error`.
 

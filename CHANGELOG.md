@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.1.0...v1.2.0) (2026-12-24)
+
+
+### Features
+
+* cloud sessions alert the owner on Telegram with a link to answer ([#519](https://github.com/FarukValjevac/AI_Factory/issues/519)) ([a3aa64c](https://github.com/FarukValjevac/AI_Factory/commit/a3aa64ce4177f1cef1716baef9982e73a8d86a98))
+
+## [1.1.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.0.1...v1.1.0) (2026-12-24)
+
+
+### Features
+
+* the kickoff sets what needs the owner's approval ([#517](https://github.com/FarukValjevac/AI_Factory/issues/517)) ([324f4ce](https://github.com/FarukValjevac/AI_Factory/commit/324f4cef925d84a9e1960a1d215d7b4903ef3d50))
+
 ## [1.0.1](https://github.com/FarukValjevac/AI_Factory/compare/v1.0.0...v1.0.1) (2026-12-24)
 
 

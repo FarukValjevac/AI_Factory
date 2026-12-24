@@ -113,6 +113,7 @@ import {
   skipAudit,
   latestAudit,
   parseNumbers,
+  pickCard,
   pickFindings,
   readFindings,
   type Visibility,
@@ -153,9 +154,12 @@ import { FACTORY_VERSION, newerInstalled } from "../src/version.js";
 import { jobExitCode, pauseMarker, runJob, trustedAuthor } from "../src/jobs/job.js";
 import {
   mergeArgs,
+  newestRuns,
+  protectionBlocker,
   type RestCheckRun,
   type RestPull,
   type RestStatus,
+  type RestWorkflowRun,
   toOpenPull,
   toPullRequest,
 } from "../src/github/rest.js";
@@ -429,13 +433,17 @@ function collectFindings(): WeeklyItem[] {
   ];
 }
 
+/** In a cloud session: tells the owner on Telegram that these questions wait for them here (nothing elsewhere). */
+const alertHere = (cards: Card[]) =>
+  cards.length ? alertOwner(projectName(root, register()), cards, projectRepo()) : {};
+
 /** Telegram for a question; without it (or in a cloud session, which only alerts) the session asks: exit code 3. */
 function client(...cards: Card[]) {
   const cfg = telegramConfigFromEnv();
   if (!cfg) {
     out({
       status: "not_configured",
-      ...alertOwner(projectName(root, register()), cards, projectRepo()),
+      ...alertHere(cards),
       hint: isCloudSession()
         ? "Ask the owner in this session"
         : "Set FACTORY_TELEGRAM_BOT_TOKEN and FACTORY_TELEGRAM_OWNER_ID (docs/telegram.md)",
@@ -524,9 +532,11 @@ switch (command) {
         );
         process.exit(2);
       }
+      // Before the question is opened: without Telegram this ends the command.
+      const tg = client(...cards);
       out(
         await decideBatch(home, cards, classes, (cs, timeoutMinutes) =>
-          askOwnerBatch(client(...cs), cs, { timeoutMinutes, repo: projectRepo() }),
+          askOwnerBatch(tg, cs, { timeoutMinutes, repo: projectRepo() }),
         ),
       );
       break;
@@ -858,7 +868,7 @@ switch (command) {
     const tgConfig = telegramConfigFromEnv();
     if (!tgConfig) {
       // The session asks instead (/factory:kickoff) and records each answer with kickoff-answer.
-      out({ status: "not_configured", open });
+      out({ status: "not_configured", ...alertHere(open), open });
       process.exit(3);
     }
     const tg = tgClient(tgConfig);
@@ -1190,11 +1200,19 @@ switch (command) {
     const runs = JSON.parse(ghApi("--paginate", "--slurp", `${commit}/check-runs?per_page=100`)) as {
       check_runs: RestCheckRun[];
     }[];
-    const statuses = JSON.parse(ghApi(`${commit}/status?per_page=100`)) as { statuses: RestStatus[] };
+    const workflows = JSON.parse(
+      ghApi("--paginate", "--slurp", `repos/${repo}/actions/runs?head_sha=${pull.head.sha}&per_page=100`),
+    ) as { workflow_runs: RestWorkflowRun[] }[];
+    const statuses = JSON.parse(ghApi("--paginate", "--slurp", `${commit}/status?per_page=100`)) as {
+      statuses: RestStatus[];
+    }[];
     const view = toPullRequest(
       pull,
-      runs.flatMap((page) => page.check_runs),
-      statuses.statuses,
+      newestRuns(
+        runs.flatMap((page) => page.check_runs),
+        workflows.flatMap((page) => page.workflow_runs),
+      ),
+      statuses.flatMap((page) => page.statuses),
     );
     gitIn(root, "fetch", "--quiet", "origin");
     gitIn(root, "fetch", "--quiet", "origin", `pull/${number}/head`);
@@ -1221,7 +1239,7 @@ switch (command) {
     };
     const blockers = mergeBlockers({
       pr: view,
-      defaultBranch: defaultBranch(),
+      defaultBranch: pull.base.repo.default_branch,
       depth: planDepths(read("plan.md") ?? "").find((t) => t.task === values.task)?.depth,
       reviews:
         notes && existsSync(notes)
@@ -1238,11 +1256,22 @@ switch (command) {
       ownerApproved: ownerApprovedMerge(homePaths.decisionLog(home), number),
       headless: process.env.FACTORY_HEADLESS === "1",
     });
+    const held = pull.state === "open" ? protectionBlocker(pull) : undefined;
+    if (held) blockers.push(held);
     if (blockers.length || values["dry-run"]) {
       out({ status: blockers.length ? "refused" : "ready", pr: number, missing: blockers });
       process.exit(blockers.length ? 9 : 0);
     }
-    ghApi(...mergeArgs(repo, pull, isCloudSession()));
+    const commits = isCloudSession()
+      ? ghPages<{ commit: { message: string } }>(`repos/${repo}/pulls/${number}/commits`)
+      : undefined;
+    ghApi(
+      ...mergeArgs(
+        repo,
+        pull,
+        commits?.map((c) => c.commit.message),
+      ),
+    );
     if (!view.isCrossRepository) gitIn(root, "push", "--quiet", "origin", "--delete", view.headRefName);
     out({ status: "merged", pr: number });
     break;
@@ -1500,7 +1529,9 @@ switch (command) {
     const tgConfig = telegramConfigFromEnv();
     if (!tgConfig) {
       // The session asks instead and records the pick with `audit-pick`.
-      out({ status: "not_configured", ...reported });
+      const findings = readFindings(dir);
+      const alert = findings.length ? alertHere([pickCard(findings, visibility)]) : {};
+      out({ status: "not_configured", ...alert, ...reported });
       process.exit(3);
     }
     const tg = tgClient(tgConfig);
@@ -1606,6 +1637,13 @@ switch (command) {
       out({ status: "running", url: running.url });
       break;
     }
+    if (isCloudSession()) {
+      out({
+        status: "not_available",
+        hint: "A preview runs on the owner's computer: a cloud session has no page to open",
+      });
+      process.exit(5);
+    }
     const card = CardSchema.parse({
       event: "deploy",
       title: `Start a local preview of ${basename(root)}?`,
@@ -1705,6 +1743,10 @@ switch (command) {
     break;
   }
   case "telegram-whoami": {
+    if (isCloudSession()) {
+      console.error("telegram-whoami reads the bot's messages: run it on the computer that sets the bot up");
+      process.exit(2);
+    }
     const token = process.env.FACTORY_TELEGRAM_BOT_TOKEN;
     if (!token) {
       out({ status: "not_configured" });

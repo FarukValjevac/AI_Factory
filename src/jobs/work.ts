@@ -48,11 +48,9 @@ export function planWork(
   return issues
     .filter((i) => !i.pull_request && (!only.length || only.includes(i.number)))
     .map((i): WorkItem => {
-      const pull = pulls.find(
-        (p) =>
-          p.closingIssuesReferences.some((c) => c.number === i.number) ||
-          p.headRefName.startsWith(`${i.number}-`),
-      );
+      const pull =
+        pulls.find((p) => p.headRefName.startsWith(`${i.number}-`)) ??
+        pulls.find((p) => p.closingIssuesReferences.some((c) => c.number === i.number));
       const n = notes(i.number);
       const item = (action: WorkAction, why: string): WorkItem => ({
         issue: i.number,

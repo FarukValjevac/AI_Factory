@@ -27,14 +27,26 @@ export function writeHeartbeat(dir: string, now: Date, pid = process.pid): void 
   });
 }
 
-/** True while a hub has written its heartbeat recently. */
-export function hubAlive(dir: string, now: Date): boolean {
+/** The process id of the hub that has written its heartbeat recently. */
+function hubPid(dir: string, now: Date): number | undefined {
   try {
-    const { at } = JSON.parse(readFileSync(file(dir, "hub.json"), "utf8")) as { at: string };
-    return now.getTime() - Date.parse(at) < HEARTBEAT_MAX_AGE_MS;
+    const { pid, at } = JSON.parse(readFileSync(file(dir, "hub.json"), "utf8")) as {
+      pid: number;
+      at: string;
+    };
+    return now.getTime() - Date.parse(at) < HEARTBEAT_MAX_AGE_MS ? pid : undefined;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** True while a hub has written its heartbeat recently. */
+export const hubAlive = (dir: string, now: Date): boolean => hubPid(dir, now) !== undefined;
+
+/** True when another hub took over, for example while this computer slept: two would answer every message twice. */
+export function replaced(dir: string, now: Date, pid = process.pid): boolean {
+  const current = hubPid(dir, now);
+  return current !== undefined && current !== pid;
 }
 
 /**
@@ -64,6 +76,15 @@ function spooled(dir: string): Update[] {
     .split("\n")
     .filter(Boolean)
     .map((l) => JSON.parse(l) as Update);
+}
+
+/**
+ * Was this update received before? Telegram hands it out again to a second hub, or when it was not confirmed. Looks at
+ * the text, so a line cut off by a full disk or a crash does not stop the hub.
+ */
+export function isSpooled(dir: string, u: Update): boolean {
+  const f = file(dir, "updates.jsonl");
+  return existsSync(f) && new RegExp(`^\\{"update_id":${u.update_id}\\b`, "m").test(readFileSync(f, "utf8"));
 }
 
 /**
