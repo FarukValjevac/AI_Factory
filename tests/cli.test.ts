@@ -15,7 +15,7 @@ describe("factory CLI", () => {
     },
   );
 
-  it.each([["run-issue", "12"], ["coach"]])(
+  it.each([["run-issue", "12"], ["coach"], ["garden"]])(
     "%s says at once that it cannot run in a cloud session",
     (...args) => {
       const env = { ...process.env, CLAUDE_CODE_REMOTE: "true" };

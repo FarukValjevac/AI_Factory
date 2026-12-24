@@ -21,8 +21,12 @@ const command = expandVariables(
     ? typed
     : typed
         .replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g, "$3")
-        .replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g, (q) =>
-          /\s/.test(q) && !/\$\(|`/.test(q) ? '"text"' : q,
+        .replace(/\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|(?<=^|[\s;&|(])#[^\n]*/g, (q) =>
+          q[0] === "#"
+            ? "" // a comment: its apostrophe opens no quote
+            : q[0] !== "\\" && /\s/.test(q) && !/\$\(|(?<!\\)`/.test(q)
+              ? '"text"'
+              : q,
         ),
 );
 const cwd = input?.cwd || process.cwd();
@@ -63,7 +67,7 @@ if (isMerge && process.env.FACTORY_HEADLESS === "1") {
   }
   if (!base || !main || base === main)
     blockMerge(`this pull request targets ${base || "an unknown branch"}.`);
-  process.exit(0);
+  if (!/\bgh\s+api\b/.test(command)) process.exit(0);
 }
 // At the start of a command, so a text that only mentions it passes.
 const merge = /(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*gh\s+pr\s+merge\b([^;&|\n]*)/.exec(command);
@@ -138,7 +142,9 @@ function apiMergeBlocked(path) {
       .split("\n")
       .filter(Boolean);
   try {
-    const [sha] = lines(path, ".head.sha");
+    const [sha, state] = lines(path, ".head.sha, .mergeable_state");
+    // The REST merge does not stop for branch protection by itself (protectionBlocker in src/github/rest.ts).
+    if (/^(blocked|behind)$/.test(state)) return `GitHub reports the pull request as ${state}`;
     // The rule of newestRuns in src/github/rest.ts: only a later result of the same check in the same pull request
     // workflow replaces one, never a skipped check. In doubt both count.
     const workflows = new Map(
@@ -181,13 +187,14 @@ const api = command.replace(/\\\n/g, " ");
 if (/\bgh\s+api\b/.test(api) && /\s(?:-X|--method)[\s=]*["']?PUT\b/i.test(api)) {
   const merges = api.match(/\/(?:auto_)?merge(?![\w/.-])/g) ?? [];
   const paths = [
-    ...api.matchAll(/(repos\/[^\s"'/$`]+\/[^\s"'/$`]+\/pulls\/\d+)\/(?:ccr\/auto_)?merge(?![\w/.-])/g),
+    ...api.matchAll(/(repos\/[^\s"'/$`{]+\/[^\s"'/$`{]+\/pulls\/\d+)\/(?:ccr\/auto_)?merge(?![\w/.-])/g),
   ].map((m) => m[1]);
   let why;
   if (merges.length && process.env.FACTORY_HEADLESS === "1")
     why = "a job merges only with the factory's merge command";
+  else if (merges.length && isPush) why = "the push starts new checks: merge in a later command";
   else if (paths.length < merges.length)
-    why = "write it out as repos/<owner>/<repo>/pulls/<number>/merge, without variables or $(...)";
+    why = "write it out as repos/<owner>/<repo>/pulls/<number>/merge, without variables, {owner} or $(...)";
   else for (const path of paths) why ??= apiMergeBlocked(path);
   if (why) {
     process.stderr.write(

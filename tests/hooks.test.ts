@@ -54,6 +54,11 @@ describe("guard-main: merges in headless jobs", () => {
     return { ...r, log };
   };
 
+  it("does not let a REST merge ride along with a task merge", () => {
+    const r = run("gh pr merge 5; gh api -X PUT repos/o/r/pulls/6/merge", "2-m0-foundation");
+    expect(r.status).toBe(2);
+  });
+
   it("allows merging a task PR into the job's own branch", () => {
     const r = run("gh pr merge 9 --merge", "2-m0-foundation");
     expect(r.status).toBe(0);
@@ -154,6 +159,8 @@ describe("guard-main: merges with gh api need green checks too", () => {
     /** Check suite and its workflow. */
     workflows?: string[];
     total?: number;
+    /** GitHub's mergeable_state. */
+    state?: string;
     headless?: string;
   }
   /** A gh that answers the REST reads. */
@@ -163,7 +170,7 @@ describe("guard-main: merges with gh api need green checks too", () => {
     const gh = [
       "#!/bin/sh",
       'case "$2" in',
-      "repos/o/r/pulls/9) echo abc123;;",
+      `repos/o/r/pulls/9) echo abc123; echo ${a.state ?? "clean"};;`,
       `repos/o/r/actions/runs*abc123*) ${lines(a.workflows ?? [])};;`,
       `repos/o/r/commits/abc123/check-runs*) ${lines([a.total ?? runs.length, ...runs.map((r) => r.join(" "))])};;`,
       `repos/o/r/commits/abc123/status*) ${lines(a.statuses ?? [])};;`,
@@ -231,6 +238,9 @@ describe("guard-main: merges with gh api need green checks too", () => {
     'gh api repos/o/r/pulls/9/merge -f commit_title="a;b" -X PUT',
     "gh api -X PUT -f commit_message=\"$(cat <<'E'\nfix\nE\n)\" repos/o/r/pulls/9/merge",
     "gh api -X PUT repos/o/r/pulls/9/ccr/auto_merge",
+    "# CI's green, merge it\ngh api -X PUT repos/o/r/pulls/9/merge --jq '.merged'",
+    "git status # what's left\ngh api -X PUT repos/o/r/pulls/9/merge -q '.sha'",
+    "gh api -X PUT -f commit_title='fix: don'\\''t stop' repos/o/r/pulls/9/merge --jq '.merged'",
   ])("sees every way to write it: %s", (command) => {
     expect(run(command, named("failure")).stderr).toMatch(/a check failed/);
     expect(run(command, named("success")).status).toBe(0);
@@ -242,11 +252,24 @@ describe("guard-main: merges with gh api need green checks too", () => {
 
   it.each([
     "gh api -X PUT repos/o/r/pulls/$N/merge",
+    "gh api -X PUT repos/{owner}/{repo}/pulls/9/merge",
     "gh api -X PUT repos/o/r/pulls/$(cat n)/merge",
     "gh api -X PUT \"repos/o/r/pulls/$(gh api repos/o/r/pulls -q '.[0].number')/merge\"",
     'U=$(gh api repos/o/r/pulls/9 -q .url); gh api -X PUT "$U/merge"',
   ])("blocks a pull request it cannot read: %s", (command) => {
     expect(run(command, named("success")).stderr).toMatch(/write it out/);
+  });
+
+  it.each([
+    ["blocked", 2],
+    ["behind", 2],
+    ["unstable", 0],
+  ])("a pull request that GitHub reports as %s: exit %i", (state, status) => {
+    expect(run(MERGE, named("success"), { state }).status).toBe(status);
+  });
+
+  it("blocks a merge right after a push, whose checks have not started", () => {
+    expect(run(`git push origin 7-x && ${MERGE}`, named("success")).stderr).toMatch(/new checks/);
   });
 
   it("blocks when not every check could be read", () => {
@@ -261,6 +284,8 @@ describe("guard-main: merges with gh api need green checks too", () => {
     expect(run("gh api repos/o/r/pulls/9/merge", named("failure")).status).toBe(0);
     expect(run("gh api -X PUT repos/o/r/issues/9/labels -f a=b", named("failure")).status).toBe(0);
     expect(run('echo "use gh api -X PUT repos/o/r/pulls/9/merge"', named("failure")).status).toBe(0);
+    const quoted = 'git commit -m "fix: guard \\`gh api -X PUT repos/o/r/pulls/9/merge\\`"';
+    expect(run(quoted, named("failure")).status).toBe(0);
   });
 });
 

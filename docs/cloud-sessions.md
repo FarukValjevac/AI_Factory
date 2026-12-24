@@ -15,8 +15,9 @@ The factory's code calls GitHub through `gh api` wherever a cloud session needs 
 way for both. The remaining `gh pr` calls belong to parts that run only on a computer: headless jobs and the Telegram hub.
 
 **Merges keep their guard.** A merge with `gh api -X PUT …/pulls/<n>/merge` is blocked until every check on the pull
-request's last commit is finished, none has failed and at least one has passed. A check that ran again counts by its last
-run. The pull request must be written out, without variables or `$(…)` that the guard cannot read.
+request's last commit is finished, none has failed and at least one has passed. When the same pull request workflow
+ran a check again on that commit, only the later result counts, unless it was skipped. A pull request that GitHub reports
+as blocked or behind its base stays blocked too. The pull request must be written out, without variables or `$(…)` that the guard cannot read.
 
 ## What has been tried
 
