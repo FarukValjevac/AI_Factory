@@ -50,4 +50,4 @@ Whatever it cannot read for certain counts as a reason for another review. The c
 
 Cloud sessions refuse `gh pr` and `gh issue`; `factory merge` works there, since it uses `gh api` only.
 
-A hook refuses `gh pr merge` in Claude sessions with the plugin until every GitHub check of that pull request is green. It does not see merges on the GitHub website: for that you need branch protection ([docs/branch-protection.md](branch-protection.md)).
+A hook refuses `gh pr merge` in Claude sessions with the plugin until every GitHub check of that pull request is green. It does not see merges on the GitHub website: there only the rule on the default branch counts ([docs/branch-protection.md](branch-protection.md)).

@@ -14,5 +14,5 @@ jobs do not start until every question in `factory/templates/kickoff.yml` has an
 - **design** · How should it look? → Bare minimum _(2026-12-18, session)_
 - **budget** · How much usage may it spend? → As set in factory/activation.yml _(2026-12-18, session)_
 - **quality** · What must a pull request pass to merge? → CI + Reviewer + tests on critical logic; agent and skill changes also need an eval scorecard and the owner's approval _(2026-12-18, session)_
-- **approvals** · What needs your approval? → Only crucial decisions _(2026-12-25, owner default)_
+- **approvals** · What needs your approval? → Merges and product choices, as listed in factory/decisions.yml _(2026-12-18, session)_
 - **license** · Which license? → MIT, public repository _(2026-12-25, repository)_

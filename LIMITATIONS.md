@@ -6,7 +6,7 @@ What the AI Factory cannot do yet, stated plainly. Where it is going is in [ROAD
 
 - **Parallel jobs are untested.** The factory has built one project at a time, with one job running at a time. A queue, a scheduler and container workers exist and are tested in CI, but have not yet run real jobs in parallel.
 - **On a computer it stops with the computer.** Jobs started there run only while it is on. Cloud sessions work without it, but only with `/factory:run` and `/factory:start` (see Environment). The runner image and the SSH server backend are built and tested in CI, but neither has worked a real job yet: the owner does not use a server today ([#237](https://github.com/FarukValjevac/AI_Factory/issues/237), [#240](https://github.com/FarukValjevac/AI_Factory/issues/240) say how to run the tests).
-- **Decisions are delegated by hand.** A project can hand kinds of decisions to the factory and several open cards arrive as one message ([docs/decision-policies.md](docs/decision-policies.md)), but the kickoff still sends one card per question and nothing suggests what to delegate yet.
+- **Decisions are delegated by hand.** A project can hand kinds of decisions to the factory and several open cards arrive as one message ([docs/decision-policies.md](docs/decision-policies.md)), but nothing suggests what to delegate yet.
 
 ## Evidence
 
@@ -20,7 +20,7 @@ What the AI Factory cannot do yet, stated plainly. Where it is going is in [ROAD
 ## Environment
 
 - **Guards are isolated only in containers.** Jobs started with `worker` run in a container with their guards read-only. A job started directly with `run-issue`, and the weekly Coach and Gardener, still run as the same user as their guards, so a script they write could change them.
-- **Cloud sessions run jobs only in the session.** `/factory:run` and `/factory:start` work there; headless jobs (`run-issue`), the Coach, the Gardener and the model review of `audit` do not, because `claude -p` is not signed in. Whole jobs from a message in the app to a merged, reviewed pull request have worked there ([docs/cloud-sessions.md](docs/cloud-sessions.md)); a job that needs an answer on Telegram has not been tried.
+- **Cloud sessions run jobs only in the session.** `/factory:run` has done whole jobs there, and `/factory:start` is meant to work the same way; headless jobs (`run-issue`), the Coach, the Gardener and the model review of `audit` do not, because `claude -p` is not signed in. Whole jobs from a message in the app to a merged, reviewed pull request have worked there ([docs/cloud-sessions.md](docs/cloud-sessions.md)); a job that needs an answer on Telegram has not been tried.
 - **Previews are local.** `preview` runs a built app on the factory's own machine after the owner approves; there is no hosted backend yet, so a preview is reachable only from that machine and its network ([docs/previews.md](docs/previews.md)).
 - **No dashboard yet.** Jobs, decisions and costs of every project are in one database (`db summary`), but there is no dashboard on top of it, and the files in each home remain what the jobs read.
 - **Mostly Claude Code on a Claude subscription.** Jobs and every role run in Claude Code by default, so the plan's session and weekly limits cap how much work gets done. Other models take over only where they were measured (`delegate` for summaries and translations through OpenRouter), and OpenCode can run eval tasks but has not yet passed a coding task.

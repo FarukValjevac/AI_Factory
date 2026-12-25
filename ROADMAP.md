@@ -37,11 +37,11 @@ Each stage is a user story with its own issues. All of them are done (December 2
 
 Versions 1.1 to 1.8 (December 2026) added no new stage. They made the factory work in more places, wait less for the owner and cost less:
 
-- **Works in the cloud.** `/factory:run` and `/factory:start` do whole jobs in a Claude cloud session, also started from a phone while the computer is off, and a project can move between the cloud and a computer ([docs/cloud-sessions.md](docs/cloud-sessions.md)).
-- **Asks less.** The owner answers the kickoff once for all projects and chooses there which decisions still need a yes. Telegram can be switched off and on; without it the questions come in the session.
-- **Goes on by itself.** A job stopped by a usage limit continues after the reset, also from the queue.
+- **Works in the cloud.** `/factory:run` does whole jobs in a Claude cloud session, also started from a phone while the computer is off, and a project can move between the cloud and a computer ([docs/cloud-sessions.md](docs/cloud-sessions.md)).
+- **Asks less.** The owner can set kickoff answers once for all projects, among them which decisions still need a yes. Telegram can be switched off and on; without it the questions come in the session.
+- **Goes on by itself.** A headless job (`run-issue` or from the queue) stopped by a usage limit continues after the reset.
 - **Notices its own problems.** The factory notes what holds it up in a project and can turn what repeats into an issue here, without anything of the project in it.
-- **Slimmer.** Each issue gets a fresh conversation and a task at most two full reviews. An owner's own rule can send only risky work to the factory. Why: [what I learned](README.md#what-i-learned-every-extra-check-has-to-earn-its-cost).
+- **Slimmer.** Each issue is meant to get a fresh conversation and a task at most two full reviews. An owner's own rule can send only risky work to the factory. Why: [what I learned](README.md#what-i-learned-every-extra-check-has-to-earn-its-cost).
 
 ## Next
 

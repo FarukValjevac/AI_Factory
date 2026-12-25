@@ -2,7 +2,7 @@
 
 The step-by-step guide for the person who runs the factory. ✅ = works today · 🚧 = planned, with the issue that delivers it. For an overview, see the [README](../README.md).
 
-> **CI:** pull requests and pushes to main run the checks, the factory gate, the title guardrail and the security scan on GitHub Actions. The jobs that use your Claude plan (hands-off `factory`-label jobs, the weekly Coach and Gardener) start only by hand from the Actions tab, or from the terminal with `run-issue`, `coach` and `garden`.
+> **CI:** pull requests and pushes to main run the checks, the factory gate, the title guardrail and the security scan on GitHub Actions. The jobs that use your Claude plan start only when you ask: a `factory` label on an issue starts a hands-off job, and the Coach and the Gardener start from the Actions tab. From the terminal it is `run-issue`, `coach` and `garden`.
 
 > **In the cloud:** the factory also works in Claude cloud sessions, with your computer off. The setup there and what differs: [cloud-sessions.md](cloud-sessions.md).
 

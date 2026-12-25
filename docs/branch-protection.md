@@ -23,6 +23,8 @@ A merge on the GitHub website passes neither. To make another check required, ad
 
 ## The checks
 
+The main ones on every pull request. `Agent and skill gate` (`factory-gate.yml`) runs too, and `Clean Linux` (`install.yml`) when the README, the plugin or the bundle changes.
+
 | Check              | Workflow           | Fails when                                                                |
 | ------------------ | ------------------ | ------------------------------------------------------------------------- |
 | `Quality gates`    | `ci.yml`           | Format, lint, typecheck or tests fail; on a release, also a clean install |
