@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.6.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.5.0...v1.6.0) (2026-12-25)
+
+
+### Features
+
+* queued jobs go on after a usage limit resets ([#562](https://github.com/FarukValjevac/AI_Factory/issues/562)) ([8f9f8c7](https://github.com/FarukValjevac/AI_Factory/commit/8f9f8c7f0a08956d18fdc5516f0ad79e2d0cdc40))
+
+
+### Bug Fixes
+
+* attribution check reads more spellings and refuses less by mistake ([#574](https://github.com/FarukValjevac/AI_Factory/issues/574)) ([6f836ac](https://github.com/FarukValjevac/AI_Factory/commit/6f836ace6dee98751722972b1215093f2a022c50))
+
 ## [1.5.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.4.0...v1.5.0) (2026-12-25)
 
 
