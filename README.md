@@ -2,14 +2,14 @@
 
 **A team of AI agents that turns a product request into a tested app.**
 
-One entry orchestrator, today Claude Code, plans the work and hands it to the other roles. Checks that run as code decide whether the work is done. Decisions that belong to the owner (money, accounts, security, deletions, releases) reach the owner's phone as Telegram cards and wait for an answer. Technical questions the factory answers itself, logs as its own decision and reports.
+One entry orchestrator, today Claude Code, plans the work and hands it to the other roles. Checks that run as code decide whether the work is done. Decisions that belong to the owner (money, accounts, security, deletions, releases) go to the owner, in the session or as Telegram cards on the phone, and wait for an answer. Technical questions the factory answers itself, logs as its own decision and reports.
 
-> **Status:** version 1.0. It has built one app end to end and works on a second project, both by one owner on one machine. Nobody else has installed it yet, as far as I know: if you try it, [tell me what broke](https://github.com/FarukValjevac/AI_Factory/issues/493). [LIMITATIONS.md](LIMITATIONS.md) lists what does not work yet, [ROADMAP.md](ROADMAP.md) shows where it is going. Work is tracked on the [project board](https://github.com/users/FarukValjevac/projects/16) and in [issues](https://github.com/FarukValjevac/AI_Factory/issues).
+> **Status:** in use since version 1.0, on a computer and in Claude cloud sessions. It has built one app end to end and works on a second project and on itself, all by one owner. Nobody else has installed it yet, as far as I know: if you try it, [tell me what broke](https://github.com/FarukValjevac/AI_Factory/issues/493). [LIMITATIONS.md](LIMITATIONS.md) lists what does not work yet, [ROADMAP.md](ROADMAP.md) shows where it is going. Work is tracked on the [project board](https://github.com/users/FarukValjevac/projects/16) and in [issues](https://github.com/FarukValjevac/AI_Factory/issues).
 
 ```
 request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ implement ─▶ review ─▶ pull request
               │                │                                              │
-              └──── owner decides on Telegram: formalities, findings, merges ─┘
+              └──────── owner decides: formalities, findings, merges ────────┘
 ```
 
 ## What it can do today
@@ -28,11 +28,14 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 | **Check depth**            | Light tasks (docs, renames, tests) skip the independent review; risky ones (auth, money, secrets, data) get every check.                                                                                                                                                           |
 | **Review loop**            | Blockers go back to the Implementer, who verifies each finding instead of agreeing by default. At most two full reviews; after that each remaining fix comes with its own test, an open blocker or a changed design needs another review.                                          |
 | **Done means done**        | A job is `done` only when its pull request exists; a job that ends without one is resumed. Worktrees, branches and containers are cleaned up afterwards.                                                                                                                           |
+| **Cloud sessions**         | `/factory:run` and `/factory:start` do whole jobs in a Claude cloud session, with your computer off. A project moves between the cloud and a computer with `/factory:move` ([guide](docs/cloud-sessions.md)).                                                                      |
 | **Queue and containers**   | `queue add <issue>` queues an issue; `worker` runs queued jobs, each in a fresh container of the runner image, removed afterwards. Priorities, fair share across products, never two jobs on one repository ([simulation](docs/queue-simulation.md)). Not yet run with a real job. |
 | **Jobs on a server**       | `worker --host <server>` runs the same containers on a rented server over SSH, secrets kept in a file there ([guide](docs/ssh-worker.md)). Tested with a stubbed `ssh`, not yet on a real server.                                                                                  |
 | **Previews**               | `preview` starts the built app on this machine after you approve a `deploy` card, and prints its URL; `preview --stop` tears it down ([previews](docs/previews.md)).                                                                                                               |
 
-### From the phone
+### Decisions and the phone
+
+Telegram is optional and can be switched off and on (`factory telegram off`). Without it, questions come in the session, which also works from the Claude app for cloud sessions.
 
 | Feature             | What it does                                                                                                                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -46,7 +49,7 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 | Feature                     | What it does                                                                                                                                                                                                                                                                                                                                                                     |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Caching and usage log**   | Shared instructions stay identical between runs, so the model reads them from the cache. Every call is logged with its tokens and cost.                                                                                                                                                                                                                                          |
-| **Budgets**                 | A cap per job and per day and a number of retries; a job stops at its cap. No job starts when your subscription's session or week limit is nearly used up (90% by default).                                                                                                                                                                                                      |
+| **Budgets**                 | A cap per job and per day and a number of retries; a job stops at its cap. No job starts when your subscription's session or week limit is nearly used up (90% by default); it waits and goes on by itself after the reset.                                                                                                                                                      |
 | **One model gateway**       | Your coding agent's own models do the work, on the subscription you already have: strong, mid or cheap per kind of task. [OpenRouter](https://openrouter.ai) is optional, for free models and voice, and a filter keeps code and secrets away from models that may train on them.                                                                                                |
 | **Delegate**                | `delegate <capability>` hands a small task to the right level of your agent. On job log summaries the cheap model matched the large one for a fraction of the cost.                                                                                                                                                                                                              |
 | **Images and voice**        | Describe a screenshot with your agent. Voice messages to the bot are optional: they need a paid transcription model, so they are off until you set `FACTORY_VOICE=1`.                                                                                                                                                                                                            |
@@ -59,6 +62,7 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 | Feature                       | What it does                                                                                                                                                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Learns every week**         | On the owner's machine once a week, in the background when the factory starts: the Agent Coach turns the week's failures into fix pull requests, the Context Gardener removes stale or duplicate context. Neither merges. |
+| **Notes what holds it up**    | Refusals, repeated failures and long waits are noted outside the project. What keeps coming back can become an issue here, after you agree and without anything of your project in it.                                    |
 | **Eval gate**                 | A change to an agent or a skill needs an eval run no worse than the baseline, and the owner's approval, before it merges.                                                                                                 |
 | **Invisible factory**         | Nothing of the factory goes into the projects it builds (files, commits, branches, issues, pull requests); a hook refuses it.                                                                                             |
 | **Guards as code**            | Hooks block commits and pushes on the default branch, force pushes, and reading secrets.                                                                                                                                  |
@@ -118,20 +122,21 @@ On macOS or Linux you need:
 
 Then everything runs from the Claude session, in the project's folder:
 
-| Command                    | What it does                                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------------------- |
-| `/factory:init`            | Creates the project's settings, outside the repository. Once per project                          |
-| `/factory:kickoff`         | Asks what the project needs: users, stack, budget, what you want to approve. Audits existing code |
-| `/factory:start <request>` | Plans, builds and reviews what you describe, and opens a pull request                             |
-| `/factory:run [numbers]`   | Works through your open issues one after another, all or the given ones. Goes on where it stopped |
-| `/factory:audit`           | Checks the project's health and lets you pick which findings become issues. Changes no code       |
-| `/factory:selfcheck`       | Plants known bugs in a throwaway copy to see whether your tests catch them. Changes no code       |
+| Command                          | What it does                                                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `/factory:init`                  | Creates the project's settings, outside the repository. Once per project                          |
+| `/factory:kickoff`               | Asks what the project needs: users, stack, budget, what you want to approve. Audits existing code |
+| `/factory:start <request>`       | Plans, builds and reviews what you describe, and opens a pull request                             |
+| `/factory:run [numbers]`         | Works through your open issues one after another, all or the given ones. Goes on where it stopped |
+| `/factory:move out`, `in <file>` | Moves the project's settings and notes to another place: from the cloud to a computer or back     |
+| `/factory:audit`                 | Checks the project's health and lets you pick which findings become issues. Changes no code       |
+| `/factory:selfcheck`             | Plants known bugs in a throwaway copy to see whether your tests catch them. Changes no code       |
 
 Projects that never ran `/factory:init` are left alone: the hooks do nothing there, so the plugin can stay on for your whole account.
 
 To always have the newest version, switch auto-update on once: `/plugin`, **Marketplaces**, `ai-factory`, **Enable auto-update** (Claude Code leaves it off for plugins from GitHub). A project's settings follow new defaults by themselves; what you changed stays.
 
-**With Homebrew**, for the terminal and headless jobs (from the first release on):
+**With Homebrew**, for the terminal and headless jobs:
 
 ```sh
 brew install FarukValjevac/tap/ai-factory
@@ -148,23 +153,26 @@ npm ci && npm run check                    # format, lint, typecheck, tests, con
 npm run factory -- --project <path> init   # every ai-factory command works as npm run factory -- <command>
 ```
 
-Telegram is optional but recommended, set up once for all projects and sessions: [docs/telegram.md](docs/telegram.md) (about 10 minutes). Everything else: [docs/usage-guide.md](docs/usage-guide.md).
+Telegram is optional, set up once for all projects and sessions: [docs/telegram.md](docs/telegram.md) (about 10 minutes). Everything else: [docs/usage-guide.md](docs/usage-guide.md).
 
 ## Documents
 
-| Document                                                         | What is in it                                               |
-| ---------------------------------------------------------------- | ----------------------------------------------------------- |
-| [docs/usage-guide.md](docs/usage-guide.md)                       | The full guide, step by step, with what works today         |
-| [docs/capabilities.md](docs/capabilities.md)                     | What models are asked to do, with examples                  |
-| [docs/agent-runtimes.md](docs/agent-runtimes.md)                 | Orchestrators other than Claude Code, compared              |
-| [docs/ssh-worker.md](docs/ssh-worker.md)                         | Running jobs on a rented server over SSH                    |
-| [docs/decision-policies.md](docs/decision-policies.md)           | What each project may decide without you, and batched cards |
-| [docs/previews.md](docs/previews.md)                             | Local previews of built apps, and where they could run next |
-| [docs/self-hosting-benchmark.md](docs/self-hosting-benchmark.md) | Optional: measuring open models on your own GPU             |
-| [ROADMAP.md](ROADMAP.md)                                         | Vision, principles, stages and where help is wanted         |
-| [LIMITATIONS.md](LIMITATIONS.md)                                 | What it cannot do yet                                       |
-| [CONTRIBUTING.md](CONTRIBUTING.md)                               | How to pick an issue and open a pull request                |
-| [docs/PLAN.md](docs/PLAN.md) · [docs/adr/](docs/adr/)            | The v1 plan and the architecture decisions                  |
+| Document                                                         | What is in it                                                 |
+| ---------------------------------------------------------------- | ------------------------------------------------------------- |
+| [docs/usage-guide.md](docs/usage-guide.md)                       | The full guide, step by step, with what works today           |
+| [docs/cloud-sessions.md](docs/cloud-sessions.md)                 | The factory in Claude cloud sessions: set-up and what differs |
+| [docs/telegram.md](docs/telegram.md)                             | Optional: decisions on your phone, and how to switch it off   |
+| [docs/job-gates.md](docs/job-gates.md)                           | What a script checks before a review and before a merge       |
+| [docs/capabilities.md](docs/capabilities.md)                     | What models are asked to do, with examples                    |
+| [docs/agent-runtimes.md](docs/agent-runtimes.md)                 | Orchestrators other than Claude Code, compared                |
+| [docs/ssh-worker.md](docs/ssh-worker.md)                         | Running jobs on a rented server over SSH                      |
+| [docs/decision-policies.md](docs/decision-policies.md)           | What each project may decide without you, and batched cards   |
+| [docs/previews.md](docs/previews.md)                             | Local previews of built apps, and where they could run next   |
+| [docs/self-hosting-benchmark.md](docs/self-hosting-benchmark.md) | Optional: measuring open models on your own GPU               |
+| [ROADMAP.md](ROADMAP.md)                                         | Vision, principles, stages and where help is wanted           |
+| [LIMITATIONS.md](LIMITATIONS.md)                                 | What it cannot do yet                                         |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                               | How to pick an issue and open a pull request                  |
+| [docs/PLAN.md](docs/PLAN.md) · [docs/adr/](docs/adr/)            | The v1 plan and the architecture decisions                    |
 
 ## Licence
 

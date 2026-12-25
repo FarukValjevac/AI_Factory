@@ -1,5 +1,7 @@
 # AI Factory: v1 plan
 
+The plan version 1 was built from, kept as it was. All phases are done; what came after is in the [roadmap](../ROADMAP.md).
+
 Scope: software only. A growth/ads team can come later on the same base.
 Principle: every claim the factory makes is checked by code, an eval, or the owner.
 Tracking: one user story per section below, on the [project board](https://github.com/users/FarukValjevac/projects/16).

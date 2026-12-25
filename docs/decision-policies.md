@@ -1,6 +1,6 @@
 # Decision policies: keeping the owner from becoming the bottleneck
 
-Every event a project's policy marks `ask` becomes a Telegram card, and the job waits for the answer. With several
+Every event a project's policy marks `ask` becomes a Telegram card, or a question in the session when Telegram is off or not set up, and the job waits for the answer. With several
 products running at once, the owner's attention is the limit. This page covers what the owner can hand to the factory,
 what they can never hand over, and how open cards are batched. Issue: [#253](https://github.com/FarukValjevac/AI_Factory/issues/253).
 

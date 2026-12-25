@@ -39,7 +39,7 @@ Changed `scripts/` or `src/`? Run `npm run build:bin`: CI checks the generated `
 - PR titles and commits use a prefix: `feat:` `fix:` `test:` `docs:` `refactor:` `ci:` `chore:`.
 - One concern per PR. Unrelated fixes become new issues.
 - A PR that delivers a step in `docs/usage-guide.md` flips it from 🚧 to ✅ and updates the instructions.
-- Squash-merge only on green CI. `main` has no server-side protection yet (free plan): see `docs/branch-protection.md`.
+- Squash-merge only on green CI. GitHub requires a PR and `Quality gates`: `docs/branch-protection.md`.
 
 ## Hooks (enforced, not optional)
 

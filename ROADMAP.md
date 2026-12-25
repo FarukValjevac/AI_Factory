@@ -4,7 +4,7 @@ Where the AI Factory is going and in what order. What it can do today is in the 
 
 ## Vision
 
-Many products built in parallel by many agents, steered through one entry orchestrator. Each task goes to the model that does it best: coding, reviewing, planning, images, voice, summaries, translations. The models are those of the coding agent the owner already pays for, plus free ones where nothing private is involved, and later include large open-weight models on servers of our own, once measurements show that owning them pays off.
+Many products built in parallel by many agents, steered through one entry orchestrator. Each task goes to the model that does it best: coding, reviewing, planning, images, voice, summaries, translations. The models are those of the coding agent the owner already pays for, plus free ones where nothing private is involved, and later include large open-weight models on servers of my own, once measurements show that owning them pays off.
 
 This is a direction, not a fixed target. A number such as 100 products with 50 agents is a useful picture of the scale the design has to allow, not a promise or a deadline.
 
@@ -19,7 +19,7 @@ This is a direction, not a fixed target. A number such as 100 products with 50 a
 
 ## Stages
 
-Each stage is a user story with its own issues. All of them are done (December 2026): the table says what each delivered. What is still missing is in [LIMITATIONS.md](LIMITATIONS.md); the next stages come from there.
+Each stage is a user story with its own issues. All of them are done (December 2026): the table says what each delivered. What is still missing is in [LIMITATIONS.md](LIMITATIONS.md).
 
 | Stage                     | Story                                                                | What it delivers                                                                                                                                                                                               |
 | ------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -33,7 +33,22 @@ Each stage is a user story with its own issues. All of them are done (December 2
 | Self-hosting benchmark    | [#242](https://github.com/FarukValjevac/AI_Factory/issues/242) US-18 | Optional: people with their own GPU run open models through a local server and measure them against the APIs ([plan](docs/self-hosting-benchmark.md)). Nobody needs a GPU, and none is rented for the owner    |
 | Open-source launch        | [#245](https://github.com/FarukValjevac/AI_Factory/issues/245) US-19 | Public repository under MIT, honest docs, contribution guide, Discussions and CI                                                                                                                               |
 
-Next candidates, from LIMITATIONS.md: real jobs in parallel in containers, a second project on another stack, hosted previews, a dashboard on the state database, and suggesting which decisions to delegate.
+## Since version 1.0
+
+Versions 1.1 to 1.8 (December 2026) added no new stage. They made the factory work in more places, wait less for the owner and cost less:
+
+- **Works in the cloud.** `/factory:run` and `/factory:start` do whole jobs in a Claude cloud session, also started from a phone while the computer is off, and a project can move between the cloud and a computer ([docs/cloud-sessions.md](docs/cloud-sessions.md)).
+- **Asks less.** The owner answers the kickoff once for all projects and chooses there which decisions still need a yes. Telegram can be switched off and on; without it the questions come in the session.
+- **Goes on by itself.** A job stopped by a usage limit continues after the reset, also from the queue.
+- **Notices its own problems.** The factory notes what holds it up in a project and can turn what repeats into an issue here, without anything of the project in it.
+- **Slimmer.** Each issue gets a fresh conversation and a task at most two full reviews. An owner's own rule can send only risky work to the factory. Why: [what I learned](README.md#what-i-learned-every-extra-check-has-to-earn-its-cost).
+
+## Next
+
+- **Check that slimmer is not worse.** Compare time, tokens and problems found late over the next issues. Only then decide whether to go further, with fewer roles and unused parts switched off. If quality drops, the routine third review comes back.
+- **A better measured reviewer.** Test it on bugs that really got through ([#500](https://github.com/FarukValjevac/AI_Factory/issues/500)) and let it report a pattern once, with every place ([#502](https://github.com/FarukValjevac/AI_Factory/issues/502)).
+- **Someone else installs it** and gets to a first pull request ([#493](https://github.com/FarukValjevac/AI_Factory/issues/493)).
+- **Later candidates**, from LIMITATIONS.md: real jobs in parallel in containers, a project on another stack, hosted previews, a dashboard on the state database, and suggesting which decisions to delegate.
 
 ## Where help is wanted
 

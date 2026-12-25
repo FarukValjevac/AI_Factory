@@ -2,15 +2,15 @@
 
 The factory in a Claude cloud session, for example started from a phone. What differs from a computer:
 
-| On a computer                                                                 | In a cloud session                                                                                                               |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `gh pr …`, `gh issue …`, `gh repo view` work                                  | Refused with a 403: they use GitHub's GraphQL interface. `gh api repos/…` (REST) and `gh run list` work                          |
-| `gh pr merge` or `factory merge`                                              | `factory merge`, which uses REST in both places                                                                                  |
-| Headless jobs: `run-issue`, `coach`, `garden`                                 | Refused at once: `claude -p` is not signed in there. Use `/factory:run` or `/factory:start` in the session                       |
-| `audit` checks the code and lets a model review it                            | Only the checks: `audit --no-review`. The review starts `claude -p` too                                                          |
-| Decision cards are answered on Telegram                                       | Telegram alerts with a link, the answer is given in the session ([telegram.md](telegram.md#5-cloud-sessions-alerts-with-a-link)) |
-| `factory cost` shows what a job's helpers took                                | Says that the numbers are not available: a project thread keeps no conversation to read them from                                |
-| Hooks come from the plugin and from this repository's `.claude/settings.json` | Only the plugin's hooks run in a project thread                                                                                  |
+| On a computer                                                                 | In a cloud session                                                                                                                      |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `gh pr …`, `gh issue …`, `gh repo view` work                                  | Refused with a 403: they use GitHub's GraphQL interface. `gh api repos/…` (REST) and `gh run list` work                                 |
+| `gh pr merge` or `factory merge`                                              | `factory merge`, which uses REST in both places                                                                                         |
+| Headless jobs: `run-issue`, `coach`, `garden`                                 | Refused at once: `claude -p` is not signed in there. Use `/factory:run` or `/factory:start` in the session                              |
+| `audit` checks the code and lets a model review it                            | Only the checks: `audit --no-review`. The review starts `claude -p` too                                                                 |
+| Decision cards are answered on Telegram                                       | Asked in the session; with Telegram on, an alert with a link comes too ([telegram.md](telegram.md#5-cloud-sessions-alerts-with-a-link)) |
+| `factory cost` shows what a job's helpers took                                | Says that the numbers are not available: a project thread keeps no conversation to read them from                                       |
+| Hooks come from the plugin and from this repository's `.claude/settings.json` | Only the plugin's hooks run in a project thread                                                                                         |
 
 The factory's code calls GitHub through `gh api` wherever a cloud session needs it (`src/github/rest.ts`), so there is one
 way for both. The remaining `gh pr` calls belong to parts that run only on a computer: headless jobs and the Telegram hub.
