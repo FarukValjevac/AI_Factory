@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { type Caps, CapsSchema, setCaps } from "../config/activation.js";
 import { CardSchema, type Card, type DecisionResult } from "../decisions/card.js";
 import { setEventClasses, type DecisionClass } from "../decisions/policy.js";
 
@@ -20,18 +21,24 @@ const QuestionsSchema = z.object({
       z.looseObject({
         id: z.string().regex(/^[a-z0-9-]{1,40}$/),
         from_repo: z.boolean().optional(),
-        options: z.array(z.looseObject({ policy: PolicySchema.optional() })),
+        options: z.array(z.looseObject({ policy: PolicySchema.optional(), budgets: CapsSchema.optional() })),
       }),
     )
     .min(1),
 });
 
-type Option = Card["options"][number] & { policy?: Record<string, DecisionClass> };
+type Option = Card["options"][number] & {
+  policy?: Record<string, DecisionClass>;
+  /** What picking it sets in the home's activation.yml. */
+  budgets?: Caps;
+};
 export type KickoffQuestion = Omit<Card, "options"> & {
   id: string;
   options: Option[];
   /** A repository with code can show the answer (`kickoff-answer --from-repo`); the others are the owner's. */
   from_repo?: boolean;
+  /** Its answer belongs into the budgets of activation.yml, also when an option of the project's own names none. */
+  sets_caps?: boolean;
 };
 
 /** The project's own questions (<home>/templates/kickoff.yml), else the ones shipped with the CLI. */
@@ -44,20 +51,24 @@ export function loadQuestions(home: string, fallbackFactoryDir?: string): Kickof
   const ids = raw.questions.map((q) => q.id);
   const dup = ids.find((id, i) => ids.indexOf(id) !== i);
   if (dup) throw new Error(`${file}: question ${dup} is listed twice`);
-  // A home's own questions from before `from_repo` get it from the shipped ones.
-  const shipped =
-    fallbackFactoryDir && file !== candidates.at(-1)
-      ? loadQuestions(fallbackFactoryDir).filter((q) => q.from_repo)
-      : [];
+  // A home's own questions from before `from_repo` and `budgets` get them from the shipped ones.
+  const shipped = fallbackFactoryDir && file !== candidates.at(-1) ? loadQuestions(fallbackFactoryDir) : [];
   return raw.questions.map((q) => {
     const card = CardSchema.parse({ ...q, event: KICKOFF_EVENT }) as KickoffQuestion;
-    // The card drops what it does not know, so the policy is put back.
+    // The card drops what it does not know, so the policy and the budgets are put back.
+    const known = shipped.find((s) => s.id === q.id);
     const options = card.options.map((o, i) => {
-      const policy = q.options[i]!.policy;
-      return policy ? { ...o, policy } : o;
+      const { policy, budgets = known && optionFor(known, o.label)?.budgets } = q.options[i]!;
+      return { ...o, ...(policy ? { policy } : {}), ...(budgets ? { budgets } : {}) };
     });
-    const fromRepo = q.from_repo ?? shipped.some((s) => s.id === q.id);
-    return { ...card, options, ...(fromRepo ? { from_repo: true } : {}) };
+    const fromRepo = q.from_repo ?? known?.from_repo;
+    const setsCaps = known?.sets_caps || options.some((o) => o.budgets);
+    return {
+      ...card,
+      options,
+      ...(fromRepo ? { from_repo: true } : {}),
+      ...(setsCaps ? { sets_caps: true } : {}),
+    };
   });
 }
 
@@ -84,6 +95,32 @@ export function applyPolicy(home: string, q: KickoffQuestion, answer: string): s
     ? `decisions.yml: ${changed.map((e) => `${e} is now ${option.policy![e]}`).join(", ")}`
     : "decisions.yml already matches";
 }
+
+/** The same for the budgets of an option and the home's activation.yml. */
+export function applyBudgets(home: string, q: KickoffQuestion, answer: string): string | undefined {
+  if (!q.sets_caps) return undefined;
+  const file = join(home, "activation.yml");
+  const option = optionFor(q, answer);
+  if (!option)
+    return `activation.yml unchanged: "${q.id}" was answered in the owner's own words; edit budgets in ${file} to match them`;
+  const caps = option.budgets;
+  if (!caps)
+    return `activation.yml unchanged: "${option.label}" names no caps; edit budgets in ${file} to match it`;
+  try {
+    const changed = setCaps(home, caps);
+    return changed.length
+      ? `activation.yml: ${changed.map((c) => capText(caps, c)).join(", ")}`
+      : "activation.yml already matches";
+  } catch (e) {
+    return `activation.yml unchanged, set budgets in ${file}: ${(e as Error).message.replace(/\s+/g, " ").slice(0, 200)}`;
+  }
+}
+
+export const capText = (caps: Caps, cap: string) => `${cap} is now ${caps[cap as keyof Caps] ?? "none"}`;
+
+/** Everything an answer changes in the home, one line each. */
+export const applyAnswer = (home: string, q: KickoffQuestion, answer: string): string[] =>
+  [applyPolicy(home, q, answer), applyBudgets(home, q, answer)].filter((line) => line !== undefined);
 
 const LINE = /^- \*\*([a-z0-9-]+)\*\* · .*? → (.+?)(?: _\([^)]*\)_)?$/;
 
@@ -158,7 +195,7 @@ export interface KickoffRun {
   status: "complete" | "paused";
   answered: string[];
   open: string[];
-  /** What the answers changed in decisions.yml. */
+  /** What the answers changed in decisions.yml and activation.yml. */
   policy?: string[];
 }
 
@@ -203,8 +240,7 @@ export async function runKickoff(
       const text = answerText(q, r);
       if (text === undefined) paused = true;
       else {
-        const applied = applyPolicy(root, q, text);
-        if (applied) policy.push(applied);
+        policy.push(...applyAnswer(root, q, text));
         recordAnswer(root, q, text, "telegram", deps.day());
         answered.push(q.id);
       }

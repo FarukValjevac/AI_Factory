@@ -85,7 +85,7 @@ export function setupSteps(
   const steps = [
     'What the request itself answers, record in the owner\'s words with `<cli> kickoff-answer <id> "<answer>"`.',
     "Then `<cli> kickoff --list` shows what is still open. Ask the owner all of it in one go in this session, each with its options and the recommended one first, and record the answers the same way. Never answer for them.",
-    "Put the budget answer into `activation.yml` in the factory home. Then go on with the request without waiting for another word.",
+    "A budget answer in the owner's own words goes into `activation.yml` in the factory home. Then go on with the request without waiting for another word.",
   ];
   if (shown.length)
     steps.unshift(

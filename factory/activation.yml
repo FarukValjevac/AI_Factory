@@ -8,6 +8,7 @@ caps:
   max_review_rounds: 3
 
 # Spending limits for headless jobs (npm run factory -- run-issue). A breach stops the job and sends an FYI.
+# `daily_max_usd: null` means no daily cap.
 budgets:
   job_max_usd: 10
   daily_max_usd: 30

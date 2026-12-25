@@ -43,8 +43,8 @@ using that project stops with the reason. Timeouts still never pick an option.
     FACTORY_OWNER_DEFAULTS="approvals=Only crucial decisions"
 
 `init` (every `/factory:start` and `/factory:run` calls it) records the answer where the question is still open and sets
-the classes that belong to it. When you change the variable, the projects follow at their next start. A class you
-changed in a project's own `decisions.yml` stays, and `notes` in the output names it. If you had set it to the very
+the classes that belong to it; a budget answer sets the caps in `activation.yml`. When you change the variable, the
+projects follow at their next start. A class or cap you changed in a project's own files stays, and `notes` in the output names it. If you had set it to the very
 class the earlier default asked for, the two cannot be told apart and it moves too; `updated` names every change.
 
 `factory lead-prompt`, which both commands read, turns the project's `decisions.yml` into the session's working rules:

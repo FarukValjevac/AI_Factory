@@ -349,6 +349,15 @@ describe("runJob", () => {
     expect(spentOn(readLedger(join(root, "home")), "2026-12-18")).toBe(7);
   });
 
+  it("has only the job's cap when there is no daily one", () => {
+    const root = mkdtempSync(join(tmpdir(), "job-"));
+    const done = () => deps([result({ subtype: "success", is_error: false, total_cost_usd: 8 })]);
+    runJob(at(root), issue, { ...budgets, daily_max_usd: null }, done());
+    const d = done();
+    runJob(at(root), { ...issue, number: 43 }, { ...budgets, daily_max_usd: null }, d);
+    expect(d.budgetsSeen).toEqual(["5.00"]);
+  });
+
   it("refuses to start once the day's budget is spent", () => {
     const root = mkdtempSync(join(tmpdir(), "job-"));
     runJob(

@@ -40,7 +40,8 @@ import { withLead, type RuntimeName } from "../runtimes/runtime.js";
 
 export interface Budgets {
   job_max_usd: number;
-  daily_max_usd: number;
+  /** null: no daily cap. */
+  daily_max_usd: number | null;
   max_retries: number;
   plan_max_percent: number;
 }
@@ -373,7 +374,7 @@ export function runJob(
   const spent = spentOn(readLedger(home), day);
   // Jobs still running in this home reach the ledger only when they end: hold back their caps meanwhile.
   const reserved = reservedByRunning(home);
-  const remainingToday = budgets.daily_max_usd - spent - reserved;
+  const remainingToday = (budgets.daily_max_usd ?? Infinity) - spent - reserved;
   const base = { issue: issue.number, cacheBreaks: [] as string[] };
   // This job stopped at a usage limit before: it goes on with what it had left, and the owner knows already.
   const before = readWaiting(home, issue.number);

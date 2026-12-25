@@ -100,12 +100,15 @@ questions:
     recommended: 0
   - id: budget
     title: How much usage may it spend?
-    context: API-equivalent dollars; on a subscription this is a share of your plan. Set in factory/activation.yml.
+    context: API-equivalent dollars; on a subscription this is a share of your plan. Your pick sets the caps in activation.yml.
     options:
       - label: Until the plan's usage runs out
-        detail: No daily cap; a per-job cap only stops runaway jobs
+        detail: No daily cap; a per-job cap of $50 only stops runaway jobs
+        budgets: { job_max_usd: 50, daily_max_usd: null, plan_max_percent: 100 }
       - label: $40 a day, $8 a job
+        budgets: { job_max_usd: 8, daily_max_usd: 40, plan_max_percent: 90 }
       - label: $20 a day, $5 a job
+        budgets: { job_max_usd: 5, daily_max_usd: 20, plan_max_percent: 90 }
     recommended: 1
   - id: quality
     title: What must a pull request pass to merge?
