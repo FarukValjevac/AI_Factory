@@ -19,6 +19,30 @@ request's last commit is finished, none has failed and at least one has passed. 
 ran a check again on that commit, only the later result counts, unless it was skipped. A pull request that GitHub reports
 as blocked or behind its base stays blocked too. The pull request must be written out, without variables or `$(…)` that the guard cannot read.
 
+## Set up once, for every project
+
+In the cloud environment that your projects share:
+
+| Variable                      | What it does                                                                                                                                                                              |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FACTORY_HOMES`, `FACTORY_DB` | Put settings, notes and the database in the project's storage (`/mnt/project-files/…`). Elsewhere they are lost: `/factory:start` stops when the settings and notes would be, and says so |
+| `FACTORY_OWNER_DEFAULTS`      | Your kickoff answers for all projects ([decision-policies.md](decision-policies.md#the-same-choice-for-every-project))                                                                    |
+| `FACTORY_ATTRIBUTION=off`     | No credits to Claude on GitHub: the rule goes to the Lead and its helpers, and a hook refuses commits, pull requests and comments that carry them                                         |
+| `FACTORY_TELEGRAM=off`        | Questions only in the session                                                                                                                                                             |
+
+Rules for work without the factory go into the environment's setup script, which writes `~/.claude/CLAUDE.md`.
+
+A new project then needs no pasted instructions. Say what you want "with the factory": the first job settles what is
+open (your defaults, then what the repository shows, then one round of questions) and goes on with the request.
+
+What stays manual:
+
+- Choosing the repository and this environment when you create the project.
+- A session that is already running keeps its old variables, rules and plugin; start a new one.
+- A computer does not read the cloud environment: set the variables in its shell profile.
+- A line that the cloud adds to a GitHub text after it was sent passes no hook. Read the text again, or let a workflow
+  in the repository remove it.
+
 ## What has been tried
 
 Tried in a cloud session on 2026-12-24:

@@ -120,7 +120,7 @@ Ideas, questions and brainstorming go to [Discussions](https://github.com/FarukV
 
 ## Releases
 
-Merged `feat:` and `fix:` pull requests collect in one `chore: release x.y.z` pull request kept by release-please (`release-please.yml`). Merging it publishes the GitHub release, and the same workflow runs `release.yml`, which checks the versions, writes `Formula/ai-factory.rb` in [FarukValjevac/homebrew-tap](https://github.com/FarukValjevac/homebrew-tap) from [`packaging/homebrew/ai-factory.rb`](packaging/homebrew/ai-factory.rb) and checks that `brew install` works. The tap push needs the `PACKAGES_TOKEN` secret.
+Merged `feat:` and `fix:` pull requests collect in one `chore: release x.y.z` pull request kept by release-please (`release-please.yml`). It can be merged only after the clean install on Mac and Linux passed on its newest commit ([details](docs/branch-protection.md#the-mac-check-runs-before-each-release)). Merging it publishes the GitHub release, and the same workflow runs `release.yml`, which checks the versions, writes `Formula/ai-factory.rb` in [FarukValjevac/homebrew-tap](https://github.com/FarukValjevac/homebrew-tap) from [`packaging/homebrew/ai-factory.rb`](packaging/homebrew/ai-factory.rb) and checks that `brew install` works. The tap push needs the `PACKAGES_TOKEN` secret.
 
 ## Reporting issues
 

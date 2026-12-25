@@ -96,7 +96,14 @@ import { askOwner, askOwnerBatch, notifyOwner } from "../src/decisions/ask.js";
 
 import { CardSchema, ResultSchema, type Card } from "../src/decisions/card.js";
 import { logDecision } from "../src/decisions/log.js";
-import { classify, loadHomePolicy, policyDir, TECHNICAL_EVENTS } from "../src/decisions/policy.js";
+import {
+  classify,
+  type DecisionPolicy,
+  loadDecisionPolicy,
+  loadHomePolicy,
+  policyDir,
+  TECHNICAL_EVENTS,
+} from "../src/decisions/policy.js";
 import { alertOwner } from "../src/telegram/alert.js";
 import {
   isCloudSession,
@@ -106,6 +113,7 @@ import {
 } from "../src/telegram/client.js";
 import { cleanupHelpers } from "../src/jobs/cleanup.js";
 import { headlessProblem } from "../src/jobs/cloud.js";
+import { attributionOff, setupSteps, workingRules } from "../src/jobs/rules.js";
 import {
   abandoned,
   claimIssue,
@@ -649,10 +657,14 @@ function repoVisibility(): Visibility {
   }
 }
 
-/** Existing code and no finished or skipped audit: the audit runs before the first job. */
-function auditPending(): boolean {
+function existingCode(): boolean {
   const tracked = spawnSync("git", ["-C", root, "ls-files"], { encoding: "utf8" }).stdout ?? "";
-  return hasExistingCode(tracked.split("\n").filter(Boolean)) && !auditDone(homePaths.audit(home));
+  return hasExistingCode(tracked.split("\n").filter(Boolean));
+}
+
+/** Existing code and no finished or skipped audit: the audit runs before the first headless job. */
+function auditPending(): boolean {
+  return existingCode() && !auditDone(homePaths.audit(home));
 }
 
 /** Runs `audit` for this project with the same CLI and returns its exit code. */
@@ -1051,8 +1063,31 @@ switch (command) {
     process.stdout.write(readFileSync(lead, "utf8").replace(/^---\n[\s\S]*?\n---\n/, ""));
     // An interactive session has no FACTORY_HOME or FACTORY_CLI: give the absolute paths.
     const ci = projectRepo() ? ciRule(root) : undefined;
+    const set = existsSync(homePaths.decisions(home));
+    let setup: string | undefined;
+    try {
+      if (set)
+        setup = setupSteps(
+          openQuestions(home, loadQuestions(home, cliFactoryDir())),
+          existingCode(),
+          auditPending(),
+        );
+    } catch (e) {
+      setup = `The kickoff questions in ${homePaths.templates(home)} do not load: tell the owner. ${(e as Error).message.replace(/\s+/g, " ").slice(0, 200)}`;
+    }
+    let policy: DecisionPolicy | undefined;
+    try {
+      policy = set ? loadHomePolicy(home) : loadDecisionPolicy(cliFactoryDir(), "decisions.yml");
+    } catch (e) {
+      console.error(`decisions.yml: ${(e as Error).message.slice(0, 300)}`);
+    }
     process.stdout.write(
       [
+        "",
+        "## Working rules",
+        "",
+        workingRules(policy, attributionOff()),
+        ...(setup ? ["", "## Set up first", "", setup] : []),
         ...(ci ? ["", "## Required first", "", ci] : []),
         "",
         "## Effort",
@@ -1063,10 +1098,13 @@ switch (command) {
         "",
         `- Factory home (FACTORY_HOME): ${home}`,
         `- Job notes: ${homePaths.jobs(home)}/<job>/ (outside the repository; never commit them)`,
-        `- Factory CLI (<cli> in the instructions): \`node ${cliPath()} <command>\`, with the path written out.`,
+        `- Factory CLI (<cli> in the instructions): \`node ${cliPath()} <command>\`, with the path written out. When the file is gone in the middle of the session, the plugin was updated: use the new folder beside the old one.`,
         ...(isCloudSession()
           ? [
-              "- Cloud session: send every question for the owner through `<cli> decide <card.json>` first (Telegram alerts them), then ask it here with the same options. Nothing else goes to Telegram.",
+              telegramOff()
+                ? "- Cloud session: put every question for the owner, except those of the setup, through `<cli> decide <card.json>` first (it knows what needs no question), then ask it here with the same options."
+                : "- Cloud session: send every question for the owner, except those of the setup, through `<cli> decide <card.json>` first (Telegram alerts them), then ask it here with the same options. Nothing else goes to Telegram.",
+              ...(storage.warn ? [`- ${storage.warn} Tell the owner once.`] : []),
               "- GitHub in a cloud session: `gh pr` and `gh issue` are refused; use `gh api repos/<owner>/<repo>/...` instead, and tell every helper so. Merge only with `<cli> merge <pr> --job <job> --task <task>`: it checks CI, the review and the owner's rules itself.",
             ]
           : []),
