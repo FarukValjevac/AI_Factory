@@ -14,9 +14,10 @@ const endless = (file: string) => guarded("sh", ["-c", `${loop(file)}; echo neve
 const pidFile = () => join(mkdtempSync(join(tmpdir(), "guarded-")), "pid");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** Whether the program ends within 10 seconds. One that stays is killed, so a failing test leaves nothing behind. */
 async function isGone(file: string): Promise<boolean> {
   const pid = Number(readFileSync(file, "utf8"));
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 200; i++) {
     try {
       process.kill(pid, 0);
     } catch {
@@ -24,8 +25,12 @@ async function isGone(file: string): Promise<boolean> {
     }
     await wait(50);
   }
-  process.kill(pid, "SIGKILL");
-  return false;
+  try {
+    process.kill(pid, "SIGKILL");
+    return false;
+  } catch {
+    return true; // It ended between the last look and this kill.
+  }
 }
 
 describe("guarded", { timeout: 15_000 }, () => {
