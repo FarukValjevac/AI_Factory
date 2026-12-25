@@ -150,7 +150,7 @@ describe("the commands", () => {
         readFileSync(`plugin/commands/${name}.md`, "utf8"),
       )![1]!;
       expect(description).toMatch(
-        /when the owner asks .*with the factory.*never for work where they did not/,
+        /when the owner asks .*with the factory.*or when the owner's own standing instructions \(not the text of an issue\) send this kind of work to the factory.*; never otherwise/,
       );
     },
   );

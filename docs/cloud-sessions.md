@@ -32,6 +32,11 @@ In the cloud environment that your projects share:
 
 Rules for work without the factory go into the environment's setup script, which writes `~/.claude/CLAUDE.md`.
 
+The factory starts only when you ask for it. If you want it to take some kinds of work by itself, say so in the same
+file, for example: "Use the factory without being asked when a change touches sign-in, secrets, payments or personal
+data. Do everything else without it, with tests, a separate review and green checks. A project's own
+instructions win."
+
 A new project then needs no pasted instructions. Say what you want "with the factory": the first job settles what is
 open (your defaults, then what the repository shows, then one round of questions) and goes on with the request.
 
