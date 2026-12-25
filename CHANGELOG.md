@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.1](https://github.com/FarukValjevac/AI_Factory/compare/v1.6.0...v1.6.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* the attribution check stays fast on very long commands ([#578](https://github.com/FarukValjevac/AI_Factory/issues/578)) ([1185b77](https://github.com/FarukValjevac/AI_Factory/commit/1185b773604a77eebf4bc21ba0df790e8a0018b5))
+
 ## [1.6.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.5.0...v1.6.0) (2026-12-25)
 
 
