@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.8.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.7.0...v1.8.0) (2026-12-25)
+
+
+### Features
+
+* an owner's own rule can send work to the factory ([#587](https://github.com/FarukValjevac/AI_Factory/issues/587)) ([e633f96](https://github.com/FarukValjevac/AI_Factory/commit/e633f962f37f28488a15a2961587e3bbe8024a3c))
+
+
+### Bug Fixes
+
+* factory cost says when a cloud session has no numbers ([#592](https://github.com/FarukValjevac/AI_Factory/issues/592)) ([1eda08e](https://github.com/FarukValjevac/AI_Factory/commit/1eda08e464b09df7ed0926928074a658591a84a5)), refs [#590](https://github.com/FarukValjevac/AI_Factory/issues/590)
+
 ## [1.7.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.6.2...v1.7.0) (2026-12-25)
 
 
