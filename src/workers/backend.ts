@@ -1,5 +1,5 @@
 // Where a queued job runs: a container started through a worker backend. The local backend calls docker on this
-// machine. Each job gets its own container and workspace volume; both are removed when the job ends, whatever
+// machine. Each job gets its own container and workspace volume; the worker removes both when the job ends, whatever
 // happened. Secrets are passed by name (`-e NAME`): their values never appear on a command line.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -34,14 +34,17 @@ export interface Backend {
   docker: (args: string[]) => ExecResult;
   /** Makes a local folder available where the containers run; returns its path there. */
   share: (localDir: string) => string;
-  /** Copies a shared folder back after the job (results, notes, ledger). */
-  fetch: (localDir: string) => void;
+  /**
+   * Copies a shared folder back after the job (results, notes, ledger), without the folders in `skip`. Files the job
+   * deleted stay, except `mirror`: it is there afterwards only if the job left it.
+   */
+  fetch: (localDir: string, sync: { skip: string[]; mirror: string }) => void;
   /** Removes a shared folder where the containers run, when it is a copy. */
   unshare?: (localDir: string) => void;
 }
 
 /** Mounted at /work: the job's clone and everything it builds. */
-export const workspaceVolume = (spec: JobSpec) => `${spec.name}-work`;
+export const workspaceVolume = (container: string) => `${container}-work`;
 
 /** `docker run` arguments for a job: detached, non-root, no added privileges, labelled for cleanup. */
 export function runArgs(spec: JobSpec): string[] {
@@ -59,7 +62,7 @@ export function runArgs(spec: JobSpec): string[] {
     "--cap-drop",
     "ALL",
     "--mount",
-    `type=volume,source=${workspaceVolume(spec)},target=/work`,
+    `type=volume,source=${workspaceVolume(spec.name)},target=/work`,
     ...spec.mounts.flatMap((m) => [
       "--mount",
       `type=bind,source=${m.source},target=${m.target}${m.readOnly ? ",readonly" : ""}`,
@@ -75,22 +78,32 @@ export interface ContainerResult {
   logs: string;
 }
 
-/** Starts the job, waits for it, keeps its logs, then removes its container and volume (also on failure). */
-export function runInContainer(backend: Backend, spec: JobSpec): ContainerResult {
-  const must = (args: string[]) => {
-    const r = backend.docker(args);
-    if (r.status !== 0) throw new Error(`docker ${args[0]} failed: ${r.stderr.trim()}`);
-    return r.stdout;
-  };
-  try {
-    must(runArgs(spec));
-    const exitCode = Number(must(["wait", spec.name]).trim());
-    const logs = backend.docker(["logs", spec.name]);
-    return { exitCode: Number.isInteger(exitCode) ? exitCode : 1, logs: logs.stdout + logs.stderr };
-  } finally {
-    backend.docker(["rm", "--force", "--volumes", spec.name]);
-    backend.docker(["volume", "rm", "--force", workspaceVolume(spec)]);
-  }
+function must(backend: Backend, args: string[]): string {
+  const r = backend.docker(args);
+  if (r.status !== 0) throw new Error(`docker ${args[0]} failed: ${r.stderr.trim()}`);
+  return r.stdout;
+}
+
+/** Starts the job's container; it goes on when this process ends. */
+export const startContainer = (backend: Backend, spec: JobSpec): void => void must(backend, runArgs(spec));
+
+/** Whether a container has run or runs still; throws when docker cannot be asked, e.g. without a network. */
+export function hasStarted(backend: Backend, name: string): boolean {
+  const state = must(backend, ["ps", "--all", "--filter", `name=^${name}$`, "--format", "{{.State}}"]).trim();
+  return !["", "created", "removing"].includes(state);
+}
+
+/** Waits until the container has ended. It stays until `removeContainer`. */
+export function waitForContainer(backend: Backend, name: string): ContainerResult {
+  const exitCode = Number(must(backend, ["wait", name]).trim());
+  const logs = backend.docker(["logs", name]);
+  return { exitCode: Number.isInteger(exitCode) ? exitCode : 1, logs: logs.stdout + logs.stderr };
+}
+
+/** Removes the container and its volume, if they are there. */
+export function removeContainer(backend: Backend, name: string): void {
+  backend.docker(["rm", "--force", "--volumes", name]);
+  backend.docker(["volume", "rm", "--force", workspaceVolume(name)]);
 }
 
 const exec = (cmd: string, args: string[]): ExecResult => {
@@ -128,8 +141,8 @@ export function sshBackend(o: SshOptions): Backend {
   const remote = (d: string) =>
     `${o.remoteDir}/${basename(d)}-${createHash("sha256").update(d).digest("hex").slice(0, 8)}`;
   const run = (words: string[]) => exec("ssh", [...ssh, o.host, words.map(shellQuote).join(" ")]);
-  const rsync = (from: string, to: string, del = false) => {
-    const r = exec("rsync", ["-a", ...(del ? ["--delete"] : []), "-e", `ssh ${ssh.join(" ")}`, from, to]);
+  const rsync = (from: string, to: string, ...options: string[]) => {
+    const r = exec("rsync", ["-a", ...options, "-e", `ssh ${ssh.join(" ")}`, from, to]);
     if (r.status !== 0) throw new Error(`rsync ${from} ${to} failed: ${r.stderr.trim()}`);
   };
   return {
@@ -146,10 +159,17 @@ export function sshBackend(o: SshOptions): Backend {
     share: (d) => {
       const r = run(["mkdir", "-p", remote(d)]);
       if (r.status !== 0) throw new Error(`ssh ${o.host} mkdir failed: ${r.stderr.trim()}`);
-      rsync(`${d}/`, `${o.host}:${remote(d)}/`, true);
+      rsync(`${d}/`, `${o.host}:${remote(d)}/`, "--delete");
       return remote(d);
     },
-    fetch: (d) => rsync(`${o.host}:${remote(d)}/`, `${d}/`),
+    fetch: (d, { skip, mirror }) => {
+      const from = `${o.host}:${remote(d)}/`;
+      rsync(from, `${d}/`, ...skip.map((f) => `--exclude=/${f}/`));
+      // rsync never deletes what is excluded, so here --delete can only remove the one file.
+      const parents = mirror.split("/").map((_, i, all) => all.slice(0, i).join("/"));
+      const only = [...parents.slice(1).map((p) => `/${p}/`), `/${mirror}`];
+      rsync(from, `${d}/`, "--delete", ...only.map((f) => `--include=${f}`), "--exclude=*");
+    },
     unshare: (d) => void run(["rm", "-rf", remote(d)]),
   };
 }

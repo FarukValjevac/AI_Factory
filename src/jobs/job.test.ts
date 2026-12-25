@@ -593,6 +593,24 @@ describe("a usage limit of the subscription", () => {
     expect(spentOn(readLedger(home), "2026-12-18")).toBe(3);
   });
 
+  it("goes on the same way in the queue, without a waiting process, also when one waited before", () => {
+    const { home, log, prompts, start } = setUp([failed(1), limited(1), done(1)]);
+    const inQueue = { waits: { options: [], queue: 3 } };
+    start(inQueue);
+    const wait = readWaiting(home, 42)!;
+    expect(wait).toMatchObject({ queue: 3, started: true, attempts: 1, spentUsd: 2 });
+    writeWaiting(home, { ...wait, queue: undefined, pid: 7, seen: T, failedStarts: 4 });
+    const full = [{ label: "session", percent: 100 }];
+    start({ ...inQueue, planLimits: () => full });
+    const again = readWaiting(home, 42)!;
+    expect(again).toMatchObject({ queue: 3, started: true, attempts: 1, spentUsd: 2 });
+    expect([again.pid, again.failedStarts]).toEqual([undefined, undefined]);
+    expect(log).toHaveLength(1);
+    expect(start(inQueue)).toMatchObject({ status: "done", attempts: 2, caps: ["3.00"] });
+    expect(prompts[2]).toContain(RESUME_NOTE);
+    expect(log.filter((l) => l.includes("goes on: the usage limit has reset"))).toHaveLength(1);
+  });
+
   it("still ends as failed when the retries are used up after the wait", () => {
     const { start } = setUp([failed(0), limited(0), failed(0), done(0)]);
     start();

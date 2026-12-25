@@ -73,7 +73,7 @@ npm run factory -- worker --host factory@<server> --once
 
 Without `--once` the worker keeps taking jobs from the queue. Options: `--remote-dir` (default `/srv/ai-factory`, where homes and guards are copied), `--env-file` (default `/etc/ai-factory/job.env`), `--image` (default `ai-factory-runner`).
 
-Each job's output comes back in the project's home as `runs/container-<id>.log`, with the job's notes, runs and ledger; `npm run factory -- db summary` shows its status and cost.
+Each job's output comes back in the project's home as `runs/container-<id>-<start time>.log`, with the job's notes, runs and ledger; `npm run factory -- db summary` shows its status and cost.
 
 ## Check it worked
 
@@ -84,5 +84,5 @@ Each job's output comes back in the project's home as `runs/container-<id>.log`,
 ## Limits
 
 - One job at a time per worker. Start a second worker (another terminal or server) for more; the queue never gives two workers the same repository.
-- Copying back overwrites files in the home that changed on both sides while the job ran; avoid editing a project's home during its job.
+- Copying back overwrites files in the home that changed on both sides while the job ran; avoid editing a project's home during its job. Which issues run or wait here is not overwritten, except the job's own wait.
 - Keep your machine on while the worker runs: the queue and the homes live there. Moving them to the server is a later step.

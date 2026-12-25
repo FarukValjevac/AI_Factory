@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.5.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.4.0...v1.5.0) (2026-12-25)
+
+
+### Features
+
+* a switch keeps Claude attribution out of GitHub texts ([#566](https://github.com/FarukValjevac/AI_Factory/issues/566)) ([62cb5a2](https://github.com/FarukValjevac/AI_Factory/commit/62cb5a22dc595d2112ebec3f1aa2c6b9a4cf071f))
+* owner defaults answer the kickoff in every project ([#568](https://github.com/FarukValjevac/AI_Factory/issues/568)) ([9881fc3](https://github.com/FarukValjevac/AI_Factory/commit/9881fc38b8122f78fac2be07b4dbabda12bbe826))
+* working rules and first setup come with the factory commands ([#571](https://github.com/FarukValjevac/AI_Factory/issues/571)) ([584c7e0](https://github.com/FarukValjevac/AI_Factory/commit/584c7e0315ea06ddee6fe2d05c7a43bdf1287c3a))
+
+
+### Bug Fixes
+
+* check a clean Mac before each release, not before each merge ([#573](https://github.com/FarukValjevac/AI_Factory/issues/573)) ([4529afc](https://github.com/FarukValjevac/AI_Factory/commit/4529afc79c5422b6fbe2324eb447b1951f060097))
+
 ## [1.4.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.3.0...v1.4.0) (2026-12-24)
 
 
