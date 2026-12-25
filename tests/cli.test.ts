@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -25,6 +25,39 @@ describe("factory CLI", () => {
       expect(r.stderr).toContain("/factory:run");
     },
   );
+
+  it("cost says when a cloud session has no numbers, and only then", () => {
+    const claude = mkdtempSync(join(tmpdir(), "cli-cost-"));
+    const cost = (remote: string, ...args: string[]) => {
+      const env = {
+        ...process.env,
+        CLAUDE_CONFIG_DIR: claude,
+        CLAUDE_CODE_REMOTE: remote,
+        FACTORY_HOMES: join(claude, "homes"),
+      };
+      const r = spawnSync(process.execPath, [cli, "cost", ...args], {
+        encoding: "utf8",
+        timeout: 10_000,
+        env,
+      });
+      expect(r.status).toBe(0);
+      return r.stdout.trim();
+    };
+    // What a project thread's folder holds: tool results and the link to its pull request, no conversation.
+    const session = join(claude, "projects", "app", "session");
+    mkdirSync(join(session, "tool-results"), { recursive: true });
+    writeFileSync(join(session, "tool-results", "a.txt"), "x");
+    writeFileSync(join(claude, "projects", "app", "session.jsonl"), '{"type":"pr-link","prNumber":1}\n');
+    expect(cost("true")).toContain("Not available in this cloud session");
+    expect(cost("true", "97")).toContain("Not available in this cloud session");
+    expect(JSON.parse(cost("true", "--json"))).toEqual([]);
+    expect(cost("")).toBe("No job helpers found.");
+    expect(cost("", "97")).toBe("No helpers found for job 97.");
+    expect(JSON.parse(cost("", "--json"))).toEqual([]);
+
+    writeFileSync(join(session, "main.jsonl"), '{"type":"user","message":{"content":"Hi"}}\n');
+    expect(cost("true")).toBe("No job helpers found.");
+  }, 60_000);
 
   it("--version prints the package version", () => {
     const r = spawnSync(process.execPath, [cli, "--version"], { encoding: "utf8", timeout: 10_000 });

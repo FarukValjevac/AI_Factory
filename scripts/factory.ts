@@ -202,7 +202,7 @@ import {
   toPullRequest,
 } from "../src/github/rest.js";
 import { type OpenIssue, planWork } from "../src/jobs/work.js";
-import { readHelperCosts, renderCosts } from "../src/usage/job-cost.js";
+import { hasTranscripts, NO_CLOUD_COSTS, readHelperCosts, renderCosts } from "../src/usage/job-cost.js";
 import { newestReview } from "../src/jobs/confirm.js";
 import { checksFor, EFFORT_RULES, planDepths, REVIEW_MODEL } from "../src/jobs/depth.js";
 import {
@@ -1495,8 +1495,10 @@ switch (command) {
       options: { json: { type: "boolean", default: false } },
     });
     const claudeDir = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
-    const costs = readHelperCosts(root, homePaths.jobs(home), join(claudeDir, "projects"));
+    const transcripts = join(claudeDir, "projects");
+    const costs = readHelperCosts(root, homePaths.jobs(home), transcripts);
     if (values.json) out(positionals[0] ? costs.filter((c) => c.job === positionals[0]) : costs);
+    else if (isCloudSession() && !hasTranscripts(transcripts)) console.log(NO_CLOUD_COSTS);
     else console.log(renderCosts(costs, positionals[0]));
     break;
   }

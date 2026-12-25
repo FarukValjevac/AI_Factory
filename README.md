@@ -4,7 +4,7 @@
 
 One entry orchestrator, today Claude Code, plans the work and hands it to the other roles. Checks that run as code decide whether the work is done. Decisions that belong to the owner (money, accounts, security, deletions, releases) reach the owner's phone as Telegram cards and wait for an answer. Technical questions the factory answers itself, logs as its own decision and reports.
 
-> **Status:** version 1.0. It has built one app end to end and works on a second project, both by one owner on one machine. Nobody else has installed it yet, as far as we know: if you try it, [tell us what broke](https://github.com/FarukValjevac/AI_Factory/issues/493). [LIMITATIONS.md](LIMITATIONS.md) lists what does not work yet, [ROADMAP.md](ROADMAP.md) shows where it is going. Work is tracked on the [project board](https://github.com/users/FarukValjevac/projects/16) and in [issues](https://github.com/FarukValjevac/AI_Factory/issues).
+> **Status:** version 1.0. It has built one app end to end and works on a second project, both by one owner on one machine. Nobody else has installed it yet, as far as I know: if you try it, [tell me what broke](https://github.com/FarukValjevac/AI_Factory/issues/493). [LIMITATIONS.md](LIMITATIONS.md) lists what does not work yet, [ROADMAP.md](ROADMAP.md) shows where it is going. Work is tracked on the [project board](https://github.com/users/FarukValjevac/projects/16) and in [issues](https://github.com/FarukValjevac/AI_Factory/issues).
 
 ```
 request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ implement ─▶ review ─▶ pull request
@@ -26,7 +26,7 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 | **CI required**            | Every project needs CI that runs its checks on each pull request. If it is missing or paused, the audit lists it first and the next job sets it up first.                                                                                                                          |
 | **Gates that hold**        | Scripts run the checks before a review, and merge only with green CI, an approving review of exactly this change and your yes where you want one.                                                                                                                                  |
 | **Check depth**            | Light tasks (docs, renames, tests) skip the independent review; risky ones (auth, money, secrets, data) get every check.                                                                                                                                                           |
-| **Review loop**            | Blockers go back to the Implementer until the review passes; the Implementer verifies each finding instead of agreeing by default.                                                                                                                                                 |
+| **Review loop**            | Blockers go back to the Implementer, who verifies each finding instead of agreeing by default. At most two full reviews; after that each remaining fix comes with its own test, an open blocker or a changed design needs another review.                                          |
 | **Done means done**        | A job is `done` only when its pull request exists; a job that ends without one is resumed. Worktrees, branches and containers are cleaned up afterwards.                                                                                                                           |
 | **Queue and containers**   | `queue add <issue>` queues an issue; `worker` runs queued jobs, each in a fresh container of the runner image, removed afterwards. Priorities, fair share across products, never two jobs on one repository ([simulation](docs/queue-simulation.md)). Not yet run with a real job. |
 | **Jobs on a server**       | `worker --host <server>` runs the same containers on a rented server over SSH, secrets kept in a file there ([guide](docs/ssh-worker.md)). Tested with a stubbed `ssh`, not yet on a real server.                                                                                  |
@@ -77,6 +77,20 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 Its repository shows the history of how the agents worked.
 
 [**TerLLM**](https://github.com/FarukValjevac/TerLLM), a coding agent for the terminal that runs on free models, shows the other case: a project that already existed. Everything up to version 0.5.0 was built without the factory; the factory now works on its open issues.
+
+## What I learned: every extra check has to earn its cost
+
+I built the factory by adding: another role, another review round, one more rule, because more checking felt safer. Then I measured a day of its work on this repository, ten reviewed tasks, and saw that much of it cost time and tokens and found almost nothing:
+
+- **The first two reviews do the work.** They found 42 of the 43 serious problems. The 14 later reviews together found one.
+- **Long conversations are the hidden cost.** An agent pays for everything said before at every step. In the one job I could cost in full, writing the code, reviews and plans was 28% of the cost; storing and rereading conversations was the rest.
+- **Roles nobody calls are not free.** In all my logged runs two roles, the spec writer and the Clerk, were practically never used, yet they had to be described, tested and kept in step with everything else.
+
+So I slim down one step at a time, starting with what costs most and is easiest to undo. Since version 1.7.0 every issue is meant to get a fresh conversation that goes on from written notes, and a task gets at most two full reviews; a third one only when a blocker was still open or the design changed. In my own projects I also try to start the factory only for risky work, such as sign-in, personal data, payments and releases. Smaller changes are made without it: tests, one independent review and green checks.
+
+I did not cut what catches mistakes: the tests, a reviewer who did not write the code, green checks before every merge, and the hooks that block risky commands.
+
+This is a trial, and ten tasks are a small sample. Over the next issues I compare time, tokens and problems found late. If quality drops, the routine third review comes back. What I would tell anyone building an agent team: **measure what each part catches, and keep the parts that earn their cost.**
 
 ## Where it is going
 
