@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { expandVariables, QUOTE, readCommand } from "./command.mjs";
 import { existingDir, isInside } from "./home.mjs";
-import { COMMAND, messageFiles, readMessageFile, unreadable, writesApi } from "./message.mjs";
+import { COMMAND, endsDocument, messageFiles, readMessageFile, unreadable, writesApi } from "./message.mjs";
 
 /** A text that only talks about Claude or Claude Code matches none of these. In a JSON file line ends are `\n`. */
 const CREDITS = [
@@ -68,22 +68,24 @@ function parse(command) {
     .split(/\s+/)
     .map((w) => w.replace(QUOTE, "").replace(/["']/g, ""))
     .filter(Boolean);
-  while (words.length && (BEFORE.test(words[0]) || words[0] === "timeout"))
-    if (words.shift() === "timeout") {
+  let at = 0; // counts up, because taking words off the front of a very long command one by one is slow
+  while (at < words.length && (BEFORE.test(words[at]) || words[at] === "timeout"))
+    if (words[at++] === "timeout") {
       // Its options and how long: `-k 5 60`, `-s KILL 2m`, `$LIMIT`.
-      while (/^(?:[-$]|[\d.]+[smhd]?$|(?:SIG)?[A-Z]+$)/.test(words[0] ?? "")) words.shift();
+      while (/^(?:[-$]|[\d.]+[smhd]?$|(?:SIG)?[A-Z]+$)/.test(words[at] ?? "")) at++;
     }
-  const program = words.shift();
+  const program = words[at++];
   const dirs = [];
   if (program === "git")
-    while (words[0]?.startsWith("-")) {
-      const option = words.shift();
-      const value = WITH_VALUE.test(option) ? words.shift() : undefined;
+    while (words[at]?.startsWith("-")) {
+      const option = words[at++];
+      const value = WITH_VALUE.test(option) ? words[at++] : undefined;
       if (option === "-C" && value) dirs.push(value);
     }
-  const repo = program === "gh" ? words.findIndex((w) => w === "-R" || w === "--repo") : -1;
-  if (repo >= 0) words.splice(repo, 2);
-  return { program, verb: words.shift(), args: words, dirs };
+  const rest = words.slice(at);
+  const repo = program === "gh" ? rest.findIndex((w) => w === "-R" || w === "--repo") : -1;
+  if (repo >= 0) rest.splice(repo, 2);
+  return { program, verb: rest.shift(), args: rest, dirs };
 }
 
 const publishes = ({ program, verb, args }) =>
@@ -309,10 +311,12 @@ function creditInTexts(typed, cwd, depth = 0) {
   if (!commands.some(publishes) && !writesApi(command)) return undefined;
   // Here-documents can be anyone's text: a message, or a file that is sent next.
   const documents = [];
-  const lines = command.replace(HEREDOC, (_, _quote, name, after, body) => {
-    documents.push(body);
-    return `<<${name}${after}`;
-  });
+  const lines = endsDocument(command)
+    ? command.replace(HEREDOC, (_, _quote, name, after, body) => {
+        documents.push(body);
+        return `<<${name}${after}`;
+      })
+    : command;
   const parts = lines.match(COMMAND) ?? [];
   const sent = parts.filter((c) => writesApi(c) || readCommand(c).split(/[()]/).map(parse).some(publishes));
   // Quotes this simple reading takes wrong (an apostrophe in a comment): the whole command counts.

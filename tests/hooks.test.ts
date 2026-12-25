@@ -1480,7 +1480,8 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
     ]) {
       const start = Date.now();
       expect(bash(c).status).toBe(0);
-      expect(Date.now() - start).toBeLessThan(5000);
+      // About 0.2 s here. It grew with the square of the length before, which took over 5 s on a busy machine.
+      expect(Date.now() - start).toBeLessThan(2500);
     }
   });
 

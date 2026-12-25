@@ -15,6 +15,17 @@ const FILE_ARG =
 export const writesApi = (cmd) =>
   (cmd.match(COMMAND) ?? []).some((c) => /\bgh\s+api\b/.test(c) && API_FIELDS.test(c) && !API_GET.test(c));
 
+/**
+ * Whether a here-document of the command can end: a line starts with its name. Without this look first, a pattern that
+ * searches the end of each one reads a long command again and again.
+ */
+export function endsDocument(cmd) {
+  const starts = new Set([...cmd.matchAll(/^[^\S\n]*(\w+)/gm)].map((m) => m[1]));
+  const names = new Set([...cmd.matchAll(/<<-?\s*["']?\\?(\w+)/g)].map((m) => m[1]));
+  // A pattern may also take the start of the name for the name.
+  return [...names].some((name) => [...name].some((_, i) => starts.has(name.slice(0, i + 1))));
+}
+
 /** The message files a command names, and the command without those arguments. */
 export function messageFiles(cmd) {
   const files = [];
