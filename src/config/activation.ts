@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse } from "yaml";
+import { parse, parseDocument } from "yaml";
 import { z } from "zod";
 import { RUNTIME_NAMES, TIERS } from "../runtimes/runtime.js";
 
@@ -18,14 +18,16 @@ export const ActivationSchema = z
       .object({
         /** Dollar cap for one job (one issue), passed to claude as --max-budget-usd. */
         job_max_usd: z.number().positive(),
-        /** Dollar cap for all jobs started on one calendar day (UTC). */
-        daily_max_usd: z.number().positive(),
+        /** Dollar cap for all jobs started on one calendar day (UTC); null: none. */
+        daily_max_usd: z.number().positive().nullable(),
         /** Re-runs after a crash. Budget stops and owner pauses are never retried. */
         max_retries: z.number().int().min(0).max(3),
         /** No job starts while a limit of the agent's subscription is used at or above this; 100 waits for the limit. */
         plan_max_percent: z.number().min(1).max(100).default(90),
       })
-      .refine((b) => b.job_max_usd <= b.daily_max_usd, { message: "job_max_usd exceeds daily_max_usd" }),
+      .refine((b) => b.daily_max_usd === null || b.job_max_usd <= b.daily_max_usd, {
+        message: "job_max_usd exceeds daily_max_usd",
+      }),
     levels: z.record(
       Level,
       z.object({
@@ -149,6 +151,27 @@ export type Activation = z.infer<typeof ActivationSchema>;
 
 export function loadActivation(root: string, path = "factory/activation.yml"): Activation {
   return ActivationSchema.parse(parse(readFileSync(join(root, path), "utf8")));
+}
+
+/** The caps a kickoff answer can set. */
+export const CapsSchema = z.strictObject({
+  job_max_usd: z.number().positive().optional(),
+  daily_max_usd: z.number().positive().nullable().optional(),
+  plan_max_percent: z.number().min(1).max(100).optional(),
+});
+export type Caps = z.infer<typeof CapsSchema>;
+
+/** Sets caps in the home's activation.yml, comments kept; returns those that changed. Throws when they do not fit. */
+export function setCaps(home: string, caps: Caps): string[] {
+  const file = join(home, "activation.yml");
+  const doc = parseDocument(readFileSync(file, "utf8"));
+  const now: Record<string, unknown> = ActivationSchema.parse(doc.toJS()).budgets;
+  const changed = Object.entries(caps).filter(([cap, to]) => to !== undefined && now[cap] !== to);
+  if (!changed.length) return [];
+  for (const [cap, to] of changed) doc.setIn(["budgets", cap], to);
+  ActivationSchema.parse(doc.toJS());
+  writeFileSync(file, doc.toString({ lineWidth: 0 }));
+  return changed.map(([cap]) => cap);
 }
 
 /** Roles a job type uses, with their model and effort. */

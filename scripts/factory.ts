@@ -240,7 +240,7 @@ import { simulationReport } from "../src/queue/simulate.js";
 import { localBackend, sshBackend } from "../src/workers/backend.js";
 import { containerName, workerLives, workerName, workOne } from "../src/workers/worker.js";
 import {
-  applyPolicy,
+  applyAnswer,
   loadQuestions,
   openQuestions,
   readAnswers,
@@ -1264,7 +1264,7 @@ switch (command) {
       );
       process.exit(2);
     }
-    const policy = applyPolicy(home, q, words.join(" "));
+    const policy = applyAnswer(home, q, words.join(" ")).join("; ");
     recordAnswer(home, q, words.join(" "), fromRepo ? "repository" : "session", today());
     const open = openQuestions(home, loadQuestions(home, cliFactoryDir())).map((x) => x.id);
     out({ status: open.length ? "recorded" : "complete", id, open, ...(policy ? { policy } : {}) });

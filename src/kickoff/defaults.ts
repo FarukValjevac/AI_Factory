@@ -1,8 +1,9 @@
 // An owner's answers for every project: FACTORY_OWNER_DEFAULTS="<question id>=<answer>; <question id>=<answer>"
 // answers kickoff questions, so they are not asked again in each project. A project that is already set up follows too,
 // as long as it never answered the question itself; what it changed on its own stays.
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type Activation, type Caps, loadActivation, setCaps } from "../config/activation.js";
 import {
   type DecisionClass,
   type DecisionPolicy,
@@ -11,7 +12,7 @@ import {
 } from "../decisions/policy.js";
 import { home as homePaths } from "../projects/home.js";
 import { refreshHome } from "../plugin/refresh.js";
-import { answerSource, loadQuestions, optionFor, readAnswers, recordAnswer } from "./kickoff.js";
+import { answerSource, capText, loadQuestions, optionFor, readAnswers, recordAnswer } from "./kickoff.js";
 
 /** How `kickoff.md` marks an answer that came from the owner's defaults. */
 export const OWNER_DEFAULT = "owner default";
@@ -43,10 +44,41 @@ export function parseOwnerDefaults(text = ""): { answers: Map<string, string>; i
 const classOf = (policy: DecisionPolicy | undefined, event: string) =>
   (["ask", "fyi", "never"] as const).find((c) => policy?.[c].some((e) => e.event === event));
 
+type Budgets = Activation["budgets"];
+
+/** The answers whose caps the owner's defaults have set, by question. Homes from before caps followed have none. */
+const capsFile = (home: string) => join(homePaths.state(home), "owner-caps.json");
+function capsSet(home: string): Record<string, string> {
+  const file = capsFile(home);
+  return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, string>) : {};
+}
+
+/**
+ * Sets the caps of an answer, except those the project chose itself: anything else than what the previous default set
+ * or the factory shipped. Throws when the caps do not fit together.
+ */
+function applyCaps(home: string, caps: Caps, given: Caps | undefined, shipped: (Budgets | undefined)[]) {
+  const now = loadActivation(home, "activation.yml").budgets;
+  const lines: string[] = [];
+  const notes: string[] = [];
+  const mine: Caps = {};
+  for (const cap of Object.keys(caps) as (keyof Caps)[]) {
+    if (now[cap] === caps[cap]) continue;
+    const untouched = given?.[cap] !== undefined ? [given[cap]] : shipped.map((b) => b?.[cap]);
+    if (untouched.includes(now[cap])) {
+      Object.assign(mine, { [cap]: caps[cap] });
+      lines.push(`activation.yml: ${capText(caps, cap)}`);
+    } else
+      notes.push(`activation.yml: ${cap} stays ${now[cap] ?? "without a cap"}, the project's own choice`);
+  }
+  setCaps(home, mine);
+  return { lines, notes };
+}
+
 /**
  * Answers the open questions the owner has a default for. An event moves only from the class it was shipped with (or
  * the one the previous default gave it): anything else is the project's own choice. `shipped`: the decision policies
- * the home was given, the last one first.
+ * the home was given, the last one first; `budgets`: the caps it was given, likewise.
  */
 export function applyOwnerDefaults(
   source: string,
@@ -54,6 +86,7 @@ export function applyOwnerDefaults(
   text: string | undefined,
   shipped: (DecisionPolicy | undefined)[],
   day: string,
+  budgets: (Budgets | undefined)[] = [],
 ): Followed {
   const { answers, ignored } = parseOwnerDefaults(text);
   const result: Followed = { updated: [], notes: ignored };
@@ -67,13 +100,37 @@ export function applyOwnerDefaults(
       continue;
     }
     const before = known.get(id);
-    if (before === answer || (before && answerSource(home, id) !== OWNER_DEFAULT)) continue;
+    if (before && answerSource(home, id) !== OWNER_DEFAULT) continue;
     const lines: string[] = [];
+    const optionsOf = (text: string) =>
+      [q, ...loadQuestions(source).filter((x) => x.id === id)].map((x) => optionFor(x, text));
+    // Also for an answer recorded before answers had caps.
+    const caps = optionsOf(answer).find((o) => o?.budgets)?.budgets;
+    const set = capsSet(home);
+    if (caps && set[id] !== answer) {
+      const given = set[id] ? optionsOf(set[id]).find((o) => o?.budgets)?.budgets : undefined;
+      try {
+        const r = applyCaps(home, caps, given, budgets);
+        lines.push(...r.lines);
+        result.notes.push(...r.notes);
+        mkdirSync(homePaths.state(home), { recursive: true });
+        writeFileSync(capsFile(home), JSON.stringify({ ...set, [id]: answer }) + "\n");
+      } catch (e) {
+        result.notes.push(
+          `activation.yml unchanged by "${id}" from FACTORY_OWNER_DEFAULTS: ${(e as Error).message.replace(/\s+/g, " ").slice(0, 200)}`,
+        );
+      }
+    }
+    if (before === answer) {
+      result.updated.push(...lines);
+      continue;
+    }
+    if (!caps && q.options.some((o) => o.budgets))
+      result.notes.push(
+        `activation.yml unchanged: "${answer}" is none of the options of "${id}" (${q.options.map((o) => o.label).join(" | ")})`,
+      );
     // A home with its own copy of the questions from before options had a policy: the shipped option's counts.
-    const policyOf = (text: string) =>
-      [q, ...loadQuestions(source).filter((x) => x.id === id)]
-        .map((x) => optionFor(x, text)?.policy)
-        .find(Boolean);
+    const policyOf = (text: string) => optionsOf(text).find((o) => o?.policy)?.policy;
     const policy = policyOf(answer);
     if (policy) {
       const now = loadDecisionPolicy(home, "decisions.yml");
@@ -114,17 +171,23 @@ export function followDefaults(
 ): Followed {
   // refreshHome replaces what the home was last given, so that is read first.
   const last = join(homePaths.state(home), "defaults");
-  const load = (dir: string) => {
+  const load = <T>(read: () => T): T | undefined => {
     try {
-      return existsSync(join(dir, "decisions.yml")) ? loadDecisionPolicy(dir, "decisions.yml") : undefined;
+      return read();
     } catch {
-      return undefined;
+      return undefined; // not there, or from another version
     }
   };
-  const given = load(last);
+  const policy = (dir: string) => load(() => loadDecisionPolicy(dir, "decisions.yml"));
+  const caps = (dir: string) => load(() => loadActivation(dir, "activation.yml").budgets);
+  const given = policy(last);
+  const givenCaps = caps(last);
   const updated = refreshHome(source, home);
   try {
-    const own = applyOwnerDefaults(source, home, ownerDefaults, [given, load(source)], day);
+    const own = applyOwnerDefaults(source, home, ownerDefaults, [given, policy(source)], day, [
+      givenCaps,
+      caps(source),
+    ]);
     return { updated: [...updated, ...own.updated], notes: own.notes };
   } catch (e) {
     // A file of the home that does not load: the command that needs it says what is wrong with it.
