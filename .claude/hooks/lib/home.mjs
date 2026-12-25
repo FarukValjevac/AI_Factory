@@ -90,7 +90,7 @@ export function isInside(dir, path) {
 }
 
 /** The nearest existing folder of a path (a file may not exist yet). */
-function existingDir(p) {
+export function existingDir(p) {
   let d = resolve(p);
   while (!existsSync(d) && dirname(d) !== d) d = dirname(d);
   return d;

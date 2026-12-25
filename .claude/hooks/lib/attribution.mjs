@@ -3,9 +3,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { expandVariables, QUOTE, readCommand } from "./command.mjs";
-import { isInside } from "./home.mjs";
+import { existingDir, isInside } from "./home.mjs";
 import { COMMAND, messageFiles, readMessageFile, unreadable, writesApi } from "./message.mjs";
 
 /** A text that only talks about Claude or Claude Code matches none of these. In a JSON file line ends are `\n`. */
@@ -35,8 +35,19 @@ const HOLDS_SHELL = new RegExp(String.raw`\b${SHELL}`);
 const RUNS_TEXT = /^(?:\S*\/)?(?:(?:ba|z|da)?sh|eval|ssh|xargs)$/;
 /** Programs that only print, store or look for the words they get. */
 const ONLY_WORDS = /^(?:echo|printf|cat|tee|e?grep|rg)$/;
-/** A folder that was not read in full: a variable, `$(…)`, a pattern, or a name with spaces. */
-const UNCLEAR = /[$*?[]|\btext\b/;
+/**
+ * What makes a command not plain: a bracket or variable, a list in the background, a `claude/…` name, another repository
+ * than the folder's, a `cd` in a pipe or after `||`, a word that hides or repeats commands, and `-` for "the one before".
+ */
+const NOT_PLAIN = new RegExp(
+  [
+    String.raw`[$(){}\x60]|(?<!&)&(?!&)|(?<!\.)claude/|GIT_DIR|--git-dir`,
+    String.raw`\|\s*[^;&|\n]*\bcd\b|\bcd\b[^;&|\n]*\|`,
+    String.raw`(?:^|[\s;&|])(?:case|if|for|while|until|select|function|pushd|popd|eval|builtin|command|source|-)(?=[\s;&|]|$)`,
+  ].join("|"),
+);
+/** A folder as it is written, so not `text`: a name with spaces. */
+const LITERAL = /^(?!-|.*\btext\b)(?:~\/)?[\w./@+:,=%-]+$/;
 /** Shells inside shells are read this deep; each level is read again with the one around it. */
 const MAX_DEPTH = 6;
 class TooDeep extends Error {}
@@ -80,8 +91,8 @@ const publishes = ({ program, verb, args }) =>
   (program === "gh" && GH_TEXTS.test(`${verb} ${args.find((a) => !a.startsWith("-"))}`));
 
 /**
- * The parts between separators as commands, each with the `brackets` before it. A command goes on after its `$(…)`
- * (`gh pr create --body "$(cat f)" --head x`), so that part counts twice: as its words and, as it may hold more, alone.
+ * The parts between separators as commands. A command goes on after its `$(…)` (`gh pr create --body "$(cat f)" --head x`),
+ * so that part counts twice: as its words and, as it may hold more, alone.
  */
 function joined(written, separators) {
   const whole = [...written];
@@ -95,13 +106,17 @@ function joined(written, separators) {
     if (current !== undefined) whole[current] = whole[current].replace(/[<>]$/, "$") + part;
     current = /[$<>]$/.test(part) ? (current ?? i) : undefined;
   });
-  return whole.map((command, i) => ({ ...parse(command), brackets: separators[i].replace(/[^()]/g, "") }));
+  return whole.map(parse);
 }
+
+/** The command as a shell reads it, with its own variables filled in and without `2>&1` and the like. */
+const readShell = (typed, quotes) =>
+  expandVariables(readCommand(typed, "command", quotes)).replace(/\d*[<>]&\d*-?|&>{1,2}/g, " ");
 
 /** The simple commands of a command, in order, each with what it gives another shell to run (`nested`). */
 function commandsIn(typed) {
   const quotes = [];
-  const read = expandVariables(readCommand(typed, "command", quotes)).replace(/\d*[<>]&\d*-?|&>{1,2}/g, " ");
+  const read = readShell(typed, quotes);
   const written = read.split(/[;&|\n()]+/);
   const separators = ["", ...(read.match(/[;&|\n()]+/g) ?? [])];
   const commands = joined(written, separators);
@@ -118,6 +133,20 @@ function commandsIn(typed) {
     const nested = given.filter((n) => n === direct || HOLDS_SHELL.test(quotes[n])).map((n) => quotes[n]);
     return { ...c, nested };
   });
+}
+
+/** Whether it is certain in which folder each part runs: literal folders and nothing of NOT_PLAIN, nested shells too. */
+function isPlain(typed, depth = 0) {
+  if (depth > MAX_DEPTH) throw new TooDeep();
+  return (
+    !NOT_PLAIN.test(readShell(typed).replace(/["']/g, "")) &&
+    commandsIn(typed).every(
+      ({ program, verb, dirs, nested }) =>
+        program !== "." &&
+        (program === "cd" ? [verb ?? ""] : dirs).every((d) => LITERAL.test(d)) &&
+        nested.every((text) => isPlain(text, depth + 1)),
+    )
+  );
 }
 
 const git = (dir, ...args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
@@ -151,88 +180,58 @@ const currentBranch = (dir) => {
 };
 const isBranch = (dir, name) =>
   git(dir, "show-ref", "--verify", "--quiet", `refs/heads/${name}`).status === 0 ||
-  // Not here yet: from the remote, or in a worktree that this command adds.
+  // Not here yet: from the remote.
   (isClaude(name) && !existsSync(resolve(dir, name)));
 
 /**
- * The `claude/…` branch a command creates or pushes. Follows `cd`, `git -C`, nested shells, and a switch, rename or new
- * worktree before it. `cwd`: the session's folder. `start`: where the commands start: the folders it may be (`dirs`),
- * whether that is certain (`sure`) and the place before (`previous`). `known`: the branch per folder as far as the
- * commands before changed it (`on`), and the `claude/…` branches they went to (`names`). Where the folder or the branch
- * is not certain, the session's own branch and `names` count.
+ * The `claude/…` branch a command creates or pushes. Follows `cd`, `git -C`, nested shells, and a switch or rename
+ * before it. The folder of a worktree that the command adds only counts in a `plain` command; in any other, the
+ * session's own branch and the `claude/…` branches it went to (`names`) count from then on (`adds`). `cwd`: the session's
+ * folder. `here`: the folders the commands may run in. `on`: the branch per folder, as far as the commands changed it.
  */
-function claudeBranch(
-  commands,
-  cwd,
-  depth = 0,
-  start = { dirs: [cwd], sure: true },
-  known = { on: new Map(), names: new Set() },
-) {
+function claudeBranch(commands, known, here = [known.cwd], depth = 0) {
   if (depth > MAX_DEPTH) throw new TooDeep();
-  const { on, names } = known;
-  /** The worktree a command before this one adds, when `dir` is in it. */
-  const added = (dir) => [...on.keys()].find((f) => !existsSync(f) && isInside(f, dir));
+  const { cwd, plain, on, names, worktrees } = known;
+  const added = (dir) => [...worktrees].find((w) => isInside(w, dir));
   const atHome = (path) => path.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir());
-  /** Where `cd word` leads. */
-  const go = (from, word) => {
-    if (/^(?:-|\$OLDPWD|\$\{OLDPWD\})$/.test(word) && from.previous)
-      return { ...from.previous, previous: from };
-    const path = atHome(word).replace(/^\$(?:PWD|\{PWD\})(?=\/|$)/, ".");
-    const dirs = UNCLEAR.test(path)
-      ? []
-      : from.dirs.map((d) => resolve(d, path)).filter((d) => existsSync(d) || added(d));
-    return dirs.length
-      ? { dirs, sure: from.sure || isAbsolute(path), previous: from }
-      : {
-          dirs: [...new Set([...from.dirs, ...(from.previous?.dirs ?? []), cwd])],
-          sure: false,
-          previous: from,
-        };
+  /** Where `cd path` leads; it stays where it is when that folder does not exist. */
+  const go = (dir, path) => {
+    const to = resolve(dir, atHome(path).replace(/^\$(?:PWD|\{PWD\})(?=\/|$)/, "."));
+    if (existsSync(to) || added(to)) return to;
+    return added(dir) ? existingDir(to) : dir;
   };
-  const current = (dir) => {
+  const current = (written) => {
+    const dir = added(written) ?? written;
     if (!on.has(dir)) {
-      const worktree = added(dir);
-      if (worktree) return on.get(worktree);
       const branch = currentBranch(dir);
-      // No repository: the folder was read wrong.
-      if (branch === undefined) return [dir === cwd ? undefined : current(cwd), ...names].find(isClaude);
+      // No repository: left in a subshell, or the folder was read wrong. The session's own branch counts.
+      if (branch === undefined) return dir === cwd ? undefined : current(cwd);
       on.set(dir, branch);
     }
     return on.get(dir);
   };
+  const change = (dir, branch) => on.set(added(dir) ?? dir, branch);
   /** The branch after a switch to one that only the shell knows. */
   const guess = (dir) => [current(dir), currentBranch(dir), ...names].find(isClaude) ?? current(dir);
-  const pushedFrom = ({ dirs, sure }) =>
-    [...dirs.map(current), ...(sure ? [] : [current(cwd), ...names])].find(isClaude);
+  const pushedFrom = (dirs) =>
+    [...dirs.map(current), ...(known.adds && !plain ? [current(cwd), ...names] : [])].find(isClaude);
 
-  let here = start;
-  let outer;
-  const around = []; // where each open bracket started
   for (const command of commands) {
-    const { program, verb, args, dirs, nested, brackets } = command;
-    for (const bracket of brackets) {
-      if (bracket === "(") {
-        around.push(here);
-        outer = here;
-        continue;
-      }
-      // Back to where the bracket started, unless this one only ends a pattern of `case`: both count.
-      outer = around.pop() ?? outer;
-      if (outer && outer !== here)
-        here = { ...outer, dirs: [...new Set([...here.dirs, ...outer.dirs])], sure: here.sure && outer.sure };
-    }
+    const { program, verb, args, dirs, nested } = command;
     for (const text of nested) {
-      const inner = claudeBranch(commandsIn(text), cwd, depth + 1, here, known);
+      // Where it is not certain that the shell runs in `here`, its switches change nothing for the commands after it.
+      const [inside, start] = plain ? [known, here] : [{ ...known, on: new Map(on) }, [...here, cwd]];
+      const inner = claudeBranch(commandsIn(text), inside, [...new Set(start)], depth + 1);
       if (inner) return inner;
     }
-    if (program === "cd") here = go(here, [verb, ...args].find((w) => w && !/^-./.test(w)) ?? "~");
+    if (program === "cd" && verb) here = here.map((dir) => go(dir, verb));
     if (program === "gh") {
       const sent = branchesSent(command).map((name) => branchName(name.replace(/^[^:]*:/, ""))); // `owner:branch`
       const found = sent.find(isClaude);
       if (found) return found;
     }
     if (program !== "git") continue;
-    const at = dirs.reduce(go, here);
+    const at = here.map((dir) => dirs.reduce((d, next) => resolve(d, atHome(next)), dir));
     const named = args.filter((a) => !a.startsWith("-"));
     if (["checkout", "switch", "worktree"].includes(verb)) {
       const created = createdBy(command);
@@ -242,32 +241,30 @@ function claudeBranch(
         const [path, from] = args.filter(
           (a, i) => i && !a.startsWith("-") && !/^(?:-[bB]|--reason)$/.test(args[i - 1]),
         );
+        known.adds = true;
         if (!created && isClaude(from)) names.add(from);
-        if (!path || UNCLEAR.test(atHome(path))) continue;
-        for (const dir of at.dirs) {
-          const worktree = resolve(dir, atHome(path));
-          // Without a name git takes the folder's.
-          const branch = created ?? (from?.includes("$") ? guess(dir) : from) ?? basename(path);
-          if (!existsSync(worktree)) on.set(worktree, branch);
+        const worktree = path && resolve(at[0], atHome(path));
+        if (plain && LITERAL.test(path) && !existsSync(worktree)) {
+          worktrees.add(worktree);
+          on.set(worktree, created ?? from ?? basename(path)); // without a name git takes the folder's
         }
         continue;
       }
       const only = named.length === 1 && !args.includes("--") ? named[0] : undefined;
       const to = created ?? (args.includes("-") ? "-" : only);
-      for (const dir of to ? at.dirs : [])
-        if (created) on.set(dir, to);
-        else if (/^-$|\$|^@\{/.test(to)) on.set(dir, guess(dir));
-        else if (isBranch(dir, to)) {
-          on.set(dir, to);
-          if (isClaude(to)) names.add(to);
-        }
+      for (const dir of to ? at : []) {
+        const branch = !created && /^-$|\$|^@\{/.test(to) ? guess(dir) : to;
+        if (!created && branch === to && !isBranch(dir, to)) continue;
+        change(dir, branch);
+        if (isClaude(branch)) names.add(branch);
+      }
     } else if (verb === "branch") {
       if (args.some((a) => /^(?:-[mMcC]|--move|--copy)$/.test(a))) {
         const to = named[named.length - 1];
         if (isClaude(to)) return to;
         const moves = args.some((a) => /^(?:-[mM]|--move)$/.test(a));
-        for (const dir of moves ? at.dirs : [])
-          if (named.length === 1 || named[0] === current(dir)) on.set(dir, to);
+        for (const dir of moves ? at : [])
+          if (named.length === 1 || named[0] === current(dir)) change(dir, to);
       } else if (!args.some((a) => /^(?:-[dDlarv]+|--(?:delete|list|all|remotes|contains|merged))/.test(a)))
         if (isClaude(named[0])) return named[0];
     } else if (verb === "push" && !args.some((a) => a === "-d" || a === "--delete")) {
@@ -288,7 +285,8 @@ function claudeBranch(
 /** Why this command may not run; undefined when it credits nobody. A text it cannot read counts as a reason. */
 export function creditIn(typed, cwd) {
   try {
-    const branch = claudeBranch(commandsIn(typed), cwd);
+    const known = { cwd, plain: isPlain(typed), on: new Map(), names: new Set(), worktrees: new Set() };
+    const branch = claudeBranch(commandsIn(typed), known);
     return branch ? `this command creates or pushes the branch ${branch}` : creditInTexts(typed, cwd);
   } catch (error) {
     if (!(error instanceof TooDeep)) throw error;

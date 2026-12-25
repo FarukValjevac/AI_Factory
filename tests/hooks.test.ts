@@ -1378,13 +1378,24 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
       `${add} && cd ${w} && git -C "$REPO" push`,
       `${add} && (cd ${w} && (npm ci)) && git push`,
       `${add} && cd ${w} && cd "$(git rev-parse --show-toplevel)/.." && git push`,
+      `${add} && cd ${w} && npm run dev &\ngit push`,
+      `${add} && cd ${w} && npm ci && pushd ${onClaude} && git push`,
+      `${add} && cd ${w} && npm ci && eval "cd -" && git push`,
+      `${add} && cd ${w} && npm ci && builtin cd - && git push`,
+      `${add} && case $a in b) cd ${w};; esac; git push`,
+      `${add} && cd ${w} | cat; git push`,
+      `true || cd ${w}; ${add}; true || cd ${w}; git push`,
+      `${add} && cd ${w} && git --git-dir=${onClaude}/.git push`,
+      `git worktree add -b 4-totals ${onClaude}/new/w && cd ${onClaude}/new/w && cd .. && git push`,
+      `git worktree add ${w} -bclaude/other && cd ${w} && git push`,
+      `(cd ${project} && ls); bash -c 'git push'`,
     ])("refuses the session's own branch: %s", (c) => {
       expect(bash(c, onClaude).status).toBe(2);
     });
     it.each([
-      `${add} && (cd ${w} && git push -u origin HEAD)`,
-      `${add} && cd ${w} && msg="$(git log -1)" && git push`,
-      `${add} && cd ${w} && cd src && cd - && git push`,
+      `git worktree add -b 4-x ${w} origin/main && cd ${w} && git push -u origin 4-x`,
+      `${add} 2>&1 | tail -1\ncd ${w}\nnpm ci 2>&1 | tail -5; git commit -m "fix: totals (all)" && git push`,
+      `${add} && cd ${w}/src && cd .. && git push -u origin HEAD`,
     ])("allows a push that stays in the worktree: %s", (c) => {
       expect(bash(c, onClaude).status).toBe(0);
     });
