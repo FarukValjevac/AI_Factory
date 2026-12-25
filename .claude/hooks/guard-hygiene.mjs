@@ -14,7 +14,14 @@ import { homedir } from "node:os";
 import { creditIn } from "./lib/attribution.mjs";
 import { expandVariables } from "./lib/command.mjs";
 import { guardsApply, homesBase, isFactoryRepo, isInside, projectRoot } from "./lib/home.mjs";
-import { COMMAND, messageFiles, readMessageFile, unreadable, writesApi } from "./lib/message.mjs";
+import {
+  COMMAND,
+  endsDocument,
+  messageFiles,
+  readMessageFile,
+  unreadable,
+  writesApi,
+} from "./lib/message.mjs";
 import { noteTrouble } from "./lib/note.mjs";
 
 /** Words that reveal the factory in commit messages, branch names, PRs and issues. */
@@ -89,9 +96,8 @@ function checkNote(path, text) {
 const tool = input.tool_name;
 if (tool === "Bash") {
   const cmd = expandVariables(String(input.tool_input?.command ?? ""));
-  for (const [, before, , , after, body] of cmd.matchAll(
-    /^(.*)<<-?\s*(["']?)(\w+)\2([^\n]*)\n([\s\S]*?)\n\s*\3(?=\n|$)/gm,
-  ))
+  const documents = /^(.*)<<-?\s*(["']?)(\w+)\2([^\n]*)\n([\s\S]*?)\n\s*\3(?=\n|$)/gm;
+  for (const [, before, , , after, body] of endsDocument(cmd) ? cmd.matchAll(documents) : [])
     checkNote(/>\s*["']?([^\s"'<>]+\.md)/.exec(before + after)?.[1] ?? "", body);
   if (process.env.FACTORY_ATTRIBUTION?.trim().toLowerCase() === "off") {
     const credit = creditIn(String(input.tool_input?.command ?? ""), cwd);

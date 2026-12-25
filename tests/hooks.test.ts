@@ -1474,13 +1474,16 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
       `git -C '{${parts}}' push`,
       `git ${'-c k="v" '.repeat(40)}status`,
       `git commit -m '${"co-authored-by: ".repeat(9000)}'`,
-      `git commit -m '${"<<EOF\n".repeat(9000)}'`,
+      `git commit -m '${"<<EOF\n".repeat(20000)}'`,
+      `git commit -m '\nEOF\n${"cat <<EOF\n".repeat(20000)}'`,
+      `git commit -m 'x${"\r".repeat(100_000)}'`,
       `git commit -m '${"generated with claude ".repeat(6000)}'`,
       `git ${"-c a=b ".repeat(20000)}`,
     ]) {
       const start = Date.now();
       expect(bash(c).status).toBe(0);
-      expect(Date.now() - start).toBeLessThan(5000);
+      // Under 0.5 s here; time that grows with the square of the length takes over 5 s.
+      expect(Date.now() - start).toBeLessThan(2500);
     }
   });
 
