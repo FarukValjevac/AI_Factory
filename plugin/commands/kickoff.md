@@ -9,7 +9,7 @@ These kickoff questions are still open (JSON from `factory kickoff --list`):
 
 !`node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" kickoff --list`
 
-If the status is `complete` and `audit` is not `pending`, say so and stop. If the status is `complete` and `audit` is `pending`, go to the audit step at the end. Otherwise ask the owner every open question, four per AskUserQuestion call, in the order given: the question's title and context as the question, its options as the choices with the `recommended` one first and marked "(Recommended)". Do not answer any question yourself and do not skip one. Record each answer, the owner's own words when they typed one, with:
+If the status is `complete` and `audit` is not `pending`, say so and stop. If the status is `complete` and `audit` is `pending`, go to the audit step at the end. Otherwise, when the repository already has code, first read there what it shows about the open questions with `"from_repo": true`, and record each evident answer with `kickoff-answer <id> --from-repo "<answer>"` (the command below); leave out what you would have to guess, and tell the owner what you recorded. Ask the owner every question that is still open, four per AskUserQuestion call, in the order given: the question's title and context as the question, its options as the choices with the `recommended` one first and marked "(Recommended)". Do not answer any of these yourself and do not skip one. Record each answer, the owner's own words when they typed one, with:
 
 `node "${CLAUDE_PLUGIN_ROOT}/factory/bin/factory.mjs" kickoff-answer <id> "<answer>"`
 
