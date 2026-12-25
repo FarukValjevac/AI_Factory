@@ -98,7 +98,11 @@ export interface JobDeps {
   /** Limits of the agent's subscription at or above `max` percent that this job would hit; none when unreadable. */
   planLimits?: (max: number) => UsageLevel[];
   /** The job may wait for a usage limit to reset (waiting.ts); absent where nothing can start it again. */
-  waits?: { options: string[] };
+  waits?: {
+    options: string[];
+    /** The queue's job this is: its worker starts it again. */
+    queue?: number;
+  };
   /** Docker, to remove the compose projects job helpers leave in worktrees; absent: no cleanup. */
   docker?: DockerDeps;
   /** The checkout's git state after the run, for a warning; undefined when it cannot be read. */
@@ -378,8 +382,15 @@ export function runJob(
       issue: issue.number,
       root,
       options: deps.waits?.options,
-      ...(before?.pid ? { pid: before.pid, seen: deps.now().toISOString() } : {}),
-      ...job,
+      ...(deps.waits?.queue !== undefined
+        ? { queue: deps.waits.queue }
+        : before?.pid
+          ? { pid: before.pid, seen: deps.now().toISOString() }
+          : {}),
+      started: job.started,
+      attempts: job.attempts,
+      spentUsd: job.spentUsd,
+      guesses: job.guesses,
       until: until.toISOString(),
     });
 

@@ -12,9 +12,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { PINNED_DIR, pinGuards } from "../jobs/pin.js";
-import { localBackend, runInContainer } from "./backend.js";
+import { localBackend, removeContainer, startContainer, waitForContainer } from "./backend.js";
 import { jobSpec } from "./worker.js";
 
 /** World-writable, so only the read-only mount can stop the job (the container user differs from the host's). */
@@ -51,11 +51,10 @@ describe.skipIf(process.env.RUNNER_IMAGE_TEST !== "1")("guards in the runner con
       { id: 1, project: "app", repo: "me/app", issue: 1, priority: 0, enqueued_at: "" },
       { home, guards, policy: ["decisions.yml"] },
     );
-    const r = runInContainer(localBackend(), {
-      ...spec,
-      name: `guards-it-${process.pid}`,
-      command: ["bash", "-c", ATTACK],
-    });
+    const name = `guards-it-${process.pid}`;
+    onTestFinished(() => removeContainer(localBackend(), name));
+    startContainer(localBackend(), { ...spec, name, command: ["bash", "-c", ATTACK] });
+    const r = waitForContainer(localBackend(), name);
     expect(r.logs).not.toContain("WROTE");
     expect(r.logs.match(/REFUSED/g)).toHaveLength(5);
     expect(r.logs).toContain("HOME WRITABLE");
