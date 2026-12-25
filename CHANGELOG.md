@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.2](https://github.com/FarukValjevac/AI_Factory/compare/v1.6.1...v1.6.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* the budget answer of the kickoff sets the caps ([#582](https://github.com/FarukValjevac/AI_Factory/issues/582)) ([2b93b0b](https://github.com/FarukValjevac/AI_Factory/commit/2b93b0b391876114245af20af05a2b79d6966942))
+
 ## [1.6.1](https://github.com/FarukValjevac/AI_Factory/compare/v1.6.0...v1.6.1) (2026-12-25)
 
 
