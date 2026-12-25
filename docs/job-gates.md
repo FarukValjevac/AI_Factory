@@ -19,10 +19,23 @@ Merges only when nothing is missing, else says what is (`--dry-run` only asks):
 
 - open, no draft, no conflict
 - every check on its latest commit finished and none failed, runs started by hand included. No CI at all counts as missing; only for a pull request into a job's own branch the green gate at the same commit is enough
-- an approving review of exactly this change. Merging the base branch in keeps the review valid, any other change does not. Tasks of light depth need none
+- an approving review of exactly this change. Merging the base branch in keeps the review valid, any other change does not. Tasks of light depth need none. After the second review the Lead may confirm the last fixes instead (below)
 - the owner's yes in the decision log, where `decisions.yml` asks for `merge_to_main`
 - nothing that branch protection still blocks, also for an administrator, and not behind the base where protection asks for that
 - not a headless job merging into the default branch
+
+## At most two full reviews
+
+The first two reviews find nearly all serious problems, so a third one is the exception. When no blocker is open after the second review and the design stays, the implementer fixes what is left, each with a test that fails without the fix. The Lead checks the fixes and writes `confirm-<task>.md` in the job's folder:
+
+```markdown
+Commit: `<sha of the branch head>`
+
+| Finding | Fix | Test |
+| ------- | --- | ---- |
+```
+
+`factory merge` takes it instead of a third review only when the review file says round 2 or later, no blocker in it is open, the commit holds the change as it is now, and there are at least as many rows as open majors, each with a test. It cannot see whether the design changed: that is the Lead's call, and then a third review is due.
 
 ## Typed by hand
 

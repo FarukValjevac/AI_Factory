@@ -1625,6 +1625,8 @@ switch (command) {
               .filter((f) => /^review.*\.md$/.test(f))
               .map((f) => readFileSync(join(notes, f), "utf8"))
           : [],
+      taskReview: read(`review-${values.task}.md`),
+      confirmation: read(`confirm-${values.task}.md`),
       reviewedNow: (commit) => {
         const seen = patch(commit);
         return seen !== undefined && seen !== "" && seen === patch(view.headRefOid);

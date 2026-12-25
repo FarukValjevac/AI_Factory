@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadDecisionPolicy, setEventClasses } from "../decisions/policy.js";
 import type { KickoffQuestion } from "../kickoff/kickoff.js";
-import { attributionOff, setupSteps, workingRules } from "./rules.js";
+import { attributionOff, helpersCanNest, setupSteps, workingRules } from "./rules.js";
 
 const shipped = loadDecisionPolicy("factory", "decisions.yml");
 const question = (id: string, from_repo?: boolean) => ({ id, from_repo }) as KickoffQuestion;
@@ -44,6 +44,18 @@ describe("workingRules", () => {
       expect(workingRules(policy, false)).toContain(
         "One session at a time works on this project. When another session does, tell the owner and start nothing.",
       );
+  });
+
+  it("gives each issue a fresh conversation: a helper where helpers can nest, else a new thread", () => {
+    const nested = workingRules(shipped, false, true);
+    expect(nested).toContain("start one `factory:lead` helper per issue");
+    expect(nested).not.toContain("new thread");
+    const flat = workingRules(shipped, false, false);
+    expect(flat).toContain("ask the coordinator for a new thread");
+    expect(flat).not.toContain("factory:lead");
+    expect(helpersCanNest({})).toBe(true);
+    expect(helpersCanNest({ CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "2" })).toBe(true);
+    expect(helpersCanNest({ CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "1" })).toBe(false);
   });
 
   it("carries the attribution rule only when it is switched off", () => {

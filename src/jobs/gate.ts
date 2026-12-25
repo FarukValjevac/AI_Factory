@@ -149,6 +149,51 @@ export function readReview(text: string): { approved: boolean; commit?: string }
   };
 }
 
+/** The cells of every table row, without the line under the header. */
+const tableRows = (text: string) =>
+  text
+    .split("\n")
+    .filter((l) => /^\s*\|/.test(l) && !/^[\s|:-]+$/.test(l))
+    .map((l) =>
+      l
+        .trim()
+        .replace(/^\||\|$/g, "")
+        .split(/(?<!\\)\|/)
+        .map((c) => c.trim()),
+    );
+
+/**
+ * What speaks against taking the Lead's confirm-<task>.md in place of a third review; empty means it counts.
+ * `review`: the task's review file, which the second round updated.
+ */
+export function confirmationGaps(
+  review: string | undefined,
+  confirmation: string,
+  isThisChange: (commit: string) => boolean,
+): string[] {
+  if (!(Number(/^\W*Round:\W*(\d+)/m.exec(review ?? "")?.[1]) >= 2))
+    return ["fixes are confirmed without a review only after the second round"];
+  // In any cell: a reviewer who numbers the findings puts the severity in the second column.
+  const open = (severity: string) =>
+    tableRows(review!).filter(
+      (r) =>
+        r.some((c) => new RegExp(`^\\W*${severity}s?\\b(?! */)`, "i").test(c)) &&
+        !/^\W*fixed\b/i.test(r.at(-1)!),
+    ).length;
+  if (open("blocker")) return ["a blocker was open after the last review: it needs another review"];
+  if (!readReview(review!).approved && !open("major"))
+    return ["the last review asks for changes but its table shows no open major: it needs another review"];
+  const { commit } = readReview(confirmation);
+  if (!commit || !isThisChange(commit))
+    return ["the confirmation of the fixes does not name a commit with the change as it is now"];
+  const rows = tableRows(confirmation).filter((r) => !/^\W*finding\b/i.test(r[0]!));
+  if (!rows.length || rows.length < open("major"))
+    return ["the confirmation does not list a fix for every open major finding"];
+  return rows.some((r) => r.length < 3 || !/\w/.test(r.at(-1)!) || /^\W*(none|no|n\/a)\W*$/i.test(r.at(-1)!))
+    ? ["the confirmation names no test for one of the fixes"]
+    : [];
+}
+
 /** Did the owner choose to merge this pull request, in the home's decision log? */
 export function ownerApprovedMerge(logDir: string, pr: number): boolean {
   if (!existsSync(logDir)) return false;
@@ -173,6 +218,9 @@ export interface MergeFacts {
   depth?: Depth;
   /** Every review file of the job. */
   reviews: string[];
+  /** The task's own review file and the Lead's confirm-<task>.md, for fixes after the second review. */
+  taskReview?: string;
+  confirmation?: string;
   /** Is the change the reviewer saw the change this pull request makes now? */
   reviewedNow: (commit: string) => boolean;
   /** The task's gate result; it counts only for task branches, where CI may not run. */
@@ -202,6 +250,8 @@ export function mergeBlockers(f: MergeFacts): string[] {
     // Later rounds are separate files, so the commit a review names decides which of them count.
     const now = f.reviews.map(readReview).filter((r) => r.commit && f.reviewedNow(r.commit));
     if (!f.reviews.length) out.push("there is no review");
+    else if (!now.length && f.confirmation !== undefined)
+      out.push(...confirmationGaps(f.taskReview, f.confirmation, f.reviewedNow));
     else if (!now.length) out.push("no review names a commit with the change as it is now");
     else if (!now.every((r) => r.approved)) out.push("the review does not approve it");
   }
