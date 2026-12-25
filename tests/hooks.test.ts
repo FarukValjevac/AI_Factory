@@ -1431,6 +1431,156 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
     });
   });
 
+  describe("a push of every branch", () => {
+    const onClaude = repoOn("claude/totals");
+    const w = join(mkdtempSync(join(tmpdir(), "worktrees-")), "w");
+    const every = ["git push --all", "git push --branches origin", "git push --mirror origin"];
+    it.each(every)("counts the session's branch, also from a new worktree: %s", (push) => {
+      for (const c of [
+        push,
+        `git worktree add -b 4-x ${w} && cd ${w} && ${push}`,
+        `git worktree add -b 4-x ${w} && git -C ${w} ${push.slice(4)}`,
+        `git switch -c 4-x && ${push}`,
+      ])
+        expect([c, bash(c, onClaude).status]).toEqual([c, 2]);
+    });
+    it.each(every)("counts a claude/ branch the command adds a worktree on: %s", (push) => {
+      expect(bash(`git worktree add ${w} claude/totals; ${push}`).status).toBe(2);
+    });
+    it.each(every)("allows it when no claude/ branch is known: %s", (push) => {
+      for (const c of [push, `git worktree add -b 4-x ${w} && cd ${w} && ${push}`])
+        expect([c, bash(c).status]).toEqual([c, 0]);
+      expect(bash(`git branch -m 4-x && ${push}`, onClaude).status).toBe(0);
+    });
+    it.each(every)("leaves another repository's branches to it: %s", (push) => {
+      for (const c of [`cd ${project} && ${push}`, `git -C ${project} ${push.slice(4)}`])
+        expect([c, bash(c, onClaude).status]).toEqual([c, 0]);
+    });
+  });
+
+  describe("a here-document that a shell reads as its script", () => {
+    const onClaude = repoOn("claude/totals");
+    const script = (start: string, text: string) => `${start} <<'E'\n${text}\nE`;
+    const push = "git push origin claude/totals";
+    it.each([
+      script("bash", push),
+      script("sh", `npm ci\n${push}`),
+      script("/bin/bash -euo pipefail", push),
+      script("bash -s -- one two", push),
+      script('bash -s "$(pwd)"', push),
+      script("sudo bash", push),
+      script("sudo -u me bash", push),
+      script("env -i A=b bash", push),
+      `bash <<-E 2>&1 | tail -1\n\t${push}\n\tE`,
+      `bash -c "bash <<'E'\n${push}\nE\n"`,
+      script("bash", `cd ${onClaude} && git push`),
+      script(`cd ${onClaude} && bash`, "git push"),
+      script("bash", `git commit -m "fix: totals\n\nCo-Authored-By: Claude <noreply@anthropic.com>"`),
+      script("bash", `git commit -F - <<'M'\nfix: totals\n\n${footer}\nM`),
+    ])("reads it like a nested shell: %s", (c) => {
+      expect(bash(c).status).toBe(2);
+    });
+    it.each([
+      script("cat", push),
+      script("cat > /tmp/s.sh", `bash <<'S'\n${push}\nS`),
+      script("git commit -F -", `docs: say how\n\n${push}`),
+      script("bash /tmp/s.sh", push),
+      script("bash -x /tmp/s.sh", push),
+      script("bash -c 'cat > note.md'", push),
+      script("node", push),
+      script("bash", "git push origin 4-totals"),
+      `${script("bash", `cd ${onClaude} && ls`)}\ngit push`,
+      script("bash", `cat > /tmp/note.md <<'N'\n${push}\nN`),
+    ])("leaves any other text alone: %s", (c) => {
+      expect(bash(c).status).toBe(0);
+    });
+  });
+
+  it("does not count on a switch in a here-document for the push after it", () => {
+    const c = "ls || bash <<'E'\ngit switch -c 4-x\nE\ngit push";
+    expect(bash(c, repoOn("claude/totals")).status).toBe(2);
+  });
+
+  it("notices a switch to a claude/ branch that is made from the remote's", () => {
+    const w = join(mkdtempSync(join(tmpdir(), "worktrees-")), "w");
+    for (const to of [
+      "git checkout -t origin/claude/totals",
+      "git checkout -qt origin/claude/totals",
+      "git checkout --track origin/claude/totals",
+      "git switch -t origin/claude/totals",
+      "git switch --track=direct remotes/origin/claude/totals",
+    ]) {
+      for (const c of [`${to} && git push`, `git worktree add -b 4-x ${w} && cd ${w} && ${to} && git push`])
+        expect([c, bash(c).status]).toEqual([c, 2]);
+      expect([to, bash(to).status]).toEqual([to, 0]);
+    }
+    for (const c of [
+      "git checkout -t origin/4-totals && git push",
+      "git checkout -b 4-x -t origin/claude/totals && git push -u origin HEAD",
+    ])
+      expect([c, bash(c).status]).toEqual([c, 0]);
+  });
+
+  describe("a push beside a new worktree on a claude/ branch", () => {
+    const onClaude = repoOn("claude/other");
+    const w = join(mkdtempSync(join(tmpdir(), "worktrees-")), "w");
+    const add = `git worktree add ${w} claude/totals`;
+    it.each([
+      `${add} && ls ${w}; git push`,
+      `${add} 2>&1 | tail -1\ngit push -u origin HEAD`,
+      `cd ${project} && ${add} && git push`,
+      `${add} && git -C ${w} log -1; npm ci && git commit -m "fix: totals" && git push`,
+    ])("allows the session's own clean branch: %s", (c) => {
+      expect(bash(c).status).toBe(0);
+    });
+    it.each([
+      `${add} && cd ${w} && git push`,
+      `${add} && cd ${w}/src && git push`,
+      `${add} && git -C ${w} push`,
+      `${add} && bash -c 'cd ${w} && git push'`,
+      `${add} && bash <<'E'\ncd ${w}\ngit push\nE`,
+      `${add} && cd ${w} && npm ci && cd - && git push`,
+      `${add} && cd ${w} && npm ci && cd ${project}; git push`,
+      `${add} && pushd ${w} && git push`,
+      `${add} && (cd ${w} && npm ci); git push`,
+      `${add} && cd "$W" && git push`,
+      `${add} && git -C "$W" push`,
+      `${add} && cd ${w} && npm run dev &\ngit push`,
+      `${add} && cd ${w} | cat; git push`,
+      `true || cd ${w}; ${add}; git push`,
+      `${add} && cd ${w} && git switch -c 4-x && git push`,
+      `${add} && git switch claude/more && git push`,
+      `${add}; git checkout -t origin/claude/more; git push`,
+      `${add}; git push origin claude/totals`,
+      // Other ways into the worktree, or to its branch.
+      `${add} && bash -c 'cd ${w} && npm ci'; git push`,
+      `${add} && time -p cd ${w} && git push`,
+      `${add} && A+=x cd ${w} && git push`,
+      `${add} && chdir ${w} && git push`,
+      `${add} && trap 'cd ${w}' DEBUG; git push`,
+      `shopt -s expand_aliases\nalias g='cd ${w}'\n${add}\ng\ngit push`,
+      `${add}; BASH_ENV=e.sh bash -c 'git push'`,
+      `${add} && ln -s ${w}/src l && git -C l/.. push`,
+      `${add} && git worktree remove ${w} && git switch claude\\/totals && git push`,
+      `${add}; gh pr checkout 5; git push`,
+      `${add} && git -c push.default=matching push`,
+      `${add} && git push --al`,
+      `${add} && git push --mirr`,
+      // The worktree takes the place of the session's folder.
+      `git worktree add -f ${project} claude/totals; git push`,
+      `git worktree add -f . claude/totals; cd ${project}; git push`,
+      `git -C ${onClaude} worktree add ${project} claude/totals && git push`,
+    ])("refuses it when the folder or the branch is in doubt: %s", (c) => {
+      expect(bash(c).status).toBe(2);
+    });
+    it.each([`${add}; git push`, `${add} || git switch -c 4-x && git push`])(
+      "still counts the session's own claude/ branch: %s",
+      (c) => {
+        expect(bash(c, onClaude).status).toBe(2);
+      },
+    );
+  });
+
   it("reads the words after a $(…)", () => {
     const body = "\"$(cat <<'EOF'\nCloses #4 (it's done)\nEOF\n)\"";
     for (const c of [
@@ -1466,6 +1616,13 @@ describe("guard-hygiene: no credit to Claude when the owner switched it off", ()
     ])
       expect([c, bash(c).status]).toEqual([c, 2]);
     expect(bash('timeout "$LIMIT" git push origin 4-totals').status).toBe(0);
+  });
+
+  it("answers fast on many pushes beside a worktree on a claude/ branch", () => {
+    const w = join(mkdtempSync(join(tmpdir(), "worktrees-")), "w");
+    const started = Date.now();
+    expect(bash(`git worktree add ${w} claude/totals\n${"git push\n".repeat(1000)}`).status).toBe(0);
+    expect(Date.now() - started).toBeLessThan(5000);
   });
 
   it("answers fast, whatever the command looks like", () => {
