@@ -130,6 +130,14 @@ export function readHelperCosts(root: string, jobsDir: string, claudeProjects: s
   return out.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 }
 
+/** Whether Claude Code kept any transcript here. A cloud session keeps none, so its helpers cannot be counted. */
+export const hasTranscripts = (claudeProjects: string): boolean =>
+  existsSync(claudeProjects) &&
+  readdirSync(claudeProjects, { recursive: true, encoding: "utf8" }).some((f) => f.endsWith(".jsonl"));
+
+export const NO_CLOUD_COSTS =
+  "Not available in this cloud session: it keeps no transcripts to read the numbers from. Helpers may have run all the same.";
+
 const row = (cells: (string | number)[]) => `| ${cells.join(" | ")} |`;
 
 /** One job: a line per helper. All jobs: a line per job. */
