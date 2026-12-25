@@ -1,5 +1,5 @@
 ---
-description: Hand a request to the factory Lead in this repository, e.g. /factory:start add CSV export for invoices
+description: Hand a request to the factory Lead in this repository, e.g. /factory:start add CSV export for invoices. Use it when the owner asks for the factory, for example "with the factory" or "use the factory"; never for work where they did not
 argument-hint: <what to build or fix>
 ---
 

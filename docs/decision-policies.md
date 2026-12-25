@@ -35,6 +35,21 @@ The three "never" kinds are enforced: a policy that moves `deploy`, `delete_data
 fails to load (`NEVER_DELEGATED` in [`src/decisions/policy.ts`](../src/decisions/policy.ts)), so every command and job
 using that project stops with the reason. Timeouts still never pick an option.
 
+## The same choice for every project
+
+`FACTORY_OWNER_DEFAULTS` holds kickoff answers that count in all your projects, as `<question>=<answer>`, separated by
+`;`. In the cloud set it once in the environment's variables, on a computer in the shell profile:
+
+    FACTORY_OWNER_DEFAULTS="approvals=Only crucial decisions"
+
+`init` (every `/factory:start` and `/factory:run` calls it) records the answer where the question is still open and sets
+the classes that belong to it. When you change the variable, the projects follow at their next start. A class you
+changed in a project's own `decisions.yml` stays, and `notes` in the output names it. If you had set it to the very
+class the earlier default asked for, the two cannot be told apart and it moves too; `updated` names every change.
+
+`factory lead-prompt`, which both commands read, turns the project's `decisions.yml` into the session's working rules:
+what to ask you, and that everything else goes on without asking. No project needs these rules in its own instructions.
+
 ## Technical questions: the factory decides
 
 `architecture_choice`, `escalation` and `context_contradiction` are questions about how to build. By default they are in

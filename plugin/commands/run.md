@@ -1,5 +1,5 @@
 ---
-description: Work through this project's open issues, all or the given ones, e.g. /factory:run 12 15. Goes on where an earlier session stopped
+description: Work through this project's open issues, all or the given ones, e.g. /factory:run 12 15. Goes on where an earlier session stopped. Use it when the owner asks the factory to work on issues, for example "finish the open issues with the factory"; never for work where they did not
 argument-hint: [issue numbers]
 ---
 

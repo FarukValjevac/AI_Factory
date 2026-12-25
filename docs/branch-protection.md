@@ -30,9 +30,13 @@ JSON
 
 ## Required checks
 
-| Check              | Workflow           | Fails when                                                              |
-| ------------------ | ------------------ | ----------------------------------------------------------------------- |
-| `Quality gates`    | `ci.yml`           | Format, lint, typecheck or tests fail                                   |
-| `Secret scan`      | `security.yml`     | Gitleaks finds a secret anywhere in history                             |
-| `Dependency audit` | `security.yml`     | A high or critical vulnerability is installed                           |
-| `title-and-issue`  | `pr-guardrail.yml` | PR title has no `feat:`/`fix:`/… prefix, or the body has no `Closes #n` |
+| Check              | Workflow           | Fails when                                                                |
+| ------------------ | ------------------ | ------------------------------------------------------------------------- |
+| `Quality gates`    | `ci.yml`           | Format, lint, typecheck or tests fail; on a release, also a clean install |
+| `Secret scan`      | `security.yml`     | Gitleaks finds a secret anywhere in history                               |
+| `Dependency audit` | `security.yml`     | A high or critical vulnerability is installed                             |
+| `title-and-issue`  | `pr-guardrail.yml` | PR title has no `feat:`/`fix:`/… prefix, or the body has no `Closes #n`   |
+
+## The Mac check runs before each release
+
+GitHub often has no free Mac, so pull requests run only `Clean Linux`. The release pull request runs `Clean Linux` and `Clean Mac`: its `Quality gates` status turns green only when the gates and both installs passed on its newest commit, and the rule on `main` refuses the merge without it. If the Mac check was cancelled for lack of a Mac, re-run the failed jobs of that CI run.

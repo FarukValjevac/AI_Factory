@@ -1,5 +1,6 @@
 # The README's install steps on machines that have nothing of the factory: Linux in an empty container with the oldest
 # supported Node.js and GitHub CLI, macOS with the newest. Starts no session, needs no Claude login.
+# GitHub often has no free Mac, so pull requests run Linux only. ci.yml runs both on the release pull request.
 name: Install
 
 on:
@@ -11,6 +12,7 @@ on:
       - factory/bin/**
       - tests/install/**
       - .github/workflows/install.yml
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -42,6 +44,7 @@ jobs:
 
   macos:
     name: Clean Mac
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
