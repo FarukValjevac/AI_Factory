@@ -3,6 +3,7 @@
 // as long as it never answered the question itself; what it changed on its own stays.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ZodError } from "zod";
 import { type Activation, type Caps, loadActivation, setCaps } from "../config/activation.js";
 import {
   type DecisionClass,
@@ -59,7 +60,8 @@ function capsSet(home: string): CapsSet {
 
 /**
  * Sets the caps of an answer, except those the project chose itself: anything else than what the previous default set
- * or the factory shipped. `set`: the caps that are the default's now.
+ * or the factory shipped. `set`: what to compare with next time; undefined when the caps do not fit together, so nothing
+ * was applied and the next start tries again.
  */
 function applyCaps(home: string, caps: Caps, given: Caps | undefined, shipped: (Budgets | undefined)[]) {
   const now = loadActivation(home, "activation.yml").budgets;
@@ -74,18 +76,21 @@ function applyCaps(home: string, caps: Caps, given: Caps | undefined, shipped: (
       Object.assign(mine, { [cap]: caps[cap] });
       lines.push(`activation.yml: ${capText(caps, cap)}`);
     } else {
-      delete set[cap];
+      // The project's choice stays recognisable: it differs from what a default set.
+      if (given?.[cap] === undefined) delete set[cap];
+      else Object.assign(set, { [cap]: given[cap] });
       notes.push(`activation.yml: ${cap} stays ${now[cap] ?? "without a cap"}, the project's own choice`);
     }
   }
   try {
     setCaps(home, mine);
-  } catch {
+  } catch (e) {
+    if (!(e instanceof ZodError)) throw e;
     const own = `job_max_usd ${now.job_max_usd}, daily_max_usd ${now.daily_max_usd ?? "none"}`;
     return {
       lines: [],
       notes: [...notes, `activation.yml unchanged: the other caps do not fit the project's own (${own})`],
-      set: {},
+      set: undefined,
     };
   }
   return { lines, notes, set };
@@ -128,8 +133,10 @@ export function applyOwnerDefaults(
         const r = applyCaps(home, caps, set[id]?.caps, budgets);
         lines.push(...r.lines);
         result.notes.push(...r.notes);
-        mkdirSync(homePaths.state(home), { recursive: true });
-        writeFileSync(capsFile(home), JSON.stringify({ ...set, [id]: { answer, caps: r.set } }) + "\n");
+        if (r.set) {
+          mkdirSync(homePaths.state(home), { recursive: true });
+          writeFileSync(capsFile(home), JSON.stringify({ ...set, [id]: { answer, caps: r.set } }) + "\n");
+        }
       } catch (e) {
         result.notes.push(
           `activation.yml unchanged by "${id}" from FACTORY_OWNER_DEFAULTS: ${(e as Error).message.replace(/\s+/g, " ").slice(0, 200)}`,

@@ -96,7 +96,7 @@ describe("the owner's budget default", () => {
     expect(caps(home).daily_max_usd).toBe(20);
   });
 
-  it("says so when an answer is no option, or, once, when its caps do not fit the project's own", () => {
+  it("says so when an answer is no option, or, as long as it is so, when its caps do not fit the project's own", () => {
     expect(follow(newHome(), "as much as you like").notes.join()).toContain("activation.yml unchanged");
     const home = newHome();
     setCaps(home, { job_max_usd: 25 });
@@ -105,7 +105,29 @@ describe("the owner's budget default", () => {
       "activation.yml unchanged: the other caps do not fit the project's own (job_max_usd 25, daily_max_usd 30)",
     ]);
     expect(caps(home)).toMatchObject({ job_max_usd: 25, daily_max_usd: 30 });
+    expect(follow(home, "$20 a day, $5 a job").notes).toHaveLength(2);
+    setCaps(home, { job_max_usd: 10 }); // back within reach: now it applies
     expect(follow(home, "$20 a day, $5 a job").notes).toEqual([]);
+    expect(caps(home)).toMatchObject({ job_max_usd: 5, daily_max_usd: 20 });
+  });
+
+  it("still knows what an earlier default set after a refused one", () => {
+    const home = newHome();
+    follow(home, NO_DAILY_CAP);
+    setCaps(home, { job_max_usd: 45 });
+    expect(follow(home, "$20 a day, $5 a job").notes.join()).toContain("do not fit");
+    setCaps(home, { job_max_usd: 5 });
+    expect(follow(home, "$20 a day, $5 a job").notes).toEqual([]);
+    expect(caps(home)).toMatchObject({ job_max_usd: 5, daily_max_usd: 20, plan_max_percent: 90 });
+  });
+
+  it("keeps a project's choice through several changes of the default", () => {
+    const home = newHome();
+    follow(home, NO_DAILY_CAP);
+    setCaps(home, { job_max_usd: 10, daily_max_usd: 30 });
+    follow(home, "$40 a day, $8 a job");
+    follow(home, NO_DAILY_CAP);
+    expect(caps(home)).toMatchObject({ job_max_usd: 10, daily_max_usd: 30, plan_max_percent: 100 });
   });
 
   it("follows a tighter default although the amounts of the earlier option changed since", () => {
