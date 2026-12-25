@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import type { DecisionClass } from "../decisions/policy.js";
-import { confirmationGaps } from "./confirm.js";
+import { confirmationGaps, readReview } from "./confirm.js";
 import type { Depth } from "./depth.js";
 import { guarded } from "./guarded.js";
 
@@ -139,15 +139,6 @@ export function ciState(pr: Pick<PullRequest, "statusCheckRollup">): "green" | "
     return "red";
   if (results.some((r) => r === "PENDING" || r === "EXPECTED")) return "pending";
   return results.includes("SUCCESS") ? "green" : "none";
-}
-
-/** The verdict and the reviewed commit of a review file (factory/templates/review.md). */
-export function readReview(text: string): { approved: boolean; commit?: string } {
-  const verdict = /^## Verdict\s+([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(text)?.[1]?.trim() ?? "";
-  return {
-    approved: /^\W*approved?\b(?!\s*\|)/i.test(verdict),
-    commit: /\b(?:head|commit)\b[^\n0-9a-f]{0,6}`?([0-9a-f]{7,40})\b/i.exec(text)?.[1],
-  };
 }
 
 /** Did the owner choose to merge this pull request, in the home's decision log? */

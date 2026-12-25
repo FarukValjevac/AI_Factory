@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { confirmationGaps, newestReview } from "./confirm.js";
+import { confirmationGaps, newestReview, readReview } from "./confirm.js";
+
+it("reads the verdict and commit as reviewers write them", () => {
+  const t =
+    "Diff: `git diff origin/main...origin/97-x` (head `279ab4e5`)\n\n## Verdict\n\n**approve**\n\nFine.\n";
+  expect(readReview(t)).toEqual({ approved: true, commit: "279ab4e5" });
+  expect(readReview("## Verdict\n\nnot approved\n").approved).toBe(false);
+});
 
 const row = (severity: string, status: string, place = "a.ts:1") =>
   `| ${severity} | skill | \`${place}\` | a \\| b | x | ${status} |\n`;
@@ -39,6 +46,25 @@ describe("confirmationGaps", () => {
     expect(gaps(unmet, confirm(fix()))).toEqual([expect.stringMatching(/Criterion/)]);
   });
 
+  it("wants a row of its own for each major at one place", () => {
+    const both = review(row("major", "open") + row("major", "open"));
+    expect(gaps(both, confirm(fix()))).toEqual([expect.stringMatching(/no row of its own/)]);
+    expect(gaps(both, confirm(fix(), fix()))).toEqual([]);
+  });
+
+  it.each(["+ Criterion 2: no test", "- None, apart from criterion 2", "- Criterion 2\n  goes on here"])(
+    "sees the criterion not met in %j",
+    (unmet) => {
+      const last = review(row("major", "open"), { unmet });
+      expect(gaps(last, confirm(fix()))).toEqual([expect.stringMatching(/Criterion/)]);
+      expect(gaps(last, confirm(fix(), fix("Criterion 2")))).toEqual([]);
+    },
+  );
+
+  it.each(["", "None.", "- None"])("reads %j as nothing unmet", (unmet) => {
+    expect(gaps(review(row("major", "open"), { unmet }), confirm(fix()))).toEqual([]);
+  });
+
   const numbered = "| # | Severity | Location | Status |\n| --- | --- | --- | --- |\n";
   it.each<[string, string, RegExp]>([
     ["the first round", review(row("major", "open"), { round: 1 }), /second round/],
@@ -57,6 +83,19 @@ describe("confirmationGaps", () => {
       /blocker/,
     ],
     ["no findings table", review("", { head: "" }), /no findings table/],
+    ["a second findings table", `${major}\n## Round 2\n\n${HEAD}${row("blocker", "open")}`, /more than one/],
+    [
+      "a second table with other columns",
+      `${major}\n## Later\n\n| Severity | Where |\n| --- | --- |\n| blocker | x |\n`,
+      /more than one/,
+    ],
+    [
+      "criteria not met in prose",
+      review(row("major", "open"), { unmet: "Criterion 2 is not met." }),
+      /plain list/,
+    ],
+    ["criteria not met in a table", review(row("major", "open"), { unmet: "| 2 | no test |" }), /plain list/],
+    ["another heading for them", major.replace("## Criteria not met", "## Not met"), /plain list/],
     ["a major without a place", review(row("major", "open", " ")), /no location/],
     ["requested changes nothing explains", review(row("minor", "open")), /names no open major/],
   ])("asks for another review after %s", (_, last, why) => {
@@ -73,7 +112,13 @@ describe("confirmationGaps", () => {
       confirm().replace("| Finding", "| # | Finding").replace("| ---", "| --- | ---"),
       /lists no fix/,
     ],
-    ["for another finding", confirm(fix("`b.ts:9`"), fix("`c.ts`")), /no row for the open major at a\.ts:1/],
+    [
+      "for another finding",
+      confirm(fix("`b.ts:9`"), fix("`c.ts`")),
+      /no row of its own for the open major at a\.ts:1/,
+    ],
+    ["for a place that only starts the same", confirm(fix("`a.ts:12`")), /no row of its own/],
+    ["for the same line in another folder", confirm(fix("`src/a.ts:1`")), /no row of its own/],
     ["with an untested fix", confirm(fix(undefined, "not tested")), /names no test/],
     ["with an empty test", confirm(fix(undefined, "")), /names no test/],
   ])("refuses a confirmation %s", (_, confirmation, why) => {
@@ -105,6 +150,7 @@ describe("newestReview", () => {
   it("leaves other tasks out, and does not guess between two files of one round", () => {
     expect(newestReview({ "review-1.md": one, "review-2.md": two }, "1", ["1", "2"])).toBe(one);
     expect(newestReview({ "review-1.md": two, "review.md": two }, "1", ["1"])).toBeUndefined();
+    expect(newestReview({ "review-1.md": two, "review-1b.md": "Third round" }, "1", ["1"])).toBeUndefined();
     expect(newestReview({}, "1", ["1"])).toBeUndefined();
   });
 });
