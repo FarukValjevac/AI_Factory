@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.6.2...v1.7.0) (2026-12-25)
+
+
+### Features
+
+* a fresh conversation per issue and at most two full reviews ([#583](https://github.com/FarukValjevac/AI_Factory/issues/583)) ([35a3be2](https://github.com/FarukValjevac/AI_Factory/commit/35a3be28142550135664ae2357efec376ac6ae17))
+
 ## [1.6.2](https://github.com/FarukValjevac/AI_Factory/compare/v1.6.1...v1.6.2) (2026-12-25)
 
 
