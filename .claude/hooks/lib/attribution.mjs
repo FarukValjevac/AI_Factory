@@ -1,9 +1,9 @@
 // What credits Claude in a git or gh command: lines and links in the texts it publishes, and `claude/…` branches it
 // creates or pushes. For owners who switched attribution off (FACTORY_ATTRIBUTION=off).
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, resolve } from "node:path";
+import { basename, relative, resolve } from "node:path";
 import { expandVariables, QUOTE, readCommand } from "./command.mjs";
 import { existingDir, isInside } from "./home.mjs";
 import { COMMAND, endsDocument, messageFiles, readMessageFile, unreadable, writesApi } from "./message.mjs";
@@ -40,18 +40,28 @@ const STDIN_DOCUMENT = new RegExp(String.raw`(?<![1-9<])<<-?[ \t]*[^\s<>\uE000]+
 /** Programs that only print, store or look for the words they get. */
 const ONLY_WORDS = /^(?:echo|printf|cat|tee|e?grep|rg)$/;
 /**
- * What makes a command not plain, besides a `claude/…` name: a bracket or variable, a list in the background, another
- * repository than the folder's, a `cd` in a pipe or after `||`, a word that hides or repeats commands, and `-` for "the
- * one before".
+ * What makes a command not plain: a bracket or variable, a list in the background, a `claude/…` name, another repository
+ * than the folder's, a `cd` in a pipe or after `||`, a word that hides or repeats commands, and `-` for "the one before".
  */
 const NOT_PLAIN = new RegExp(
   [
-    String.raw`[$(){}\x60]|(?<!&)&(?!&)|GIT_DIR|--git-dir`,
+    String.raw`[$(){}\x60]|(?<!&)&(?!&)|(?<!\.)claude/|GIT_DIR|--git-dir`,
     String.raw`\|\s*[^;&|\n]*\bcd\b|\bcd\b[^;&|\n]*\|`,
     String.raw`(?:^|[\s;&|])(?:case|if|for|while|until|select|function|pushd|popd|eval|builtin|command|source|-)(?=[\s;&|]|$)`,
   ].join("|"),
 );
-const CLAUDE_NAME = /(?<!\.)claude\//g;
+/**
+ * What may stand beside a new worktree on a `claude/…` branch and a push: commands that leave the shell's folder and the
+ * session's branch as they are. A list of what is known, because the ways to hide a `cd` or a switch have no end.
+ */
+const BESIDE_WORKTREE = new RegExp(
+  String.raw`^\s*(?:$|(?:${[
+    "cd|ls|echo|printf|cat|head|tail|grep|sleep|true",
+    String.raw`(?:npm|pnpm|yarn)\s+(?:ci|i|install|test|run)`,
+    String.raw`git\s+(?:push|worktree\s+(?:add|list))`,
+    String.raw`git\s+(?:-C\s+[^\s-]\S*\s+)?(?:status|log|diff|show|fetch|add|commit)`,
+  ].join("|")})(?=\s|$))`,
+);
 /** A folder as it is written, so not `text`: a name with spaces. */
 const LITERAL = /^(?!-|.*\btext\b)(?:~\/)?[\w./@+:,=%-]+$/;
 /** Shells inside shells are read this deep; each level is read again with the one around it. */
@@ -66,7 +76,8 @@ const BEFORE = /^(?:then|do|else|elif|if|while|until|time|command|exec|env|nohup
 const SHELL_WITH_VALUE = /^(?:[-+]\w*[oO]|--(?:rcfile|init-file))$/;
 /** `git checkout -t origin/x`, also with other short options that take no value. */
 const TRACKS = /^(?:-[qfmld]*t[qfmld]*|--track(?:=.*)?)$/;
-const EVERY_BRANCH = /^--(?:all|branches|mirror)$/;
+/** Also shortened, as git takes them: `--al`, `--mirr`. */
+const EVERY_BRANCH = /^--(?:all?|b[a-z]*|m[a-z]*)$/;
 /** Options of git itself that take the next word. */
 const WITH_VALUE = /^(?:-[cC]|--(?:git-dir|work-tree|namespace))$/;
 const isClaude = (branch) => branch?.startsWith("claude/");
@@ -175,23 +186,16 @@ const worktreeAdded = ({ program, verb, args }) =>
     ? args.filter((a, i) => i && !a.startsWith("-") && !/^(?:-[bB]|--reason)$/.test(args[i - 1]))
     : [];
 
-/**
- * Whether it is certain in which folder each part runs: literal folders and nothing of NOT_PLAIN, nested shells too.
- * A `claude/…` name makes it uncertain, except, with `onWorktrees`, as the branch of a worktree that is added.
- */
-function isPlain(typed, onWorktrees = false, depth = 0) {
+/** Whether it is certain in which folder each part runs: literal folders and nothing of NOT_PLAIN, nested shells too. */
+function isPlain(typed, depth = 0) {
   if (depth > MAX_DEPTH) throw new TooDeep();
-  const text = readShell(typed).replace(/["']/g, "");
-  const names = text.match(CLAUDE_NAME)?.length ?? 0;
-  if (NOT_PLAIN.test(text) || (names && !onWorktrees)) return false;
-  const commands = commandsIn(typed);
   return (
-    names === commands.filter((c) => isClaude(worktreeAdded(c)[1])).length &&
-    commands.every(
+    !NOT_PLAIN.test(readShell(typed).replace(/["']/g, "")) &&
+    commandsIn(typed).every(
       ({ program, verb, dirs, nested }) =>
         program !== "." &&
         (program === "cd" ? [verb ?? ""] : dirs).every((d) => LITERAL.test(d)) &&
-        nested.every((inner) => isPlain(inner, onWorktrees, depth + 1)),
+        nested.every((text) => isPlain(text, depth + 1)),
     )
   );
 }
@@ -233,23 +237,55 @@ const currentBranch = (dir) => {
   const r = git(dir, "branch", "--show-current");
   return r.status === 0 ? r.stdout.trim() : undefined;
 };
+/** The path with symlinks resolved, as far as it exists. */
+const realPath = (path) => {
+  const dir = existingDir(path);
+  return resolve(realpathSync(dir), relative(dir, path));
+};
+/** The repository a folder belongs to, the same for all its worktrees. */
+const repository = (dir) => {
+  const r = git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir");
+  return r.status === 0 ? r.stdout.trim() : undefined;
+};
 const isBranch = (dir, name) =>
   git(dir, "show-ref", "--verify", "--quiet", `refs/heads/${name}`).status === 0 ||
   // Not here yet: from the remote.
   (isClaude(name) && !existsSync(resolve(dir, name)));
 
 /**
+ * Whether every push of the command certainly runs in the session's folder, on the branch that is not a `claude/…` one,
+ * while the command adds a worktree on such a branch elsewhere.
+ */
+function staysHome(typed, cwd) {
+  if (!/worktree[\s\S]*claude\//.test(typed) || typed.includes("\\")) return false;
+  if (NOT_PLAIN.test(readShell(typed).replace(/["']/g, "").replaceAll("claude/", ""))) return false;
+  const stays = commandsIn(typed).every((command) => {
+    if (!BESIDE_WORKTREE.test(command.text) || command.nested.length) return false;
+    if (command.program === "cd") return resolve(cwd, command.verb ?? "..") === cwd;
+    const { args, verb } = command;
+    if (command.program !== "git" || verb !== "worktree" || args[0] !== "add") return true;
+    const [path] = worktreeAdded(command);
+    return (
+      LITERAL.test(path ?? "") &&
+      !path.startsWith("~") &&
+      !isInside(realPath(resolve(cwd, path)), realPath(cwd))
+    );
+  });
+  if (!stays) return false;
+  const branch = currentBranch(cwd);
+  return branch !== undefined && !isClaude(branch);
+}
+
+/**
  * The `claude/…` branch a command creates or pushes. Follows `cd`, `git -C`, nested shells, and a switch or rename
  * before it. The folder of a worktree that the command adds only counts in a `plain` command; in any other, the
- * session's own branch and the `claude/…` branches it went to (`names`) count from then on (`adds`). `names` do not count
- * for a push in the session's folder when that was on another branch from the start, the command only adds worktrees on
- * them (`certain`) and no `cd` led elsewhere before (`moved`): a `cd` back may not have run. `cwd`: the session's folder. `here`: the folders the commands may run
- * in. `on`: the branch per folder, as far as the commands changed it. `behind`: the `claude/…` branches it switched away
- * from.
+ * session's own branch and the `claude/…` branches it went to (`names`) count from then on (`adds`), unless it `stays` in
+ * the session's folder. `cwd`: the session's folder. `here`: the folders the commands may run in. `on`: the branch per
+ * folder, as far as the commands changed it. `behind`: the `claude/…` branches it switched away from.
  */
 function claudeBranch(commands, known, here = [known.cwd], depth = 0) {
   if (depth > MAX_DEPTH) throw new TooDeep();
-  const { cwd, plain, certain, on, names, behind, worktrees } = known;
+  const { cwd, plain, stays, on, names, behind, worktrees } = known;
   const added = (dir) => [...worktrees].find((w) => isInside(w, dir));
   const atHome = (path) => path.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir());
   /** Where `cd path` leads; it stays where it is when that folder does not exist. */
@@ -271,11 +307,15 @@ function claudeBranch(commands, known, here = [known.cwd], depth = 0) {
   const change = (dir, branch) => on.set(added(dir) ?? dir, branch);
   /** The branch after a switch to one that only the shell knows. */
   const guess = (dir) => [current(dir), currentBranch(dir), ...names].find(isClaude) ?? current(dir);
-  const pushedFrom = (dirs) => {
-    const own = dirs.map(current).find(isClaude);
-    if (own || !known.adds || plain) return own;
-    const atSession = certain && !known.moved && dirs.every((dir) => dir === cwd);
-    return atSession && !isClaude(currentBranch(cwd)) ? undefined : [current(cwd), ...names].find(isClaude);
+  const pushedFrom = (dirs) =>
+    [...dirs.map(current), ...(known.adds && !plain && !stays ? [current(cwd), ...names] : [])].find(
+      isClaude,
+    );
+  /** Whether a push there may take the session's branches along: not in another repository. */
+  const sharesBranches = (dir) => {
+    if (dir === cwd || added(dir)) return true;
+    const theirs = repository(dir);
+    return !theirs || theirs === repository(cwd);
   };
 
   for (const command of commands) {
@@ -288,10 +328,7 @@ function claudeBranch(commands, known, here = [known.cwd], depth = 0) {
       const inner = claudeBranch(commandsIn(text), inside, [...new Set(start)], depth + 1);
       if (inner) return inner;
     }
-    if (program === "cd" && verb) {
-      known.moved ||= here.some((dir) => resolve(dir, atHome(verb)) !== cwd);
-      here = here.map((dir) => go(dir, verb));
-    }
+    if (program === "cd" && verb) here = here.map((dir) => go(dir, verb));
     if (program === "gh") {
       const sent = branchesSent(command).map((name) => branchName(name.replace(/^[^:]*:/, ""))); // `owner:branch`
       const found = sent.find(isClaude);
@@ -337,7 +374,8 @@ function claudeBranch(commands, known, here = [known.cwd], depth = 0) {
     } else if (verb === "push" && !args.some((a) => a === "-d" || a === "--delete")) {
       if (args.some((a) => EVERY_BRANCH.test(a))) {
         // The branches of all worktrees go along, from whichever of them it runs.
-        const branch = [...[...at, cwd].map(current), ...names, ...behind].find(isClaude);
+        const others = at.some(sharesBranches) ? [current(cwd), ...names, ...behind] : [];
+        const branch = [...at.map(current), ...others].find(isClaude);
         if (branch) return branch;
       }
       const refs = named.slice(1);
@@ -360,7 +398,7 @@ export function creditIn(typed, cwd) {
     const known = {
       cwd: resolve(cwd),
       plain: isPlain(typed),
-      certain: isPlain(typed, true),
+      stays: staysHome(typed, resolve(cwd)),
       on: new Map(),
       names: new Set(),
       behind: new Set(),
