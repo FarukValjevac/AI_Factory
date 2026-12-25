@@ -26,7 +26,7 @@ request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ im
 | **CI required**            | Every project needs CI that runs its checks on each pull request. If it is missing or paused, the audit lists it first and the next job sets it up first.                                                                                                                          |
 | **Gates that hold**        | Scripts run the checks before a review, and merge only with green CI, an approving review of exactly this change and your yes where you want one.                                                                                                                                  |
 | **Check depth**            | Light tasks (docs, renames, tests) skip the independent review; risky ones (auth, money, secrets, data) get every check.                                                                                                                                                           |
-| **Review loop**            | Blockers go back to the Implementer, who verifies each finding instead of agreeing by default. At most two full reviews; after that each remaining fix comes with its own test, and an open blocker needs another review.                                                          |
+| **Review loop**            | Blockers go back to the Implementer, who verifies each finding instead of agreeing by default. At most two full reviews; after that each remaining fix comes with its own test, an open blocker or a changed design needs another review.                                          |
 | **Done means done**        | A job is `done` only when its pull request exists; a job that ends without one is resumed. Worktrees, branches and containers are cleaned up afterwards.                                                                                                                           |
 | **Queue and containers**   | `queue add <issue>` queues an issue; `worker` runs queued jobs, each in a fresh container of the runner image, removed afterwards. Priorities, fair share across products, never two jobs on one repository ([simulation](docs/queue-simulation.md)). Not yet run with a real job. |
 | **Jobs on a server**       | `worker --host <server>` runs the same containers on a rented server over SSH, secrets kept in a file there ([guide](docs/ssh-worker.md)). Tested with a stubbed `ssh`, not yet on a real server.                                                                                  |
@@ -78,19 +78,19 @@ Its repository shows the history of how the agents worked.
 
 [**TerLLM**](https://github.com/FarukValjevac/TerLLM), a coding agent for the terminal that runs on free models, shows the other case: a project that already existed. Everything up to version 0.5.0 was built without the factory; the factory now works on its open issues.
 
-## What we learned: more agents and more checks did not mean better results
+## What we learned: every extra check has to earn its cost
 
-We built the factory by adding: another role, another review round, one more rule, because more checking felt safer. Then we measured an evening of its work on this repository, ten reviewed tasks, and saw that much of it cost time and tokens without finding anything:
+We built the factory by adding: another role, another review round, one more rule, because more checking felt safer. Then we measured a day of its work on this repository, ten reviewed tasks, and saw that much of it cost time and tokens and found almost nothing:
 
 - **The first two reviews do the work.** They found 42 of the 43 serious problems. The 14 later reviews together found one.
 - **Long conversations are the hidden cost.** An agent pays for everything said before at every step. In the one job we could cost in full, writing the code, reviews and plans was 28% of the cost; storing and rereading conversations was the rest.
-- **Roles nobody calls are not free.** Two roles were practically never used, yet they had to be described, tested and kept in step with everything else.
+- **Roles nobody calls are not free.** In all our logged runs two roles, the spec writer and the Clerk, were practically never used, yet they had to be described, tested and kept in step with everything else.
 
-So we slim down one step at a time, starting with what costs most and is easiest to undo. Since version 1.7.0 every issue is meant to get a fresh conversation that goes on from written notes, and a task gets at most two full reviews; a third one only when a blocker was still open or the design changed. We also keep the full process for risky work, such as sign-in, personal data, payments and releases, and do small changes with tests, one independent review and green checks.
+So we slim down one step at a time, starting with what costs most and is easiest to undo. Since version 1.7.0 every issue is meant to get a fresh conversation that goes on from written notes, and a task gets at most two full reviews; a third one only when a blocker was still open or the design changed. In our own projects we also try to start the factory only for risky work, such as sign-in, personal data, payments and releases. Smaller changes are made without it: tests, one independent review and green checks.
 
 We did not cut what catches mistakes: the tests, a reviewer who did not write the code, green checks before every merge, and the hooks that block risky commands.
 
-This is a trial, and ten tasks are a small sample. Over the next issues we compare time, tokens and problems found late. If quality drops, the third review comes back. What we would tell anyone building an agent team: **measure what each part catches, and keep the parts that earn their cost.**
+This is a trial, and ten tasks are a small sample. Over the next issues we compare time, tokens and problems found late. If quality drops, the routine third review comes back. What we would tell anyone building an agent team: **measure what each part catches, and keep the parts that earn their cost.**
 
 ## Where it is going
 
