@@ -1,7 +1,7 @@
 // An owner's answers for every project: FACTORY_OWNER_DEFAULTS="<question id>=<answer>; <question id>=<answer>"
 // answers kickoff questions, so they are not asked again in each project. A project that is already set up follows too,
 // as long as it never answered the question itself; what it changed on its own stays.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Activation, type Caps, loadActivation, setCaps } from "../config/activation.js";
 import {
@@ -46,33 +46,49 @@ const classOf = (policy: DecisionPolicy | undefined, event: string) =>
 
 type Budgets = Activation["budgets"];
 
-/** The answers whose caps the owner's defaults have set, by question. Homes from before caps followed have none. */
+/** What the owner's defaults have set, by question: the answer and its caps. Homes from before caps have none. */
+type CapsSet = Record<string, { answer: string; caps: Caps }>;
 const capsFile = (home: string) => join(homePaths.state(home), "owner-caps.json");
-function capsSet(home: string): Record<string, string> {
-  const file = capsFile(home);
-  return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, string>) : {};
+function capsSet(home: string): CapsSet {
+  try {
+    return JSON.parse(readFileSync(capsFile(home), "utf8")) as CapsSet;
+  } catch {
+    return {}; // not there or damaged: only caps as shipped follow
+  }
 }
 
 /**
  * Sets the caps of an answer, except those the project chose itself: anything else than what the previous default set
- * or the factory shipped. Throws when the caps do not fit together.
+ * or the factory shipped. `set`: the caps that are the default's now.
  */
 function applyCaps(home: string, caps: Caps, given: Caps | undefined, shipped: (Budgets | undefined)[]) {
   const now = loadActivation(home, "activation.yml").budgets;
   const lines: string[] = [];
   const notes: string[] = [];
   const mine: Caps = {};
+  const set: Caps = { ...caps };
   for (const cap of Object.keys(caps) as (keyof Caps)[]) {
     if (now[cap] === caps[cap]) continue;
     const untouched = given?.[cap] !== undefined ? [given[cap]] : shipped.map((b) => b?.[cap]);
     if (untouched.includes(now[cap])) {
       Object.assign(mine, { [cap]: caps[cap] });
       lines.push(`activation.yml: ${capText(caps, cap)}`);
-    } else
+    } else {
+      delete set[cap];
       notes.push(`activation.yml: ${cap} stays ${now[cap] ?? "without a cap"}, the project's own choice`);
+    }
   }
-  setCaps(home, mine);
-  return { lines, notes };
+  try {
+    setCaps(home, mine);
+  } catch {
+    const own = `job_max_usd ${now.job_max_usd}, daily_max_usd ${now.daily_max_usd ?? "none"}`;
+    return {
+      lines: [],
+      notes: [...notes, `activation.yml unchanged: the other caps do not fit the project's own (${own})`],
+      set: {},
+    };
+  }
+  return { lines, notes, set };
 }
 
 /**
@@ -107,14 +123,13 @@ export function applyOwnerDefaults(
     // Also for an answer recorded before answers had caps.
     const caps = optionsOf(answer).find((o) => o?.budgets)?.budgets;
     const set = capsSet(home);
-    if (caps && set[id] !== answer) {
-      const given = set[id] ? optionsOf(set[id]).find((o) => o?.budgets)?.budgets : undefined;
+    if (caps && set[id]?.answer !== answer) {
       try {
-        const r = applyCaps(home, caps, given, budgets);
+        const r = applyCaps(home, caps, set[id]?.caps, budgets);
         lines.push(...r.lines);
         result.notes.push(...r.notes);
         mkdirSync(homePaths.state(home), { recursive: true });
-        writeFileSync(capsFile(home), JSON.stringify({ ...set, [id]: answer }) + "\n");
+        writeFileSync(capsFile(home), JSON.stringify({ ...set, [id]: { answer, caps: r.set } }) + "\n");
       } catch (e) {
         result.notes.push(
           `activation.yml unchanged by "${id}" from FACTORY_OWNER_DEFAULTS: ${(e as Error).message.replace(/\s+/g, " ").slice(0, 200)}`,
@@ -125,9 +140,9 @@ export function applyOwnerDefaults(
       result.updated.push(...lines);
       continue;
     }
-    if (!caps && q.options.some((o) => o.budgets))
+    if (!caps && q.sets_caps)
       result.notes.push(
-        `activation.yml unchanged: "${answer}" is none of the options of "${id}" (${q.options.map((o) => o.label).join(" | ")})`,
+        `activation.yml unchanged: "${answer}" names no caps of "${id}" (${q.options.map((o) => o.label).join(" | ")})`,
       );
     // A home with its own copy of the questions from before options had a policy: the shipped option's counts.
     const policyOf = (text: string) => optionsOf(text).find((o) => o?.policy)?.policy;

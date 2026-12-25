@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -96,11 +96,58 @@ describe("the owner's budget default", () => {
     expect(caps(home).daily_max_usd).toBe(20);
   });
 
-  it("says so when an answer is no option, or its caps do not fit the project's own", () => {
+  it("says so when an answer is no option, or, once, when its caps do not fit the project's own", () => {
     expect(follow(newHome(), "as much as you like").notes.join()).toContain("activation.yml unchanged");
     const home = newHome();
     setCaps(home, { job_max_usd: 25 });
-    expect(follow(home, "$20 a day, $5 a job").notes.join()).toMatch(/activation.yml unchanged.*exceeds/);
+    expect(follow(home, "$20 a day, $5 a job").notes).toEqual([
+      "activation.yml: job_max_usd stays 25, the project's own choice",
+      "activation.yml unchanged: the other caps do not fit the project's own (job_max_usd 25, daily_max_usd 30)",
+    ]);
     expect(caps(home)).toMatchObject({ job_max_usd: 25, daily_max_usd: 30 });
+    expect(follow(home, "$20 a day, $5 a job").notes).toEqual([]);
+  });
+
+  it("follows a tighter default although the amounts of the earlier option changed since", () => {
+    const home = newHome();
+    follow(home, NO_DAILY_CAP);
+    const source = join(mkdtempSync(join(tmpdir(), "budget-")), "factory");
+    cpSync(factory, source, { recursive: true });
+    const file = join(source, "templates", "kickoff.yml");
+    writeFileSync(file, readFileSync(file, "utf8").replace("job_max_usd: 50", "job_max_usd: 60"));
+    followDefaults(source, home, "budget=$20 a day, $5 a job", day);
+    expect(caps(home)).toMatchObject({ job_max_usd: 5, daily_max_usd: 20 });
+  });
+
+  it("is not stopped by a damaged note of what it set", () => {
+    const home = newHome();
+    mkdirSync(join(home, "state"), { recursive: true });
+    writeFileSync(join(home, "state", "owner-caps.json"), "{");
+    follow(home, NO_DAILY_CAP);
+    expect(caps(home).daily_max_usd).toBeNull();
+  });
+});
+
+describe("a project with its own questions from before options had budgets", () => {
+  const own = (label: string) => {
+    const home = newHome();
+    writeFileSync(
+      join(home, "templates", "kickoff.yml"),
+      `questions:\n  - { id: budget, title: B?, context: c, options: [{ label: "${label}" }] }\n`,
+    );
+    return { home, q: loadQuestions(home, factory)[0]! };
+  };
+
+  it("gets the caps of the shipped option with the same label", () => {
+    const { home, q } = own("$20 a day, $5 a job");
+    applyAnswer(home, q, "$20 a day, $5 a job");
+    expect(caps(home)).toMatchObject({ job_max_usd: 5, daily_max_usd: 20 });
+  });
+
+  it("is told to edit the caps for an option of its own and for own words", () => {
+    const { home, q } = own("$7 a day");
+    expect(applyAnswer(home, q, "$7 a day")[0]).toMatch(/unchanged.*names no caps/);
+    expect(applyAnswer(home, q, "a little")[0]).toMatch(/unchanged.*own words/);
+    expect(follow(home, "$7 a day").notes.join()).toContain("activation.yml unchanged");
   });
 });

@@ -37,6 +37,8 @@ export type KickoffQuestion = Omit<Card, "options"> & {
   options: Option[];
   /** A repository with code can show the answer (`kickoff-answer --from-repo`); the others are the owner's. */
   from_repo?: boolean;
+  /** Its answer belongs into the budgets of activation.yml, also when an option of the project's own names none. */
+  sets_caps?: boolean;
 };
 
 /** The project's own questions (<home>/templates/kickoff.yml), else the ones shipped with the CLI. */
@@ -49,20 +51,24 @@ export function loadQuestions(home: string, fallbackFactoryDir?: string): Kickof
   const ids = raw.questions.map((q) => q.id);
   const dup = ids.find((id, i) => ids.indexOf(id) !== i);
   if (dup) throw new Error(`${file}: question ${dup} is listed twice`);
-  // A home's own questions from before `from_repo` get it from the shipped ones.
-  const shipped =
-    fallbackFactoryDir && file !== candidates.at(-1)
-      ? loadQuestions(fallbackFactoryDir).filter((q) => q.from_repo)
-      : [];
+  // A home's own questions from before `from_repo` and `budgets` get them from the shipped ones.
+  const shipped = fallbackFactoryDir && file !== candidates.at(-1) ? loadQuestions(fallbackFactoryDir) : [];
   return raw.questions.map((q) => {
     const card = CardSchema.parse({ ...q, event: KICKOFF_EVENT }) as KickoffQuestion;
     // The card drops what it does not know, so the policy and the budgets are put back.
+    const known = shipped.find((s) => s.id === q.id);
     const options = card.options.map((o, i) => {
-      const { policy, budgets } = q.options[i]!;
+      const { policy, budgets = known && optionFor(known, o.label)?.budgets } = q.options[i]!;
       return { ...o, ...(policy ? { policy } : {}), ...(budgets ? { budgets } : {}) };
     });
-    const fromRepo = q.from_repo ?? shipped.some((s) => s.id === q.id);
-    return { ...card, options, ...(fromRepo ? { from_repo: true } : {}) };
+    const fromRepo = q.from_repo ?? known?.from_repo;
+    const setsCaps = known?.sets_caps || options.some((o) => o.budgets);
+    return {
+      ...card,
+      options,
+      ...(fromRepo ? { from_repo: true } : {}),
+      ...(setsCaps ? { sets_caps: true } : {}),
+    };
   });
 }
 
@@ -92,12 +98,14 @@ export function applyPolicy(home: string, q: KickoffQuestion, answer: string): s
 
 /** The same for the budgets of an option and the home's activation.yml. */
 export function applyBudgets(home: string, q: KickoffQuestion, answer: string): string | undefined {
-  if (!q.options.some((o) => o.budgets)) return undefined;
+  if (!q.sets_caps) return undefined;
   const file = join(home, "activation.yml");
   const option = optionFor(q, answer);
   if (!option)
     return `activation.yml unchanged: "${q.id}" was answered in the owner's own words; edit budgets in ${file} to match them`;
-  const caps = option.budgets ?? {};
+  const caps = option.budgets;
+  if (!caps)
+    return `activation.yml unchanged: "${option.label}" names no caps; edit budgets in ${file} to match it`;
   try {
     const changed = setCaps(home, caps);
     return changed.length
