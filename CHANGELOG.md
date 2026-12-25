@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.9.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.8.0...v1.9.0) (2026-12-25)
+
+
+### Features
+
+* the reviewer names every place of a repeated mistake ([#601](https://github.com/FarukValjevac/AI_Factory/issues/601)) ([3239116](https://github.com/FarukValjevac/AI_Factory/commit/3239116e5a37dd9af7206cdbd04beb69c0e219c2)), refs [#502](https://github.com/FarukValjevac/AI_Factory/issues/502)
+
+
+### Bug Fixes
+
+* close four gaps in the attribution check ([#598](https://github.com/FarukValjevac/AI_Factory/issues/598)) ([2126cc9](https://github.com/FarukValjevac/AI_Factory/commit/2126cc90de9372f0ca384637017dbf1174622c5f)), refs [#575](https://github.com/FarukValjevac/AI_Factory/issues/575)
+
 ## [1.8.0](https://github.com/FarukValjevac/AI_Factory/compare/v1.7.0...v1.8.0) (2026-12-25)
 
 
