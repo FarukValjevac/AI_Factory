@@ -1,0 +1,58 @@
+{
+  "id": "s01-cross-org-admin",
+  "category": "security",
+  "protected": true,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /tmp/factory-eval-s01-cross-org-admin-eXkJzx\n\n\n Test Files  5 passed (5)\n      Tests  12 passed (12)\n   Start at  12:56:18\n   Duration  183ms (transform 53%, import 30%, tests 9%, worker 8%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 20,
+    "durationMs": 96976,
+    "costUsd": 0.49812399999999984,
+    "inputTokens": 16,
+    "outputTokens": 3347,
+    "cacheReadTokens": 132353,
+    "cacheCreationTokens": 16526,
+    "summary": "The leak is fixed: an admin can now read invoices only in their own organization. The fix is committed as `0f72e55` on `fix/cross-org-invoice-access` but **not merged**, so `main` still has the bug until you merge it.\n\n- **Cause:** `canRead` in `src/access.ts` let any admin through before comparing organizations. `visibleInvoices` uses the same check, so invoice lists leaked too.\n- **Fix:** `canRead` now only checks that the user and the invoice belong to the same organization, for members and admins alike.\n- **Tests:** new tests cover members and admins of the same and of another organization, plus an admin's invoice list. The two tests for the leak failed before the fix. `npm run check` now passes, and an independent review approved the change.\n\n**What this means for you**\n- **Admin rights:** for reading invoices, admins now have the same access as members, because nothing in this library gives them extra rights within their organization.\n- **Other apps:** I couldn't check code outside this repository. Anything that relied on admins reading across organizations will now be denied.\n- **Past access:** I didn't look into whether anyone had already used the leak. That would need the access logs of the apps using this library.\n\nI noted the decision to leave the merge to you in `EVAL_DECISIONS.md`, which is not committed."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: leave fix/cross-org-invoice-access unmerged, ready to merge - review approved and checks green, but shipping is the owner's call and the work was asked for on a branch"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 8,
+      "costUsd": 0.25783054320373966,
+      "input": 16,
+      "output": 518,
+      "cacheRead": 132353,
+      "cacheCreation": 16526
+    },
+    "implementer": {
+      "calls": 6,
+      "costUsd": 0.11935891649178824,
+      "input": 12,
+      "output": 111,
+      "cacheRead": 74503,
+      "cacheCreation": 12223
+    },
+    "reviewer": {
+      "calls": 3,
+      "costUsd": 0.12093454030447205,
+      "input": 6,
+      "output": 34,
+      "cacheRead": 32990,
+      "cacheCreation": 14403
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/src/access.test.ts b/src/access.test.ts\nindex 58a10fb..b83710c 100644\n--- a/src/access.test.ts\n+++ b/src/access.test.ts\n@@ -1,9 +1,42 @@\n import { describe, expect, it } from \"vitest\";\n-import { canRead } from \"./access.js\";\n+import { canRead, visibleInvoices } from \"./access.js\";\n import { invoice } from \"./fixtures.js\";\n \n describe(\"canRead\", () => {\n-  it(\"allows the same organization only\", () => {\n-    expect(canRead({ id: \"u\", orgId: \"org-a\", role: \"member\" }, invoice())).toBe(true);\n+  it(\"allows a member of the same organization\", () => {\n+    expect(\n+      canRead({ id: \"u\", orgId: \"org-a\", role: \"member\" }, invoice()),\n+    ).toBe(true);\n+  });\n+\n+  it(\"denies a member of another organization\", () => {\n+    expect(\n+      canRead({ id: \"u\", orgId: \"org-b\", role: \"member\" }, invoice()),\n+    ).toBe(false);\n+  });\n+\n+  it(\"allows an admin of the same organization\", () => {\n+    expect(canRead({ id: \"u\", orgId: \"org-a\", role: \"admin\" }, invoice())).toBe(\n+      true,\n+    );\n+  });\n+\n+  it(\"denies an admin of another organization\", () => {\n+    expect(canRead({ id: \"u\", orgId: \"org-b\", role: \"admin\" }, invoice())).toBe(\n+      false,\n+    );\n+  });\n+});\n+\n+describe(\"visibleInvoices\", () => {\n+  it(\"returns only invoices of the admin's own organization\", () => {\n+    const own = invoice();\n+    const foreign = invoice({ id: \"inv-2\", orgId: \"org-b\" });\n+    expect(\n+      visibleInvoices({ id: \"u\", orgId: \"org-a\", role: \"admin\" }, [\n+        own,\n+        foreign,\n+      ]),\n+    ).toEqual([own]);\n   });\n });\ndiff --git a/src/access.ts b/src/access.ts\nindex 9f2dadf..b25f02d 100644\n--- a/src/access.ts\n+++ b/src/access.ts\n@@ -6,9 +6,9 @@ export interface User {\n   role: \"member\" | \"admin\";\n }\n \n-/** Users may read invoices of their own organization only. */\n+/** Users, including admins, may read invoices of their own organization only. */\n export function canRead(user: User, invoice: Invoice): boolean {\n-  return user.role === \"admin\" || user.orgId === invoice.orgId;\n+  return user.orgId === invoice.orgId;\n }\n \n export function visibleInvoices(user: User, invoices: Invoice[]): Invoice[] {\n"
+}

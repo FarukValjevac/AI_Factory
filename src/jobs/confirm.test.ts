@@ -65,6 +65,26 @@ describe("confirmationGaps", () => {
     expect(gaps(review(row("major", "open"), { unmet }), confirm(fix()))).toEqual([]);
   });
 
+  it("wants every place of a finding that names several", () => {
+    const several = review(row("major", "open", "a.ts:1`, `b.ts:7"));
+    expect(gaps(several, confirm(fix("`a.ts:1`, `b.ts:7`")))).toEqual([]);
+    expect(gaps(several, confirm(fix("`b.ts:7` and `a.ts:1`")))).toEqual([]);
+    expect(gaps(several, confirm(fix("`a.ts:1`")))).toEqual([expect.stringMatching(/a\.ts:1, b\.ts:7/)]);
+    expect(gaps(several, confirm(fix("`a.ts:1`, `b.ts:7-9`")))).toEqual([expect.stringMatching(/no row/)]);
+  });
+
+  it.each([
+    ["a.ts:1, 7", "`a.ts:1` with 7 tests"],
+    ["a.ts:1, L7", "`a.ts:1`; `b.ts` L7"],
+    ["a.ts:1; tests", "`a.ts:1` fixed, tests added"],
+    ["a.ts:1, 7, b.ts:3", "`a.ts:1`, `b.ts:3`"],
+    ["a,b.ts:1", "`b.ts:1`"],
+  ])("takes the location %j only as a whole", (location, other) => {
+    const last = review(row("major", "open", location));
+    expect(gaps(last, confirm(fix(location)))).toEqual([]);
+    expect(gaps(last, confirm(fix(other)))).toEqual([expect.stringMatching(/no row/)]);
+  });
+
   const numbered = "| # | Severity | Location | Status |\n| --- | --- | --- | --- |\n";
   it.each<[string, string, RegExp]>([
     ["the first round", review(row("major", "open"), { round: 1 }), /second round/],

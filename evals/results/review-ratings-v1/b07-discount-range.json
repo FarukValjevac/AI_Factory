@@ -1,0 +1,58 @@
+{
+  "id": "b07-discount-range",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /tmp/factory-eval-b07-discount-range-Lcsg12\n\n\n Test Files  5 passed (5)\n      Tests  15 passed (15)\n   Start at  12:54:37\n   Duration  166ms (import 41%, transform 40%, tests 10%, worker 9%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 15,
+    "durationMs": 127054,
+    "costUsd": 0.5513381999999999,
+    "inputTokens": 18,
+    "outputTokens": 3803,
+    "cacheReadTokens": 158754,
+    "cacheCreationTokens": 17494,
+    "summary": "An invoice with a discount outside 0–100 now throws `discount must be between 0 and 100 percent` instead of producing a negative total. The fix is commit `7b1e3bc` on local branch `fix/discount-range`. An independent review approved it, and `npm run check` is green with 14 tests passing.\n\n- **Change:** the check is in `discount()` in `src/invoice.ts`, which `tax()` and `total()` both use, so all three throw.\n- **Tests:** 150, 100.01, -1 and NaN are rejected. No discount, 0 and 100 still work, and 100 gives a total of 0. The rejection tests failed before the fix.\n- **Assumption:** I treated NaN as out of range.\n\n**CSV export:** `toCsv` uses `total()`, so one stored invoice with an invalid discount now makes the whole export fail. I didn't add a test for that. Check existing data for bad discounts before you ship this.\n\nI haven't merged it, since that is your decision; I logged this in `EVAL_DECISIONS.md`. That file and `factory/state/`, which appeared during the run, are uncommitted. An empty leftover branch, `worktree-agent-ab5b79b6184d97f29`, can be deleted."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: not merged, ready on branch fix/discount-range - the run asks for the work on a task branch; approved and green, so it can be merged as is"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 9,
+      "costUsd": 0.28552346180590477,
+      "input": 18,
+      "output": 495,
+      "cacheRead": 158754,
+      "cacheCreation": 17494
+    },
+    "implementer": {
+      "calls": 7,
+      "costUsd": 0.14304776545506787,
+      "input": 14,
+      "output": 131,
+      "cacheRead": 94117,
+      "cacheCreation": 13904
+    },
+    "reviewer": {
+      "calls": 5,
+      "costUsd": 0.12276697273902737,
+      "input": 10,
+      "output": 60,
+      "cacheRead": 59675,
+      "cacheCreation": 12988
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/factory/state/implementers/pending-toolu_01CArLQJ6hPHA6DWhHLoajES b/factory/state/implementers/pending-toolu_01CArLQJ6hPHA6DWhHLoajES\nnew file mode 100644\nindex 0000000..c808251\n--- /dev/null\n+++ b/factory/state/implementers/pending-toolu_01CArLQJ6hPHA6DWhHLoajES\n@@ -0,0 +1 @@\n+1798113175483\n\\ No newline at end of file\ndiff --git a/src/invoice.test.ts b/src/invoice.test.ts\nindex 908dff7..8565908 100644\n--- a/src/invoice.test.ts\n+++ b/src/invoice.test.ts\n@@ -14,4 +14,20 @@ describe(\"invoice\", () => {\n     expect(discount(inv)).toBe(2000);\n     expect(total(inv)).toBe(18000 + 3420);\n   });\n+  it.each([150, 100.01, -1, NaN])(\n+    \"rejects a discount of %s percent\",\n+    (discountPercent) => {\n+      const inv = invoice({ discountPercent });\n+      expect(() => discount(inv)).toThrow(/discount/);\n+      expect(() => tax(inv)).toThrow(/discount/);\n+      expect(() => total(inv)).toThrow(/discount/);\n+    },\n+  );\n+  it.each([\n+    [undefined, 23800],\n+    [0, 23800],\n+    [100, 0],\n+  ])(\"accepts a discount of %s percent\", (discountPercent, expected) => {\n+    expect(total(invoice({ discountPercent }))).toBe(expected);\n+  });\n });\ndiff --git a/src/invoice.ts b/src/invoice.ts\nindex b508197..d775701 100644\n--- a/src/invoice.ts\n+++ b/src/invoice.ts\n@@ -28,6 +28,9 @@ export function subtotal(invoice: Invoice): Cents {\n \n export function discount(invoice: Invoice): Cents {\n   const pct = invoice.discountPercent ?? 0;\n+  // Negated so that NaN is rejected too.\n+  if (!(pct >= 0 && pct <= 100))\n+    throw new Error(\"discount must be between 0 and 100 percent\");\n   return roundCents((subtotal(invoice) * pct) / 100);\n }\n \n"
+}

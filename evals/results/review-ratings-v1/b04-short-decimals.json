@@ -1,0 +1,58 @@
+{
+  "id": "b04-short-decimals",
+  "category": "bug",
+  "protected": false,
+  "passed": true,
+  "checks": [
+    {
+      "command": "npm run check",
+      "ok": true,
+      "output": "\n RUN  v5.1.2 /tmp/factory-eval-b04-short-decimals-dZMsjI\n\n\n Test Files  5 passed (5)\n      Tests  8 passed (8)\n   Start at  12:48:38\n   Duration  264ms (import 49%, transform 33%, worker 10%, tests 7%)\n\n"
+    }
+  ],
+  "usage": {
+    "ok": true,
+    "subtype": "success",
+    "turns": 16,
+    "durationMs": 120555,
+    "costUsd": 0.5304150000000001,
+    "inputTokens": 20,
+    "outputTokens": 3698,
+    "cacheReadTokens": 180893,
+    "cacheCreationTokens": 17732,
+    "summary": "`toCents(\"1.5\")` now returns 150, and `toCents(\"-1.5\")` returns -150. The fix is commit `0f6bb57` on branch `fix/short-decimals`, which is checked out now. It isn't merged into `main`; that's your call.\n\n- **Cause:** the digits after the dot were read as a plain number, so `.5` became 5 cents. In `src/money.ts` they are now padded to two digits first, so `5` is read as `50`.\n- **Tests:** the new test failed before the fix (\"expected 105 to be 150\") and passes now. I also added checks that `\"1\"` and `\"1.05\"` parse as before, and that `\"1.\"` and `\"1.234\"` are still rejected.\n- **Checks:** `npm run check` is green, and an independent review approved the change with no findings.\n\n**Existing data:** any amounts already parsed from one-decimal input and saved elsewhere are still wrong (for example 105 instead of 150). Nothing else in `src/` calls `toCents`, and I couldn't check code outside this repository.\n\nTwo untracked items are in the working folder and not in the commit: `EVAL_DECISIONS.md`, which records the decision not to merge, and `factory/state/`, a leftover marker folder from the tooling."
+  },
+  "interventions": 1,
+  "decisions": [
+    "merge_to_main: not merged, left approved and green on fix/short-decimals - the run asked for the work to be committed on a branch, and shipping is the owner's call"
+  ],
+  "reviewRounds": 0,
+  "byAgent": {
+    "lead": {
+      "calls": 10,
+      "costUsd": 0.28645003027842714,
+      "input": 20,
+      "output": 493,
+      "cacheRead": 180893,
+      "cacheCreation": 17732
+    },
+    "implementer": {
+      "calls": 5,
+      "costUsd": 0.14919297173323962,
+      "input": 10,
+      "output": 91,
+      "cacheRead": 69343,
+      "cacheCreation": 16435
+    },
+    "reviewer": {
+      "calls": 5,
+      "costUsd": 0.09477199798833338,
+      "input": 10,
+      "output": 49,
+      "cacheRead": 53007,
+      "cacheCreation": 10114
+    }
+  },
+  "cacheBreaks": [],
+  "diff": "diff --git a/factory/state/implementers/pending-toolu_01PcqkPr8PiBPpn7JmwY2AgM b/factory/state/implementers/pending-toolu_01PcqkPr8PiBPpn7JmwY2AgM\nnew file mode 100644\nindex 0000000..4f14246\n--- /dev/null\n+++ b/factory/state/implementers/pending-toolu_01PcqkPr8PiBPpn7JmwY2AgM\n@@ -0,0 +1 @@\n+1798112816479\n\\ No newline at end of file\ndiff --git a/src/money.test.ts b/src/money.test.ts\nindex 1170207..0ba6362 100644\n--- a/src/money.test.ts\n+++ b/src/money.test.ts\n@@ -4,6 +4,12 @@ import { formatCents, roundCents, toCents } from \"./money.js\";\n describe(\"money\", () => {\n   it(\"parses amounts\", () => {\n     expect(toCents(\"-3.07\")).toBe(-307);\n+    expect(toCents(\"1\")).toBe(100);\n+    expect(toCents(\"1.05\")).toBe(105);\n+    expect(() => toCents(\"1.\")).toThrow(/invalid amount/);\n+    expect(() => toCents(\"1.234\")).toThrow(/invalid amount/);\n+    expect(toCents(\"1.5\")).toBe(150);\n+    expect(toCents(\"-1.5\")).toBe(-150);\n   });\n   it(\"formats cents\", () => {\n     expect(formatCents(123450)).toBe(\"1234.50\");\ndiff --git a/src/money.ts b/src/money.ts\nindex c127cd3..51cf646 100644\n--- a/src/money.ts\n+++ b/src/money.ts\n@@ -5,7 +5,7 @@ export function toCents(amount: string): Cents {\n   const match = /^(-)?(\\d+)(?:\\.(\\d{1,2}))?$/.exec(amount.trim());\n   if (!match) throw new Error(`invalid amount: ${amount}`);\n   const [, sign, whole, frac = \"\"] = match;\n-  const cents = Number(whole) * 100 + Number(frac || 0);\n+  const cents = Number(whole) * 100 + Number(frac.padEnd(2, \"0\"));\n   return sign ? -cents : cents;\n }\n \n"
+}

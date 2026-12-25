@@ -8,7 +8,7 @@ approve | changes-requested
 
 ## Findings
 
-Category (blockers and majors): see `factory/templates/failure-triage.md`.
+Location: every place the finding covers, each as a full `path:line`, separated by commas. Category (blockers and majors): see `factory/templates/failure-triage.md`.
 
 | Severity                | Category                                    | Location    | Finding                 | Suggested fix | Status       |
 | ----------------------- | ------------------------------------------- | ----------- | ----------------------- | ------------- | ------------ |

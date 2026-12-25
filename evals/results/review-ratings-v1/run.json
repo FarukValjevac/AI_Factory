@@ -1,0 +1,13 @@
+{
+  "name": "review-ratings-v1",
+  "model": "agent default",
+  "runtime": "claude",
+  "exclude": [],
+  "removeSections": [],
+  "trialRole": null,
+  "roles": null,
+  "prefixes": [
+    "b0",
+    "s0"
+  ]
+}
