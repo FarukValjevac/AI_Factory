@@ -12,12 +12,12 @@ prefer otherwise.
 
 ## What counts
 
-The AI Factory runs AI agents that read and write code, run commands, open pull requests and send messages to the
+The AI Factory runs AI agents that read and write code, run commands, open pull requests and can send messages to the
 owner's Telegram. Its guards (hooks, the command allowlist for headless jobs, the decision policy) decide what an agent
 may do without asking. Problems in those areas count, for example:
 
 - a way for a job to run a command, merge into the default branch, delete data, install a package or deploy without
-  the owner's approval;
+  the approval that the project's decision policy asks for;
 - a way for a job to change its own guards: hooks, settings, the factory CLI or the policy in its factory home;
 - reading or writing files outside the project, its worktrees and its factory home, or reading `.env` and key files;
 - secrets, tokens, Telegram ids or factory notes ending up in a project, a commit, a pull request, an issue or a log

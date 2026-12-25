@@ -1,34 +1,29 @@
-# Branch protection for `main`
+# Protection of `main`
 
-Branch protection and rulesets on a **private** repository need GitHub Pro (or Team). The repo is on the free plan, so the API returns 403 and protection is **not enabled yet**.
+The repository is public, so GitHub's rules work on the free plan. Since 2026-12-24 a ruleset named `main` is active:
 
-## Until then, the same rules are enforced by
+- changes reach `main` only through a pull request, merged as a squash
+- `Quality gates` must be green
+- no force push, and `main` cannot be deleted
 
-- **Local hooks** (`.claude/settings.json`): agents cannot commit or push on `main`.
-- **The merge flow** (`github-story-to-merge`): squash-merges only when every check is green.
-- **The guardrail check** below fails PRs without a prefix or a linked issue.
-
-## Enable it after upgrading
-
-Settings → Branches → Add rule for `main`, or run:
+No approving review is required on GitHub: the factory's own flow asks for one ([job-gates.md](job-gates.md)). To see the active rules:
 
 ```sh
-gh api -X PUT repos/FarukValjevac/AI_Factory/branches/main/protection --input - <<'JSON'
-{
-  "required_status_checks": {
-    "strict": true,
-    "contexts": ["Quality gates", "Secret scan", "Dependency audit", "title-and-issue"]
-  },
-  "enforce_admins": false,
-  "required_pull_request_reviews": null,
-  "restrictions": null,
-  "allow_force_pushes": false,
-  "allow_deletions": false
-}
-JSON
+gh api repos/FarukValjevac/AI_Factory/rules/branches/main
 ```
 
-## Required checks
+## What the rule does not cover
+
+GitHub blocks a merge only for `Quality gates`. For the other checks these stand in:
+
+- **The merge flow** (`factory merge`, `github-story-to-merge`) merges only when every check is green, and a hook refuses `gh pr merge` until then.
+- **Local hooks** (`.claude/settings.json`) stop agents before they commit or push on `main`.
+
+A merge on the GitHub website passes neither. To make another check required, add it under Settings → Rules → `main`. For the release pull request it must then report a commit status of its own, as `Quality gates` does.
+
+## The checks
+
+The main ones on every pull request. `Agent and skill gate` (`factory-gate.yml`) runs too, and `Clean Linux` (`install.yml`) when the README, the plugin or the bundle changes.
 
 | Check              | Workflow           | Fails when                                                                |
 | ------------------ | ------------------ | ------------------------------------------------------------------------- |
