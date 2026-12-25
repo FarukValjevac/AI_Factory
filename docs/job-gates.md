@@ -42,7 +42,7 @@ Design: unchanged
 
 - the task's newest review is of round 2 or later, and every open finding in it is a major or a minor. Only the status `fixed` closes one, not "fixed in part"
 - the commit holds the change as it is now, and `Design: unchanged` is there. The script cannot see whether that is true: it is the Lead's word
-- every open major has a row of its own with its location, every criterion not met has a `Criterion` row, and every row names its test in backticks
+- every open major has a row of its own that names each place of its location, every criterion not met has a `Criterion` row, and every row names its test in backticks
 
 Whatever it cannot read for certain counts as a reason for another review. The code is in [src/jobs/confirm.ts](../src/jobs/confirm.ts).
 

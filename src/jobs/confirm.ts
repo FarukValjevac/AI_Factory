@@ -46,6 +46,13 @@ const plain = (cell: string) => cell.replace(/[`*]/g, "").trim();
 const names = (text: string, place: string) =>
   new RegExp(`(?<![\\w./-])${place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w|[.:/,-]\\w)`).test(text);
 
+/** Does the text name every place of a finding's location, which can be a list: `a.ts:1`, `b.ts:7`? */
+const namesAll = (text: string, location: string) => {
+  const places = location.split(/[,;]/).map((p) => p.trim());
+  // "a.ts:1, 7" or "a.ts:1, L7" counts only as a whole: a 7 on its own could stand for anything in the text.
+  return names(text, location) || places.every((p) => /^\S*[./:]\S*$/.test(p) && names(text, p));
+};
+
 const roundOf = (review: string) => Number(/^\W*Round:\W*(\d+)/m.exec(review)?.[1] ?? 0);
 
 /**
@@ -107,7 +114,7 @@ export function confirmationGaps(
   const out: string[] = [];
   // Every row stands for one finding or one criterion.
   for (const place of majors.map((r) => at(r, "location"))) {
-    const i = left.findIndex((f) => !/^criterion\b/i.test(f) && names(f, place));
+    const i = left.findIndex((f) => !/^criterion\b/i.test(f) && namesAll(f, place));
     if (i < 0) out.push(`the confirmation has no row of its own for the open major at ${place}`);
     else left.splice(i, 1);
   }

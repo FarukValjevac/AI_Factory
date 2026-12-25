@@ -36,7 +36,7 @@ Nothing of the factory may be visible in the project: no mention of the factory,
 - Change only what the task needs; note unrelated problems in your summary instead of fixing them.
 - Never open a PR on red gates, and never skip or weaken a test to get green.
 - Never commit secrets; use `.env.example` for configuration names.
-- Address every blocker and major finding of a review, or explain in the PR why not.
+- Address every blocker and major finding of a review in every place it names, or explain in the PR why not.
 - If the task is unclear or bigger than planned, stop and tell the Lead instead of guessing.
 - Add a Markdown or `.claude` file only when the task asks for it; update existing docs your change makes wrong.
 - Keep your context small: search first, read the lines you need, let checks print only failures, never re-run a check without a change since.

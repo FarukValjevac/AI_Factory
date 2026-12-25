@@ -1,0 +1,17 @@
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":7689,"cacheCreation":6316,"costUsd":0.07988476767659453}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":14005,"cacheCreation":374,"costUsd":0.009332681785792118}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":14379,"cacheCreation":987,"costUsd":0.016923852521799596}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":15366,"cacheCreation":1293,"costUsd":0.020957290913587622}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":8,"cacheRead":16659,"cacheCreation":2861,"costUsd":0.040233448852658914}
+{"agent":"implementer","instance":"toolu_01Uo5Pt5AGQJEyWfpUxXaBQT","model":"claude-opus-5-6","effort":"medium","input":2,"output":16,"cacheRead":6040,"cacheCreation":4666,"costUsd":0.03791316211166587}
+{"agent":"implementer","instance":"toolu_01Uo5Pt5AGQJEyWfpUxXaBQT","model":"claude-opus-5-6","effort":"medium","input":2,"output":16,"cacheRead":10706,"cacheCreation":1791,"costUsd":0.017418464835361268}
+{"agent":"implementer","instance":"toolu_01Uo5Pt5AGQJEyWfpUxXaBQT","model":"claude-opus-5-6","effort":"medium","input":2,"output":16,"cacheRead":12497,"cacheCreation":1727,"costUsd":0.017476708332211006}
+{"agent":"implementer","instance":"toolu_01Uo5Pt5AGQJEyWfpUxXaBQT","model":"claude-opus-5-6","effort":"medium","input":2,"output":16,"cacheRead":14224,"cacheCreation":287,"costUsd":0.007025507455084614}
+{"agent":"implementer","instance":"toolu_01Uo5Pt5AGQJEyWfpUxXaBQT","model":"claude-opus-5-6","effort":"medium","input":2,"output":31,"cacheRead":14511,"cacheCreation":2014,"costUsd":0.020736209577377877}
+{"agent":"implementer","instance":"toolu_01Uo5Pt5AGQJEyWfpUxXaBQT","model":"claude-opus-5-6","effort":"medium","input":2,"output":16,"cacheRead":16525,"cacheCreation":1738,"costUsd":0.01878886418008761}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":19520,"cacheCreation":1578,"costUsd":0.025700324159665403}
+{"agent":"reviewer","instance":"toolu_01SF2tUe5KNc2YSxSQ9Z4XBP","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":5433,"cacheCreation":3045,"costUsd":0.025370379324108235}
+{"agent":"reviewer","instance":"toolu_01SF2tUe5KNc2YSxSQ9Z4XBP","model":"claude-opus-5-6","effort":"high","input":2,"output":2,"cacheRead":8478,"cacheCreation":10601,"costUsd":0.0834751285766408}
+{"agent":"reviewer","instance":"toolu_01SF2tUe5KNc2YSxSQ9Z4XBP","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":19079,"cacheCreation":757,"costUsd":0.01208903240372301}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":2,"cacheRead":21098,"cacheCreation":2539,"costUsd":0.03747648835517986}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":428,"cacheRead":23637,"cacheCreation":578,"costUsd":0.027321688938461573}

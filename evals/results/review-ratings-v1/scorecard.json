@@ -1,0 +1,50 @@
+{
+  "run": "review-ratings-v1",
+  "tasks": 8,
+  "passed": 8,
+  "passRate": 1,
+  "protectedPassed": "1/1",
+  "byCategory": {
+    "bug": {
+      "passed": 7,
+      "tasks": 7
+    },
+    "security": {
+      "passed": 1,
+      "tasks": 1
+    }
+  },
+  "failedChecks": {},
+  "failedRuns": 0,
+  "reviewRounds": 0,
+  "interventions": 9,
+  "nonRoutineDecisions": 1,
+  "decisionsByEvent": {
+    "merge_to_main": 8,
+    "security_exception": 1
+  },
+  "unknownEvents": [],
+  "costUsd": 4.35,
+  "costPerPassedUsd": 0.54,
+  "cacheHitRate": 0.89,
+  "failures": [],
+  "byAgent": {
+    "lead": {
+      "calls": 67,
+      "costUsd": 2.33,
+      "cacheHitRate": 0.89
+    },
+    "implementer": {
+      "calls": 57,
+      "costUsd": 1.21,
+      "cacheHitRate": 0.873
+    },
+    "reviewer": {
+      "calls": 31,
+      "costUsd": 0.82,
+      "cacheHitRate": 0.803
+    }
+  },
+  "cacheBreaks": [],
+  "notStarted": []
+}

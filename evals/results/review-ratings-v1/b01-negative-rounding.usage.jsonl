@@ -1,0 +1,17 @@
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":7689,"cacheCreation":6321,"costUsd":0.07964079456326163}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":14010,"cacheCreation":405,"costUsd":0.009675283144993814}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":4,"cacheRead":14415,"cacheCreation":1852,"costUsd":0.027016367551021186}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":16267,"cacheCreation":358,"costUsd":0.009789806904669249}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":8,"cacheRead":16625,"cacheCreation":4139,"costUsd":0.05559870322174231}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":7,"cacheRead":20764,"cacheCreation":1024,"costUsd":0.018975098473120677}
+{"agent":"implementer","instance":"toolu_01KFZfDxpbKAsNxab7D4kLkp","model":"claude-opus-5-6","effort":"medium","input":2,"output":16,"cacheRead":4727,"cacheCreation":6273,"costUsd":0.049573902888471924}
+{"agent":"implementer","instance":"toolu_01KFZfDxpbKAsNxab7D4kLkp","model":"claude-opus-5-6","effort":"medium","input":2,"output":8,"cacheRead":11000,"cacheCreation":2889,"costUsd":0.02553697574831727}
+{"agent":"implementer","instance":"toolu_01KFZfDxpbKAsNxab7D4kLkp","model":"claude-opus-5-6","effort":"medium","input":2,"output":34,"cacheRead":13889,"cacheCreation":709,"costUsd":0.010648583213959596}
+{"agent":"implementer","instance":"toolu_01KFZfDxpbKAsNxab7D4kLkp","model":"claude-opus-5-6","effort":"medium","input":2,"output":16,"cacheRead":14598,"cacheCreation":1029,"costUsd":0.012747375403873638}
+{"agent":"implementer","instance":"toolu_01KFZfDxpbKAsNxab7D4kLkp","model":"claude-opus-5-6","effort":"medium","input":2,"output":32,"cacheRead":15627,"cacheCreation":1162,"costUsd":0.014556060987713296}
+{"agent":"implementer","instance":"toolu_01KFZfDxpbKAsNxab7D4kLkp","model":"claude-opus-5-6","effort":"medium","input":2,"output":16,"cacheRead":16789,"cacheCreation":1136,"costUsd":0.014225552100374106}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":3,"cacheRead":21788,"cacheCreation":1657,"costUsd":0.026856277308716266}
+{"agent":"reviewer","instance":"toolu_013hhN6oJFSzfxWEhyfH9XZ1","model":"claude-opus-5-6","effort":"high","input":2,"output":16,"cacheRead":5433,"cacheCreation":3060,"costUsd":0.025387517685292557}
+{"agent":"reviewer","instance":"toolu_013hhN6oJFSzfxWEhyfH9XZ1","model":"claude-opus-5-6","effort":"high","input":2,"output":4,"cacheRead":8493,"cacheCreation":3955,"costUsd":0.03274954239546289}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":8,"cacheRead":23445,"cacheCreation":2345,"costUsd":0.03587145400868428}
+{"agent":"lead","instance":"lead","model":"claude-opus-5-6","effort":"high","input":2,"output":357,"cacheRead":25790,"cacheCreation":455,"costUsd":0.024220104400325168}
