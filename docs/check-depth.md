@@ -17,6 +17,10 @@ The reviewer's model follows the depth: Opus for deep, Sonnet for normal, Haiku 
 - **deep:** anything where a mistake is expensive or hard to see: authentication and permissions, money, secrets and personal data, deleting or migrating data, input from outside (forms, uploads, webhooks, URLs), shell commands, dependencies, public APIs, infrastructure.
 - In doubt, the deeper one. A task whose depth is missing or not one of the three counts as **deep**.
 
+## How many reviews
+
+At most two full ones per task. What is left after the second is fixed with a test each and confirmed by the Lead; a third review only when a blocker was still open or the design changed ([job-gates.md](job-gates.md)). The reviewer never waits for CI.
+
 ## Where it is recorded
 
 The `Depth` column of the task table in `plan.md` (template: [factory/templates/plan.md](../factory/templates/plan.md)). `npm run factory -- depth <job>` prints, per task of the job's plan, its depth and the checks to run and to skip (`--json` for scripts); the rules are in [src/jobs/depth.ts](../src/jobs/depth.ts).

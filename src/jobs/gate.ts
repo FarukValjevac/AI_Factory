@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import type { DecisionClass } from "../decisions/policy.js";
+import { confirmationGaps, readReview } from "./confirm.js";
 import type { Depth } from "./depth.js";
 import { guarded } from "./guarded.js";
 
@@ -140,15 +141,6 @@ export function ciState(pr: Pick<PullRequest, "statusCheckRollup">): "green" | "
   return results.includes("SUCCESS") ? "green" : "none";
 }
 
-/** The verdict and the reviewed commit of a review file (factory/templates/review.md). */
-export function readReview(text: string): { approved: boolean; commit?: string } {
-  const verdict = /^## Verdict\s+([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(text)?.[1]?.trim() ?? "";
-  return {
-    approved: /^\W*approved?\b(?!\s*\|)/i.test(verdict),
-    commit: /\b(?:head|commit)\b[^\n0-9a-f]{0,6}`?([0-9a-f]{7,40})\b/i.exec(text)?.[1],
-  };
-}
-
 /** Did the owner choose to merge this pull request, in the home's decision log? */
 export function ownerApprovedMerge(logDir: string, pr: number): boolean {
   if (!existsSync(logDir)) return false;
@@ -173,6 +165,9 @@ export interface MergeFacts {
   depth?: Depth;
   /** Every review file of the job. */
   reviews: string[];
+  /** The review of the task's newest round and the Lead's confirm-<task>.md, for fixes after the second review. */
+  taskReview?: string;
+  confirmation?: string;
   /** Is the change the reviewer saw the change this pull request makes now? */
   reviewedNow: (commit: string) => boolean;
   /** The task's gate result; it counts only for task branches, where CI may not run. */
@@ -202,6 +197,8 @@ export function mergeBlockers(f: MergeFacts): string[] {
     // Later rounds are separate files, so the commit a review names decides which of them count.
     const now = f.reviews.map(readReview).filter((r) => r.commit && f.reviewedNow(r.commit));
     if (!f.reviews.length) out.push("there is no review");
+    else if (!now.length && f.confirmation !== undefined)
+      out.push(...confirmationGaps(f.taskReview, f.confirmation, f.reviewedNow));
     else if (!now.length) out.push("no review names a commit with the change as it is now");
     else if (!now.every((r) => r.approved)) out.push("the review does not approve it");
   }

@@ -19,10 +19,32 @@ Merges only when nothing is missing, else says what is (`--dry-run` only asks):
 
 - open, no draft, no conflict
 - every check on its latest commit finished and none failed, runs started by hand included. No CI at all counts as missing; only for a pull request into a job's own branch the green gate at the same commit is enough
-- an approving review of exactly this change. Merging the base branch in keeps the review valid, any other change does not. Tasks of light depth need none
+- an approving review of exactly this change. Merging the base branch in keeps the review valid, any other change does not. Tasks of light depth need none. After the second review the Lead may confirm the last fixes instead (below)
 - the owner's yes in the decision log, where `decisions.yml` asks for `merge_to_main`
 - nothing that branch protection still blocks, also for an administrator, and not behind the base where protection asks for that
 - not a headless job merging into the default branch
+
+## At most two full reviews
+
+The first two reviews find nearly all serious problems, so a third one is the exception. When no blocker is open after the second review and the design stays, the implementer fixes what is left, each with a test that fails without the fix. The Lead checks the fixes and writes `confirm-<task>.md` in the job's folder:
+
+```markdown
+Commit: `<sha of the branch head>`
+Design: unchanged
+
+| Finding                               | Fix    | Test                    |
+| ------------------------------------- | ------ | ----------------------- |
+| `src/a.ts:12`                         | <what> | `src/a.test.ts: <name>` |
+| Criterion 2: <as the review names it> | <what> | `src/a.test.ts: <name>` |
+```
+
+`factory merge` takes it instead of a third review only when
+
+- the task's newest review is of round 2 or later, and every open finding in it is a major or a minor. Only the status `fixed` closes one, not "fixed in part"
+- the commit holds the change as it is now, and `Design: unchanged` is there. The script cannot see whether that is true: it is the Lead's word
+- every open major has a row of its own with its location, every criterion not met has a `Criterion` row, and every row names its test in backticks
+
+Whatever it cannot read for certain counts as a reason for another review. The code is in [src/jobs/confirm.ts](../src/jobs/confirm.ts).
 
 ## Typed by hand
 

@@ -56,4 +56,7 @@ Tried in a cloud session on 2026-12-24:
   change and two revisions, the reviewer read it three times. Nothing used the owner's computer.
 - The plugin's guards run: a commit that looked like one on `main` was blocked.
 
-Not tried yet: a job that needs an answer on Telegram, and a session that ends in the middle of a job.
+- A helper cannot start helpers in a thread of a Claude project (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`, tried on
+  2026-12-25). `/factory:run` therefore works on one issue per thread there and asks for a new thread for the next.
+
+Not tried yet: that hand-over to a new thread, a `factory:lead` helper per issue on a computer, a job that needs an answer on Telegram, and a session that ends in the middle of a job.

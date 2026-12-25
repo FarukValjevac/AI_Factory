@@ -9,7 +9,6 @@ import {
   type MergeFacts,
   ownerApprovedMerge,
   type PullRequest,
-  readReview,
   renderGate,
   runCheck,
   runChecks,
@@ -84,6 +83,21 @@ describe("mergeBlockers", () => {
     expect(mergeBlockers({ ...facts, reviews: [first] })).toHaveLength(1);
   });
 
+  it("takes the Lead's confirmation only when no review saw the change as it is now", () => {
+    const old = `Round: 2 · Commit: \`bbbbbbbb\`\n\n## Verdict\n\nchanges-requested\n\n| Severity | Location | Status |\n| --- | --- | --- |\n| major | \`a.ts:1\` | open |\n\n## Criteria not met\n\n- None\n`;
+    const confirmation =
+      "Commit: `aaaaaaaa`\nDesign: unchanged\n\n| Finding | Fix | Test |\n| --- | --- | --- |\n| `a.ts:1` | x | `a.test.ts` |\n";
+    const facts = { ...ready, reviewedNow: (c: string) => c.startsWith("a"), taskReview: old };
+    expect(mergeBlockers({ ...facts, reviews: [old], confirmation })).toEqual([]);
+    expect(mergeBlockers({ ...facts, reviews: [old] })).toEqual([expect.stringMatching(/as it is now/)]);
+    expect(mergeBlockers({ ...facts, reviews: [], confirmation })).toEqual(["there is no review"]);
+    expect(mergeBlockers({ ...facts, reviews: [review("changes-requested")], confirmation })).toEqual([
+      "the review does not approve it",
+    ]);
+    const red = { ...pr, statusCheckRollup: [{ status: "COMPLETED", conclusion: "FAILURE" }] };
+    expect(mergeBlockers({ ...facts, pr: red, reviews: [old], confirmation })).toEqual(["CI is red"]);
+  });
+
   it("takes the gate instead of CI only for a task branch, at the same commit", () => {
     const gate = { task: "1", commit: pr.headRefOid, pass: true, checks: [], watch: [] };
     const task = { ...pr, baseRefName: "7-job", statusCheckRollup: [] };
@@ -97,13 +111,6 @@ it("reads commit statuses, and does not call skipped checks green", () => {
   expect(ciState({ statusCheckRollup: [{ state: "SUCCESS" }] })).toBe("green");
   expect(ciState({ statusCheckRollup: [{ state: "PENDING" }] })).toBe("pending");
   expect(ciState({ statusCheckRollup: [{ status: "COMPLETED", conclusion: "SKIPPED" }] })).toBe("none");
-});
-
-it("reads the verdict and commit as reviewers write them", () => {
-  const t =
-    "Diff: `git diff origin/main...origin/97-x` (head `279ab4e5`)\n\n## Verdict\n\n**approve**\n\nFine.\n";
-  expect(readReview(t)).toEqual({ approved: true, commit: "279ab4e5" });
-  expect(readReview("## Verdict\n\nnot approved\n").approved).toBe(false);
 });
 
 it("finds the owner's yes for this pull request only", () => {

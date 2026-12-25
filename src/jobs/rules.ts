@@ -12,8 +12,25 @@ const words = (event: string) => event.replaceAll("_", " ");
 export const attributionOff = (env = process.env): boolean =>
   env.FACTORY_ATTRIBUTION?.trim().toLowerCase() === "off";
 
+/** Can a helper start helpers of its own? Claude Code allows three layers unless the environment says otherwise. */
+export function helpersCanNest(env = process.env): boolean {
+  const depth = Number(env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH?.trim() || 3);
+  return depth >= 2;
+}
+
+/** How the next issue gets a conversation that does not carry the last one along. */
+const freshConversation = (nested: boolean) =>
+  "A fresh conversation for each issue, because a long one pays for everything before it at every step. " +
+  (nested
+    ? "With more than one issue, or a new one after a finished job, do not lead yourself: start one `factory:lead` helper per issue. Its message holds the issue number, the absolute job folder, the request, and that it runs `<cli> lead-prompt` first, leads only this issue, runs its own helpers in the foreground and returns the result or the question for the owner. You ask the owner and pass on the answer. If you are such a helper, lead your issue yourself. A helper that has no `Agent` tool says so at once; then lead here, one issue after the other."
+    : "This conversation leads one issue. When it is merged or waits for the owner and more are left, bring the job's notes up to date and hand the rest on: in a Claude project ask the coordinator for a new thread that goes on with the same request and the numbers left, attach the owner's message, say that this one has stopped working, and end here. A question you already asked stays yours: when the answer comes, write it into the job folder, delete `waiting.md` and tell the thread that goes on. Only where no new conversation can be started, go on here.");
+
 /** The working rules of a session job. `policy`: undefined when decisions.yml does not load. */
-export function workingRules(policy: DecisionPolicy | undefined, noAttribution: boolean): string {
+export function workingRules(
+  policy: DecisionPolicy | undefined,
+  noAttribution: boolean,
+  nested = helpersCanNest(),
+): string {
   const rules: string[] = [];
   if (policy) {
     const asks = policy.ask
@@ -41,6 +58,7 @@ export function workingRules(policy: DecisionPolicy | undefined, noAttribution: 
     );
   rules.push(
     "One session at a time works on this project. When another session does, tell the owner and start nothing. An issue that `<cli> work` lists as `wait` is only left alone.",
+    freshConversation(nested),
   );
   if (noAttribution)
     rules.push(

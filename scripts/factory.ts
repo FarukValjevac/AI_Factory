@@ -203,6 +203,7 @@ import {
 } from "../src/github/rest.js";
 import { type OpenIssue, planWork } from "../src/jobs/work.js";
 import { readHelperCosts, renderCosts } from "../src/usage/job-cost.js";
+import { newestReview } from "../src/jobs/confirm.js";
 import { checksFor, EFFORT_RULES, planDepths, REVIEW_MODEL } from "../src/jobs/depth.js";
 import {
   gateCommands,
@@ -1615,16 +1616,23 @@ switch (command) {
         encoding: "utf8",
       }).stdout.split(" ")[0];
     };
+    const reviews = Object.fromEntries(
+      (notes && existsSync(notes) ? readdirSync(notes) : [])
+        .filter((f) => /^review.*\.md$/.test(f))
+        .map((f) => [f, readFileSync(join(notes!, f), "utf8")]),
+    );
+    const tasks = planDepths(read("plan.md") ?? "");
     const blockers = mergeBlockers({
       pr: view,
       defaultBranch: pull.base.repo.default_branch,
-      depth: planDepths(read("plan.md") ?? "").find((t) => t.task === values.task)?.depth,
-      reviews:
-        notes && existsSync(notes)
-          ? readdirSync(notes)
-              .filter((f) => /^review.*\.md$/.test(f))
-              .map((f) => readFileSync(join(notes, f), "utf8"))
-          : [],
+      depth: tasks.find((t) => t.task === values.task)?.depth,
+      reviews: Object.values(reviews),
+      taskReview: newestReview(
+        reviews,
+        values.task,
+        tasks.map((t) => t.task),
+      ),
+      confirmation: read(`confirm-${values.task}.md`),
       reviewedNow: (commit) => {
         const seen = patch(commit);
         return seen !== undefined && seen !== "" && seen === patch(view.headRefOid);

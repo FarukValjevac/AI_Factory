@@ -1,6 +1,18 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { checksFor, planDepths } from "./depth.js";
+import { checksFor, EFFORT_RULES, planDepths } from "./depth.js";
+
+describe("EFFORT_RULES", () => {
+  it("limits full reviews to two, and lets the confirmation count as the approval", () => {
+    expect(EFFORT_RULES).toMatch(/At most two full reviews per task/);
+    expect(EFFORT_RULES).toMatch(/counts as the reviewer's approval wherever these instructions ask for one/);
+    expect(EFFORT_RULES).toMatch(/blocker still open or a changed design needs the third review/);
+  });
+
+  it("has the Lead tell the reviewer to leave CI alone", () => {
+    expect(EFFORT_RULES).toMatch(/say in its message: .*do not look at CI, do not wait for it/);
+  });
+});
 
 describe("checksFor", () => {
   it("follows the rules: light tests and lint, normal adds review, deep adds security and hidden scenarios", () => {
