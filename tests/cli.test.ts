@@ -43,10 +43,11 @@ describe("factory CLI", () => {
       expect(r.status).toBe(0);
       return r.stdout.trim();
     };
-    // What a project thread's folder holds: tool results, no transcript.
+    // What a project thread's folder holds: tool results and the link to its pull request, no conversation.
     const session = join(claude, "projects", "app", "session");
     mkdirSync(join(session, "tool-results"), { recursive: true });
     writeFileSync(join(session, "tool-results", "a.txt"), "x");
+    writeFileSync(join(claude, "projects", "app", "session.jsonl"), '{"type":"pr-link","prNumber":1}\n');
     expect(cost("true")).toContain("Not available in this cloud session");
     expect(cost("true", "97")).toContain("Not available in this cloud session");
     expect(JSON.parse(cost("true", "--json"))).toEqual([]);
@@ -54,7 +55,7 @@ describe("factory CLI", () => {
     expect(cost("", "97")).toBe("No helpers found for job 97.");
     expect(JSON.parse(cost("", "--json"))).toEqual([]);
 
-    writeFileSync(join(session, "main.jsonl"), "{}");
+    writeFileSync(join(session, "main.jsonl"), '{"type":"user","message":{"content":"Hi"}}\n');
     expect(cost("true")).toBe("No job helpers found.");
   }, 60_000);
 
