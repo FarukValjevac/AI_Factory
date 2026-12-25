@@ -7,11 +7,11 @@ export const EFFORT_RULES = [
   "- Depth `light` (no reviewer): nothing a user can do changes, or a test would catch any mistake: docs, texts, comments, renames, formatting, tests, config without behaviour. `deep`: sign-in, permissions, money, secrets, personal data, deleting or migrating data, outside input, shell commands, dependencies, public APIs, infrastructure. Everything else `normal`; in doubt the deeper one. An owner's answer that every change is reviewed counts more.",
   "- A request that is one existing issue and fits one pull request needs no story, sub-issue, second task or `spec.md`: the issue is the spec, `plan.md` holds the design line and one row.",
   "- Start from the fetched default branch, not the local copy.",
-  "- Before a review: `<cli> gate <job> <task> --dir <the implementer's worktree>` runs the fast checks on the committed work. FAIL goes back to the implementer with that file, no reviewer starts. On PASS give the reviewer the file; the checks are not run again.",
+  "- Before a review: `<cli> gate <job> <task> --dir <the implementer's worktree>` runs the fast checks on the committed work. FAIL goes back to the implementer with that file, no reviewer starts. On PASS give the reviewer the file and say in its message: do not run these checks again, do not look at CI, do not wait for it.",
   "- Long suites (end-to-end, full builds) run once per change, in CI when it covers them. Locally, helpers run the fast checks and only the end-to-end tests of the changed part.",
   "- The reviewer's model follows the depth: `<cli> depth <job>` prints it; pass it as `model`. The review file names the commit it looked at.",
-  "- Nobody waits idle for CI: the implementer returns as soon as the pull request is open, the review starts after the gate, and you watch CI meanwhile. The reviewer never looks at CI or waits for it. Red CI goes back to the implementer.",
-  "- At most two full reviews per task. After the second, when no blocker is open and the design stays, the implementer fixes the remaining findings in one go, each with a test that fails without the fix. You check every fix and write `confirm-<task>.md` in the job folder: a line `Commit: <sha>` and a table `| Finding | Fix | Test |`, one row per fix, every open major among them. `<cli> merge` takes it instead of a third review. A blocker still open or a changed design needs the third review.",
+  "- Nobody waits idle for CI: the implementer returns as soon as the pull request is open, the review starts after the gate, and you watch CI meanwhile. Red CI goes back to the implementer.",
+  "- At most two full reviews per task. After the second, when no blocker is open and the design stays, the implementer fixes the remaining findings in one go, each with a test that fails without the fix. You check every fix and write `confirm-<task>.md` in the job folder: a line `Commit: <sha>`, a line `Design: unchanged` and a table `| Finding | Fix | Test |`: a row per fix with the finding's location as the review has it, `Criterion …` for a criterion not met, the test in backticks. It counts as the reviewer's approval wherever these instructions ask for one, and `<cli> merge` checks it. A blocker still open or a changed design needs the third review.",
   "- Put everything a helper needs into one message. Every short message to a helper or conversation that already did a lot pays for all of it again.",
   "- Tell every helper its own scratch folder (one per helper, never shared), the path of the project's stack skill and the runtime version the project names (.nvmrc, engines).",
   "- Passing tests do not prove what only a real service or release run can show (a live API, a release or deploy workflow). Prove it before the release where that is free and allowed, such as a trial run of the workflow on a branch. Otherwise leave that criterion open and tell the owner what is unproven and which command proves it.",
@@ -51,11 +51,12 @@ export interface TaskDepth {
   recorded: boolean;
 }
 
-const cells = (line: string) =>
+/** The cells of a markdown table row; an escaped `|` stays inside its cell. */
+export const cells = (line: string) =>
   line
     .trim()
     .replace(/^\||\|$/g, "")
-    .split("|")
+    .split(/(?<!\\)\|/)
     .map((c) => c.trim());
 
 /** The depth per task from plan.md's task table (the row's `#` and `Depth` columns). */

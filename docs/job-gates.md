@@ -30,12 +30,21 @@ The first two reviews find nearly all serious problems, so a third one is the ex
 
 ```markdown
 Commit: `<sha of the branch head>`
+Design: unchanged
 
-| Finding | Fix | Test |
-| ------- | --- | ---- |
+| Finding                               | Fix    | Test                    |
+| ------------------------------------- | ------ | ----------------------- |
+| `src/a.ts:12`                         | <what> | `src/a.test.ts: <name>` |
+| Criterion 2: <as the review names it> | <what> | `src/a.test.ts: <name>` |
 ```
 
-`factory merge` takes it instead of a third review only when the review file says round 2 or later, no blocker in it is open, the commit holds the change as it is now, and there are at least as many rows as open majors, each with a test. It cannot see whether the design changed: that is the Lead's call, and then a third review is due.
+`factory merge` takes it instead of a third review only when
+
+- the task's newest review is of round 2 or later, and every open finding in it is a major or a minor. Only the status `fixed` closes one, not "fixed in part"
+- the commit holds the change as it is now, and `Design: unchanged` is there. The script cannot see whether that is true: it is the Lead's word
+- every open major has a row with its location, every criterion not met has a `Criterion` row, and every row names its test in backticks
+
+Whatever it cannot read for certain counts as a reason for another review. The code is in [src/jobs/confirm.ts](../src/jobs/confirm.ts).
 
 ## Typed by hand
 

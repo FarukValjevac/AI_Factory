@@ -84,61 +84,19 @@ describe("mergeBlockers", () => {
     expect(mergeBlockers({ ...facts, reviews: [first] })).toHaveLength(1);
   });
 
-  describe("fixes after the second review", () => {
-    const row = (severity: string, status: string) =>
-      `| ${severity} | skill | \`a.ts:1\` | a \\| b | x | ${status} |\n`;
-    const second = (rows: string, round = 2) =>
-      review("changes-requested")
-        .replace("aaaaaaaa", "bbbbbbbb")
-        .replace("Commit:", `Round: ${round} · Commit:`) +
-      `\n| Severity | Category | Location | Finding | Suggested fix | Status |\n| --- | --- | --- | --- | --- | --- |\n${rows}`;
-    const confirm = (...tests: string[]) =>
-      `Commit: \`${"a".repeat(8)}\`\n\n| Finding | Fix | Test |\n| --- | --- | --- |\n` +
-      tests.map((t) => `| 1 | done | ${t} |\n`).join("");
-    const check = (taskReview: string, confirmation?: string) =>
-      mergeBlockers({
-        ...ready,
-        reviews: [taskReview],
-        taskReview,
-        confirmation,
-        reviewedNow: (c) => c.startsWith("a"),
-      });
-    const left = second(row("blocker", "fixed") + row("major", "open") + row("major", "fixed"));
-
-    it("takes the Lead's confirmation with a test per open major", () => {
-      expect(check(left, confirm("a.test.ts: keeps b"))).toEqual([]);
-      expect(check(left)).toEqual([expect.stringMatching(/as it is now/)]);
-    });
-
-    it.each<[string, string, string, RegExp]>([
-      ["after the first review", second(row("major", "open"), 1), confirm("t"), /second round/],
-      ["with a blocker open", second(row("**blocker**", "open")), confirm("t"), /blocker/],
-      [
-        "with a blocker open in a numbered table",
-        second(row("major", "open") + "| 1 | blocker | x | open |\n"),
-        confirm("t"),
-        /blocker/,
-      ],
-      ["with requested changes that no table row explains", second(""), confirm("t"), /no open major/],
-      ["for another commit", left, confirm("t").replace("aaaaaaaa", "cccccccc"), /does not name a commit/],
-      ["without any fix", second("").replace("changes-requested", "approve"), confirm(), /every open major/],
-      ["with a major left out", second(row("major", "open").repeat(2)), confirm("t"), /every open major/],
-      ["without a test", left, confirm("-"), /no test/],
-      ["with the test called none", left, confirm("none"), /no test/],
-    ])("refuses it %s", (_, taskReview, confirmation, why) => {
-      expect(check(taskReview, confirmation)).toEqual([expect.stringMatching(why)]);
-    });
-
-    it("never overrules a review of the change as it is now", () => {
-      expect(
-        mergeBlockers({
-          ...ready,
-          reviews: [review("changes-requested")],
-          taskReview: left,
-          confirmation: confirm("t"),
-        }),
-      ).toEqual([expect.stringMatching(/does not approve/)]);
-    });
+  it("takes the Lead's confirmation only when no review saw the change as it is now", () => {
+    const old = `Round: 2 · Commit: \`bbbbbbbb\`\n\n## Verdict\n\nchanges-requested\n\n| Severity | Location | Status |\n| --- | --- | --- |\n| major | \`a.ts:1\` | open |\n`;
+    const confirmation =
+      "Commit: `aaaaaaaa`\nDesign: unchanged\n\n| Finding | Fix | Test |\n| --- | --- | --- |\n| `a.ts:1` | x | `a.test.ts` |\n";
+    const facts = { ...ready, reviewedNow: (c: string) => c.startsWith("a"), taskReview: old };
+    expect(mergeBlockers({ ...facts, reviews: [old], confirmation })).toEqual([]);
+    expect(mergeBlockers({ ...facts, reviews: [old] })).toEqual([expect.stringMatching(/as it is now/)]);
+    expect(mergeBlockers({ ...facts, reviews: [], confirmation })).toEqual(["there is no review"]);
+    expect(mergeBlockers({ ...facts, reviews: [review("changes-requested")], confirmation })).toEqual([
+      "the review does not approve it",
+    ]);
+    const red = { ...pr, statusCheckRollup: [{ status: "COMPLETED", conclusion: "FAILURE" }] };
+    expect(mergeBlockers({ ...facts, pr: red, reviews: [old], confirmation })).toEqual(["CI is red"]);
   });
 
   it("takes the gate instead of CI only for a task branch, at the same commit", () => {
