@@ -1,106 +1,89 @@
 # AI Factory
 
-**A team of AI agents that turns a product request into a tested app.**
+**A team of AI agents that turns a request into a tested, reviewed pull request.**
 
-One entry orchestrator, today Claude Code, plans the work and hands it to the other roles. Checks that run as code decide whether the work is done. Decisions that belong to the owner (money, accounts, security, deletions, releases) go to the owner, in the session or as Telegram cards on the phone, and wait for an answer. Technical questions the factory answers itself, logs as its own decision and reports.
+> **This is a proof of concept, and it works.** It built [one web app](https://github.com/FarukValjevac/sharexp) from an empty repository, without me editing its code, and it works on [one existing project](https://github.com/FarukValjevac/TerLLM) and on itself. I am its only user so far, as far as I know. [LIMITATIONS.md](LIMITATIONS.md) says what is missing or unproven.
 
-> **Status:** version 1.x, in use on a computer and in Claude cloud sessions. It has built one app end to end and works on a second project and on itself, all by one owner. Nobody else has installed it yet, as far as I know: if you try it, [tell me what broke](https://github.com/FarukValjevac/AI_Factory/issues/493). [LIMITATIONS.md](LIMITATIONS.md) lists what does not work yet, [ROADMAP.md](ROADMAP.md) shows where it is going. Work is tracked on the [project board](https://github.com/users/FarukValjevac/projects/16) and in [issues](https://github.com/FarukValjevac/AI_Factory/issues).
+## The problem
+
+A coding agent can write a feature in minutes. Then it says "done", and you have to find out whether that is true. Maybe the tests never ran. Maybe it weakened a test to get it green. Asking the same agent to check its work helps little, because it starts from the same assumptions that led to the mistake.
+
+I didn't try to build a smarter agent. I use the ones that exist, today [Claude Code](https://code.claude.com), and organise the work so that "done" has to be proven.
+
+## How it works
 
 ```
-request ─▶ kickoff ─▶ audit (existing code) ─▶ spec + plan ─▶ implement ─▶ review ─▶ pull request
-              │                │                                              │
-              └──────── owner decides: formalities, findings, merges ─────────┘
+your request
+     │
+     ▼
+   Lead ────────▶ writes down what "done" means and splits the work into small tasks
+     │
+     ▼
+Implementer ◀──────────────┐    writes the code and its tests
+     │                     │
+     ▼                     │
+  Script: checks pass? ─no─┤    runs format, lint, types and tests
+     │ yes                 │
+     ▼                     │
+ Reviewer: any problems? ─┘ yes  sees the spec and the change, not the author's reasoning
+     │ no
+     ▼
+  Script: may it merge? ───▶    CI green, this exact change approved, your yes where you want one
 ```
 
-## What it can do today
+Say you ask for a CSV export of your invoices:
 
-### How a job runs
+1. **The Lead** writes down what can be checked: the file opens with one row per invoice, amounts have two decimals, an empty list gives only the header. It plans the task and writes no product code.
+2. **An Implementer** builds it on its own branch, with a test for each of those points.
+3. **A script** runs the project's checks. If one is red, the work goes straight back and no review is spent on it.
+4. **A Reviewer** that starts with an empty conversation compares the change with the list. It might notice that a customer name starting with `=` runs as a formula in Excel. The Implementer fixes that and adds a test.
+5. **A second script** merges only if nothing is missing. If you want to approve merges yourself, it waits for you.
 
-| Feature                    | What it does                                                                                                                                                                                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Kickoff checklist**      | Before a project's first job it asks the formalities (purpose, stack, hosting, data protection, budget, quality bar, approvals, licence). No job starts until each has an answer.                                                                                                  |
-| **Audit of existing code** | Taking over a repository starts with cheap checks (tests, lint, dependencies, secrets, CI), then a small model review of what they cannot judge. The owner picks which findings become issues.                                                                                     |
-| **Four roles**             | The Lead plans the change and where it belongs, and delegates. Implementers write code and tests and reuse what exists. A Reviewer with a clean context checks the diff against the request, its design and its safety. A Clerk turns questions into decision cards.               |
-| **Headless jobs**          | `run-issue <n>` works a GitHub issue without a terminal session and ends with a pull request, or says why it paused or stopped.                                                                                                                                                    |
-| **Parallel work**          | Tasks that touch different files run at the same time, each in its own git worktree.                                                                                                                                                                                               |
-| **CI required**            | Every project needs CI that runs its checks on each pull request. If it is missing or paused, the audit lists it first and the next job sets it up first.                                                                                                                          |
-| **Gates that hold**        | Scripts run the checks before a review, and merge only with green CI, an approving review of exactly this change and your yes where you want one.                                                                                                                                  |
-| **Check depth**            | Light tasks (docs, renames, tests) skip the independent review; risky ones (auth, money, secrets, data) get every check.                                                                                                                                                           |
-| **Review loop**            | Blockers go back to the Implementer, who verifies each finding instead of agreeing by default. At most two full reviews; after that each remaining fix comes with its own test, an open blocker or a changed design needs another review.                                          |
-| **Done means done**        | A job is `done` only when its pull request exists; a job that ends without one is resumed. Worktrees, branches and containers are cleaned up afterwards.                                                                                                                           |
-| **Cloud sessions**         | `/factory:run` does whole jobs in a Claude cloud session, with your computer off. A project moves between the cloud and a computer with `/factory:move` ([guide](docs/cloud-sessions.md)).                                                                                         |
-| **Queue and containers**   | `queue add <issue>` queues an issue; `worker` runs queued jobs, each in a fresh container of the runner image, removed afterwards. Priorities, fair share across products, never two jobs on one repository ([simulation](docs/queue-simulation.md)). Not yet run with a real job. |
-| **Jobs on a server**       | `worker --host <server>` runs the same containers on a rented server over SSH, secrets kept in a file there ([guide](docs/ssh-worker.md)). Tested with a stubbed `ssh`, not yet on a real server.                                                                                  |
-| **Previews**               | `preview` starts the built app on this machine after you approve a `deploy` card, and prints its URL; `preview --stop` tears it down ([previews](docs/previews.md)).                                                                                                               |
+## Why it works
 
-### Decisions and the phone
+**The one who checks did not write the code.** The Reviewer gets the spec and the change, and nothing about how the author reasoned. It can't be talked into a mistake by a good explanation, so it has to judge what the code does.
 
-Telegram is optional and can be switched off and on (`factory telegram off`). Without it, questions come in the session, which also works from the Claude app for cloud sessions.
+**Scripts decide what can be decided by a script.** An agent can claim that the tests pass. The script runs them. It also lists changed or deleted tests and changes to the usual check settings, so that a weakened check stands out. If the code changes after the review, the approval no longer counts.
 
-| Feature             | What it does                                                                                                                                                                                    |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Decision cards**  | Options, a recommendation, often a diagram or a screenshot per option. No answer pauses the work.                                                                                               |
-| **Decision policy** | Per project, hand kinds of decisions to the factory; deploys, data deletion and security exceptions always ask you. Several open cards arrive as one message. [More](docs/decision-policies.md) |
-| **Telegram hub**    | `/usage`, `/status` and `/jobs`; any other message goes to your newest open session as a prompt. Every session listens by itself. Voice notes work too.                                         |
-| **Watchdog**        | Reports stuck, dead and looping jobs, a job near its cap, cache breaks, unanswered cards and conflicting pull requests.                                                                         |
+**"Done" is written down before the work starts.** The Implementer builds towards the same list the Reviewer checks against. Without it, a review is only an opinion.
 
-### Models and cost
+**Each agent sees only what it needs.** An agent rereads its whole conversation at every step, so long conversations are slow and expensive. Here the tasks are small and agents hand work over in short files. The instructions they share never change during a job, so the model can read them from its cache at a fraction of the price.
 
-| Feature                     | What it does                                                                                                                                                                                                                                                                                                                                                                     |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Caching and usage log**   | Shared instructions stay identical between runs, so the model reads them from the cache. Every call is logged with its tokens and cost.                                                                                                                                                                                                                                          |
-| **Budgets**                 | A cap per job and per day and a number of retries; a job stops at its cap. No job starts when your subscription's session or week limit is nearly used up (90% by default); a headless job waits and goes on by itself after the reset.                                                                                                                                          |
-| **One model gateway**       | Your coding agent's own models do the work, on the subscription you already have: strong, mid or cheap per kind of task. [OpenRouter](https://openrouter.ai) is optional, for free models and voice, and a filter keeps code and secrets away from models that may train on them.                                                                                                |
-| **Delegate**                | `delegate <capability>` hands a small task to the right level of your agent. On job log summaries the cheap model matched the large one for a fraction of the cost.                                                                                                                                                                                                              |
-| **Images and voice**        | Describe a screenshot with your agent. Voice messages to the bot are optional: they need a paid transcription model, so they are off until you set `FACTORY_VOICE=1`.                                                                                                                                                                                                            |
-| **Model scorecards**        | Eval sets per capability (summaries, translations) write scores into the registry; contributors can run them on their own key.                                                                                                                                                                                                                                                   |
-| **Open models on your GPU** | Optional: a local server (Ollama, vLLM, LM Studio) becomes a free, private provider, and a kit measures it against the APIs with a [break-even report](docs/self-hosting-benchmark.md).                                                                                                                                                                                          |
-| **Other orchestrators**     | Experimental adapters run eval tasks and a project's jobs (`orchestrator` in its activation) with the [Codex CLI](https://github.com/openai/codex) or [OpenCode](https://opencode.ai) on any OpenRouter model ([what they lack](docs/agent-runtimes.md)). `factory init` sets the agent it runs in, and levels written as `strong`, `mid` or `cheap` become that agent's models. |
+**Dangerous steps are blocked.** Hooks, small programs that run before an agent's command, refuse commits on the main branch, force pushes and reading secret files. This doesn't depend on the agent remembering a rule.
 
-### Quality and safety
+**You decide only what is yours to decide.** Deployments, deleting data and security exceptions always come to you, with options and a recommendation, and the work waits for your answer. You choose what else you want to be asked. Technical questions the factory answers itself and logs.
 
-| Feature                       | What it does                                                                                                                                                                                                              |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Learns every week**         | On the owner's machine once a week, in the background when the factory starts: the Agent Coach turns the week's failures into fix pull requests, the Context Gardener removes stale or duplicate context. Neither merges. |
-| **Notes what holds it up**    | Refusals, repeated failures and long waits are noted outside the project. What keeps coming back can become an issue here, after you agree and without anything of your project in it.                                    |
-| **Eval gate**                 | A change to an agent or a skill needs an eval run no worse than the baseline, and the owner's approval, before it merges.                                                                                                 |
-| **Invisible factory**         | Nothing of the factory goes into the projects it builds (files, commits, branches, issues, pull requests); a hook refuses it.                                                                                             |
-| **Guards as code**            | Hooks block commits and pushes on the default branch, force pushes, and reading secrets.                                                                                                                                  |
-| **Guards a job cannot touch** | In a container the job's hooks and policy are mounted read-only and the factory belongs to another user; a CI test shows a job that tries to edit them fails.                                                             |
-| **Project register**          | Every project with its status, milestone, jobs, spend and open pull requests.                                                                                                                                             |
-| **State database**            | Jobs, costs and decisions of every project in one SQLite file, imported from each home's files: `db summary` for a cross-project view, `db backup` for a copy.                                                            |
+None of these ideas is new. Software teams have worked with specs, code review and CI for a long time. Agents need them even more, because they work fast and sound sure when they are wrong.
 
-## Proof
+## Does it really work?
 
-[**sharexp**](https://github.com/FarukValjevac/sharexp) is a shared-expenses web app the factory built end to end:
+What I measured, and what each number does not show:
 
-- 7 milestones (M0 to M6), about 620 unit tests and 70 browser tests
-- built on a regular Claude subscription, with no pay-per-use API costs
-- over 95% of what the agents read came from the cache
+| Result                                                                                                                                                                                                | What it does not show                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| [sharexp](https://github.com/FarukValjevac/sharexp), a shared-expenses app, built in 7 milestones with about 620 unit and 70 browser tests. I edited no code; 13 decisions were logged for me to make | One app on one stack, built with an early version                                                                        |
+| 96% of what the agents read there came from the cache. It ran on a normal Claude subscription, with no pay-per-use costs                                                                              | The same work at API prices would have cost $18 to $26 per milestone                                                     |
+| 20 of 20 small practice tasks solved, and 88% on a harder set                                                                                                                                         | The tasks are small and use one sample codebase                                                                          |
+| In ten reviewed tasks, the first two reviews found 42 of 43 serious problems                                                                                                                          | Only the problems that were found at all can be counted                                                                  |
+| Tested on 6 real bugs that earlier reviews had missed, the improved Reviewer caught 3 and part of a fourth                                                                                            | It still misses bugs. Its new rules were written after seeing these six, so expect less on new ones. Each was tried once |
 
-Its repository shows the history of how the agents worked.
-
-[**TerLLM**](https://github.com/FarukValjevac/TerLLM), a coding agent for the terminal that runs on free models, shows the other case: a project that already existed. Everything up to version 0.5.0 was built without the factory; the factory now works on its open issues.
+I have not yet shown that it beats a single good agent on the same work. I am collecting numbers from real issues done both ways, though not the same issues. Details: [acceptance report](docs/v1-acceptance.md), [eval results](evals/results/), [LIMITATIONS.md](LIMITATIONS.md).
 
 ## What I learned: every extra check has to earn its cost
 
-I built the factory by adding: another role, another review round, one more rule, because more checking felt safer. Then I measured a day of its work on this repository, ten reviewed tasks, and saw that much of it cost time and tokens and found almost nothing:
+I built the factory by adding: another role, another review round, one more rule, because more checking felt safer. Then I measured ten of its tasks:
 
-- **The first two reviews do the work.** They found 42 of the 43 serious problems. The 14 later reviews together found one.
-- **Long conversations are the hidden cost.** An agent pays for everything said before at every step. In the one job I could cost in full, writing the code, reviews and plans was 28% of the cost; storing and rereading conversations was the rest.
-- **Roles nobody calls are not free.** In all my logged runs two roles, the spec writer and the Clerk, were practically never used, yet they had to be described, tested and kept in step with everything else.
+- **The first two reviews do the work.** The 14 later ones together found one serious problem.
+- **Long conversations are the hidden cost.** In the one job I could cost in full, 28% went into writing code, reviews and plans. The rest went into storing and rereading conversations.
+- **Roles nobody calls are not free.** Two roles were practically never used, but still had to be described, tested and kept up to date.
 
-So I slim down one step at a time, starting with what costs most and is easiest to undo. Since version 1.7.0 every issue is meant to get a fresh conversation that goes on from written notes, and a task gets at most two full reviews; a third one only when a blocker was still open or the design changed. In my own projects I also try to start the factory only for risky work, such as sign-in, personal data, payments and releases. Smaller changes are made without it: tests, one independent review and green checks.
+So I am making it slimmer. A task now gets at most two full reviews, with a third only if a blocker is still open or the design changed. Otherwise the Lead confirms the last fixes, each with its own test. Simple tasks such as docs and renames skip the review. In my own projects I am trying out using the factory only for risky work, such as sign-in, personal data, payments and releases. Smaller changes get tests, one independent review and green checks without it.
 
-I did not cut what catches mistakes: the tests, a reviewer who did not write the code, green checks before every merge, and the hooks that block risky commands.
-
-This is a trial, and ten tasks are a small sample. Over the next issues I compare time, tokens and problems found late. If quality drops, the routine third review comes back. What I would tell anyone building an agent team: **measure what each part catches, and keep the parts that earn their cost.**
-
-## Where it is going
-
-Many products built in parallel by many agents, steered through one entry orchestrator. The coding agent you already pay for does the work, today Claude Code: its cheap model where that is enough, its strong one where it is needed, measured on eval sets instead of guessed. People with their own GPU can plug in open-weight models. Details: [ROADMAP.md](ROADMAP.md).
+If quality drops, the third review comes back. My advice to anyone building an agent team: measure what each part catches, and keep the parts that earn their cost.
 
 ## Install
+
+If you try it, [tell me what broke](https://github.com/FarukValjevac/AI_Factory/issues/493). That helps me most right now.
 
 On macOS or Linux you need:
 
@@ -160,6 +143,7 @@ Telegram is optional, set up once for all projects and sessions: [docs/telegram.
 | Document                                                         | What is in it                                                 |
 | ---------------------------------------------------------------- | ------------------------------------------------------------- |
 | [docs/usage-guide.md](docs/usage-guide.md)                       | The full guide, step by step, with what works today           |
+| [docs/features.md](docs/features.md)                             | Everything it can do, feature by feature                      |
 | [docs/cloud-sessions.md](docs/cloud-sessions.md)                 | The factory in Claude cloud sessions: set-up and what differs |
 | [docs/telegram.md](docs/telegram.md)                             | Optional: decisions on your phone, and how to switch it off   |
 | [docs/job-gates.md](docs/job-gates.md)                           | What a script checks before a review and before a merge       |

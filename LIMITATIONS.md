@@ -1,6 +1,6 @@
 # Limitations
 
-What the AI Factory cannot do yet, stated plainly. Where it is going is in [ROADMAP.md](ROADMAP.md).
+The AI Factory is a proof of concept that works. This page says plainly what it cannot do yet and what is not proven. Why it works is in the [README](README.md), where it is going in [ROADMAP.md](ROADMAP.md).
 
 ## Scale
 
@@ -13,6 +13,8 @@ What the AI Factory cannot do yet, stated plainly. Where it is going is in [ROAD
 - **Two projects, one owner.** [sharexp](https://github.com/FarukValjevac/sharexp) (Next.js, Postgres) was built end to end; [TerLLM](https://github.com/FarukValjevac/TerLLM) (Python) existed before and got features and fixes. Other stacks and kinds of software are untested.
 - **Nobody else has installed it yet, as far as I know.** The install steps of the README run on a clean Linux machine and a clean Mac in CI, up to reading a project's open issues. A first job on another person's computer has not been seen ([#493](https://github.com/FarukValjevac/AI_Factory/issues/493)).
 - **Not repeated on the current version.** sharexp went from an empty repository through seven milestones with versions before 0.15, and jobs have run overnight, but with someone stepping in. A new project from the first question to a release, and a whole night without help, have not been shown since ([#479](https://github.com/FarukValjevac/AI_Factory/issues/479), [#478](https://github.com/FarukValjevac/AI_Factory/issues/478)).
+- **Not compared with a single agent.** Nothing shows yet that the factory does better than one good agent on the same work. Numbers from real issues done both ways are being collected, but not on the same issues.
+- **The reviewer still misses bugs.** On 6 real bugs that earlier reviews had missed, its improved instructions caught 3 and part of a fourth, with one run each. The rules were written after seeing these bugs, so expect less on new ones ([decision 0012](docs/decisions/0012-stricter-reviewer.md)).
 - **Design rules are new.** Agents plan, build and review the design since 0.19. In a trial with 11 prepared changes the reviewer reached the same verdicts as before at about half the cost ([#503](https://github.com/FarukValjevac/AI_Factory/issues/503)). Those changes were easy, and that the code itself gets better is not measured.
 - **The slimmer way of working is new.** Since 1.7.0 every issue is meant to get a fresh conversation and a task at most two full reviews. This rests on ten measured tasks, and whether quality holds is not measured yet.
 - **Small evals.** The coding eval set has 28 small tasks on one sample codebase, and the capability sets (summaries, translation) a handful of cases each. Enough to catch regressions and compare models on cheap tasks, too few to show small improvements reliably.

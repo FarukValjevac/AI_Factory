@@ -1,6 +1,6 @@
 # Roadmap
 
-Where the AI Factory is going and in what order. What it can do today is in the [README](README.md); what it cannot do yet is in [LIMITATIONS.md](LIMITATIONS.md).
+The AI Factory is a proof of concept that works. This page says where it is going and in what order. Why it works is in the [README](README.md), what it can do today in [docs/features.md](docs/features.md); what it cannot do yet is in [LIMITATIONS.md](LIMITATIONS.md).
 
 ## Vision
 
@@ -35,18 +35,19 @@ Each stage is a user story with its own issues. All of them are done (December 2
 
 ## Since version 1.0
 
-Versions 1.1 to 1.8 (December 2026) added no new stage. They made the factory work in more places, wait less for the owner and cost less:
+Versions 1.1 to 1.9 (December 2026) added no new stage. They made the factory work in more places, wait less for the owner and cost less:
 
 - **Works in the cloud.** `/factory:run` does whole jobs in a Claude cloud session, also started from a phone while the computer is off, and a project can move between the cloud and a computer ([docs/cloud-sessions.md](docs/cloud-sessions.md)).
 - **Asks less.** The owner can set kickoff answers once for all projects, among them which decisions still need a yes. Telegram can be switched off and on; without it the questions come in the session.
 - **Goes on by itself.** A headless job (`run-issue` or from the queue) stopped by a usage limit continues after the reset.
 - **Notices its own problems.** The factory notes what holds it up in a project and can turn what repeats into an issue here, without anything of the project in it.
+- **A stricter reviewer.** Tested on bugs that had really got through ([#500](https://github.com/FarukValjevac/AI_Factory/issues/500)), it now catches some of them and names every place of a repeated mistake ([#502](https://github.com/FarukValjevac/AI_Factory/issues/502)).
 - **Slimmer.** Each issue is meant to get a fresh conversation and a task at most two full reviews. An owner's own rule can send only risky work to the factory. Why: [what I learned](README.md#what-i-learned-every-extra-check-has-to-earn-its-cost).
 
 ## Next
 
 - **Check that slimmer is not worse.** Compare time, tokens and problems found late over the next issues. Only then decide whether to go further, with fewer roles and unused parts switched off. If quality drops, the routine third review comes back.
-- **A better measured reviewer.** Test it on bugs that really got through ([#500](https://github.com/FarukValjevac/AI_Factory/issues/500)) and let it report a pattern once, with every place ([#502](https://github.com/FarukValjevac/AI_Factory/issues/502)).
+- **Compare it with a single agent.** Risky work goes through the factory, smaller changes through one agent with tests, a review and green checks. Then compare time, tokens and problems found late.
 - **Someone else installs it** and gets to a first pull request ([#493](https://github.com/FarukValjevac/AI_Factory/issues/493)).
 - **Later candidates**, from LIMITATIONS.md: real jobs in parallel in containers, a project on another stack, hosted previews, a dashboard on the state database, and suggesting which decisions to delegate.
 

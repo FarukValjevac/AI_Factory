@@ -1,6 +1,6 @@
 # Contributing
 
-Contributions are welcome. The AI Factory is a team of AI agents with one entry orchestrator that turns a product request into a tested app. It works today on one job at a time, on a computer or in a Claude cloud session; the goal is many products in parallel, each task on the model that does it best. [ROADMAP.md](ROADMAP.md) says where it is going and [LIMITATIONS.md](LIMITATIONS.md) what does not work yet.
+Contributions are welcome. The AI Factory is a proof of concept that works: a team of AI agents that turns a request into a tested, reviewed pull request. The [README](README.md) explains why it is built this way. It works on one job at a time, on a computer or in a Claude cloud session; the goal is many products in parallel, each task on the model that does it best. [ROADMAP.md](ROADMAP.md) says where it is going and [LIMITATIONS.md](LIMITATIONS.md) what does not work yet.
 
 Most contributions fall into a few groups:
 
