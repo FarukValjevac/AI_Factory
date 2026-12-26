@@ -350,25 +350,32 @@ describe("merging a dependency update", () => {
     expect(status).not.toBe(0);
   });
 
-  const busy = "Base branch was modified. Review and try the merge again. (HTTP 405)";
-  const notMergeable = "Pull Request is not mergeable (HTTP 405)";
-  it.each([busy, notMergeable])("tries again after another merge: %s", (error) => {
-    const { status, calls } = mergeRun(undefined, { merges: [error, ""] });
-    expect(calls).toEqual([MERGE, MERGE, ...STARTED]);
-    expect(status).toBe(0);
-  });
-
-  it("leaves the update open when it is not mergeable three times", () => {
-    const { status, stdout, calls } = mergeRun(undefined, { merges: [notMergeable] });
-    expect(calls).toEqual([MERGE, MERGE, MERGE]);
+  it("leaves the update open without a second try when it has a conflict", () => {
+    const { status, stdout, calls } = mergeRun(undefined, {
+      merges: ["Pull Request has merge conflicts (HTTP 405)"],
+    });
+    expect(calls).toEqual([MERGE]);
     expect(stdout).toContain("::notice title=Not merged::#602 has a conflict");
     expect(status).toBe(0);
   });
 
-  it("fails when another merge comes in between three times", () => {
-    const { status, calls } = mergeRun(undefined, { merges: [busy] });
-    expect(calls).toEqual([MERGE, MERGE, MERGE]);
-    expect(status).not.toBe(0);
+  describe.each([
+    "Base branch was modified. Review and try the merge again. (HTTP 405)",
+    "Merge already in progress (HTTP 405)",
+    "Pull Request is not mergeable (HTTP 405)",
+  ])("the temporary refusal %s", (error) => {
+    it("is tried again", () => {
+      const { status, calls } = mergeRun(undefined, { merges: [error, ""] });
+      expect(calls).toEqual([MERGE, MERGE, ...STARTED]);
+      expect(status).toBe(0);
+    });
+
+    it("fails after the third try", () => {
+      const { status, stdout, calls } = mergeRun(undefined, { merges: [error] });
+      expect(calls).toEqual([MERGE, MERGE, MERGE]);
+      expect(stdout).not.toContain("::notice");
+      expect(status).not.toBe(0);
+    });
   });
 
   it("starts the other workflows and fails when one cannot be started", () => {

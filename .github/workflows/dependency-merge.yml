@@ -92,10 +92,10 @@ jobs:
             echo "$result"
             case "$result" in
               *"Head branch was modified"*"(HTTP 409)"*) stay_open "#$number has a new commit" ;;
-              *"Base branch was modified"*) # another merge at the same moment
+              *"has merge conflicts"*"(HTTP 405)"*) stay_open "#$number has a conflict" ;;
+              # Temporary: another merge at the same moment, or GitHub still computes the state after one.
+              *"Base branch was modified"* | *"Merge already in progress"* | *"not mergeable (HTTP 405)"*)
                 [ "$tries" -lt 3 ] || exit 1 ;;
-              *"not mergeable (HTTP 405)"*) # a conflict, or GitHub still computes the state after another merge
-                [ "$tries" -lt 3 ] || stay_open "#$number has a conflict" ;;
               *) exit 1 ;; # also a rule or a setting that refuses the merge
             esac
             tries=$((tries + 1))
