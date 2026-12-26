@@ -2,7 +2,7 @@
 
 **A team of AI agents that turns a request into a tested, reviewed pull request.**
 
-> **This is a proof of concept, and it works.** It built [one web app](https://github.com/FarukValjevac/sharexp) from an empty repository, without me editing its code, and it works on existing projects and on itself. I am its only user so far, as far as I know. [LIMITATIONS.md](LIMITATIONS.md) says what is missing or unproven.
+> **This is a proof of concept, and it works.** It built [one web app](https://github.com/FarukValjevac/sharexp) from an empty repository, without me editing its code, and it works on [one existing project](https://github.com/FarukValjevac/TerLLM) and on itself. I am its only user so far, as far as I know. [LIMITATIONS.md](LIMITATIONS.md) says what is missing or unproven.
 
 ## The problem
 
@@ -43,7 +43,7 @@ Say you ask for a CSV export of your invoices:
 
 **The one who checks did not write the code.** The Reviewer gets the spec and the change, and nothing about how the author reasoned. It can't be talked into a mistake by a good explanation, so it has to judge what the code does.
 
-**Scripts decide what can be decided by a script.** An agent can claim that the tests pass. The script runs them. It also lists every changed or deleted test and every changed check setting, so a check can't be weakened unseen. If the code changes after the review, the approval no longer counts.
+**Scripts decide what can be decided by a script.** An agent can claim that the tests pass. The script runs them. It also lists changed or deleted tests and changes to the usual check settings, so that a weakened check stands out. If the code changes after the review, the approval no longer counts.
 
 **"Done" is written down before the work starts.** The Implementer builds towards the same list the Reviewer checks against. Without it, a review is only an opinion.
 
@@ -59,13 +59,13 @@ None of these ideas is new. Software teams have worked with specs, code review a
 
 What I measured, and what each number does not show:
 
-| Result                                                                                                                                                                                                | What it does not show                                                |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| [sharexp](https://github.com/FarukValjevac/sharexp), a shared-expenses app, built in 7 milestones with about 620 unit and 70 browser tests. I edited no code; 13 decisions were logged for me to make | One app on one stack, built with an early version                    |
-| 96% of what the agents read there came from the cache. It ran on a normal Claude subscription, with no pay-per-use costs                                                                              | The same work at API prices would have cost $18 to $26 per milestone |
-| 20 of 20 small practice tasks solved, and 88% on a harder set                                                                                                                                         | The tasks are small and use one sample codebase                      |
-| In ten reviewed tasks, the first two reviews found 42 of 43 serious problems                                                                                                                          | Only the problems that were found at all can be counted              |
-| Tested on 6 real bugs that earlier reviews had missed, the improved Reviewer caught 3 and part of a fourth                                                                                            | It still misses bugs, and each was tried once                        |
+| Result                                                                                                                                                                                                | What it does not show                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| [sharexp](https://github.com/FarukValjevac/sharexp), a shared-expenses app, built in 7 milestones with about 620 unit and 70 browser tests. I edited no code; 13 decisions were logged for me to make | One app on one stack, built with an early version                                                                        |
+| 96% of what the agents read there came from the cache. It ran on a normal Claude subscription, with no pay-per-use costs                                                                              | The same work at API prices would have cost $18 to $26 per milestone                                                     |
+| 20 of 20 small practice tasks solved, and 88% on a harder set                                                                                                                                         | The tasks are small and use one sample codebase                                                                          |
+| In ten reviewed tasks, the first two reviews found 42 of 43 serious problems                                                                                                                          | Only the problems that were found at all can be counted                                                                  |
+| Tested on 6 real bugs that earlier reviews had missed, the improved Reviewer caught 3 and part of a fourth                                                                                            | It still misses bugs. Its new rules were written after seeing these six, so expect less on new ones. Each was tried once |
 
 I have not yet shown that it beats a single good agent on the same work. I am collecting numbers from real issues done both ways, though not the same issues. Details: [acceptance report](docs/v1-acceptance.md), [eval results](evals/results/), [LIMITATIONS.md](LIMITATIONS.md).
 
@@ -77,7 +77,7 @@ I built the factory by adding: another role, another review round, one more rule
 - **Long conversations are the hidden cost.** In the one job I could cost in full, 28% went into writing code, reviews and plans. The rest went into storing and rereading conversations.
 - **Roles nobody calls are not free.** Two roles were practically never used, but still had to be described, tested and kept up to date.
 
-So I am making it slimmer. A task now gets at most two full reviews, with a third only if a blocker is still open or the design changed. Simple tasks such as docs and renames skip the review. In my own projects I am trying out using the factory only for risky work, such as sign-in, personal data, payments and releases. Smaller changes get tests, one independent review and green checks without it.
+So I am making it slimmer. A task now gets at most two full reviews, with a third only if a blocker is still open or the design changed. Otherwise the Lead confirms the last fixes, each with its own test. Simple tasks such as docs and renames skip the review. In my own projects I am trying out using the factory only for risky work, such as sign-in, personal data, payments and releases. Smaller changes get tests, one independent review and green checks without it.
 
 If quality drops, the third review comes back. My advice to anyone building an agent team: measure what each part catches, and keep the parts that earn their cost.
 
