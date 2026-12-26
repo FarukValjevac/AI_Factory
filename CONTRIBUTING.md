@@ -91,6 +91,7 @@ The factory leaves no trace in a project it works on: no files, settings, ignore
 - The pull request form asks what you change and why, and how you verified it.
 - Keep each pull request to one change, and add `Closes #<n>` for its issue.
 - Use prefixed titles and commit messages: `feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `ci:`, `chore:`. Pull requests are squash merged, so the title becomes the commit on `main`.
+- An agent reviews the pull request before the merge, and its review is posted there as a short comment ([details](docs/branch-protection.md#the-review-is-posted-on-the-pull-request)).
 - Every pull request should include a test for a code change and keep `npm run check` green.
 - Update the [usage guide](docs/usage-guide.md) when the change is visible to the person running the factory: a step that now works flips from 🚧 to ✅.
 - Never expose a secret: no tokens, keys, passwords, `.env` contents, Telegram ids, private repository names, local paths or personal data in code, tests, docs, commits, issues, pull requests, eval results or pasted logs. Recorded agent output holds local paths and session ids: strip it to the needed fields. If you find a secret, do not repeat it anywhere; report it privately as [SECURITY.md](SECURITY.md) describes.
@@ -116,7 +117,7 @@ Ideas, questions and brainstorming go to [Discussions](https://github.com/FarukV
 
 ## Maintainers
 
-[@FarukValjevac](https://github.com/FarukValjevac) maintains the AI Factory: decides the direction and the interfaces, reviews and merges every pull request, approves changes to agents and skills, and owns the repository settings.
+[@FarukValjevac](https://github.com/FarukValjevac) maintains the AI Factory: decides the direction and the interfaces, decides what is merged, approves changes to agents and skills, and owns the repository settings.
 
 ## Releases
 

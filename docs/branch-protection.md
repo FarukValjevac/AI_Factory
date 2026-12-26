@@ -6,15 +6,30 @@ The repository is public, so GitHub's rules work on the free plan. Since 2026-12
 - `Quality gates` must be green
 - no force push, and `main` cannot be deleted
 
-No approving review is required on GitHub: the factory's own flow asks for one ([job-gates.md](job-gates.md)). To see the active rules:
+No approving review is required on GitHub: GitHub does not let the author approve their own pull request. An agent reviews the change instead. To see the active rules:
 
 ```sh
 gh api repos/FarukValjevac/AI_Factory/rules/branches/main
 ```
 
+## The review is posted on the pull request
+
+Before a new pull request is merged, its real review is posted there as a pull request review of type "comment":
+
+- It is short and clear: what was found and fixed, or that nothing was found.
+- It never says or suggests that the maintainer reviewed the code personally.
+- It is written for readers of the pull request: no local paths, no private notes.
+- A review that did not happen is never posted.
+
+```sh
+gh api repos/FarukValjevac/AI_Factory/pulls/<n>/reviews -f event=COMMENT -F body=@<file>
+```
+
+Nothing enforces this: neither GitHub nor `factory merge` checks that the review was posted. It counts for this repository only; in the projects it builds, the factory keeps its reviews in its own notes unless the project's owner asks for more.
+
 ## What the rule does not cover
 
-GitHub blocks a merge only for `Quality gates`. For the other checks these stand in:
+Of the checks, GitHub requires only `Quality gates`. For the other checks these stand in:
 
 - **The merge flow** (`factory merge`, `github-story-to-merge`) merges only when every check is green, and a hook refuses `gh pr merge` until then.
 - **Local hooks** (`.claude/settings.json`) stop agents before they commit or push on `main`.
