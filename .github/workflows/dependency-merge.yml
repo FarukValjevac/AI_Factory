@@ -17,11 +17,13 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/')
-    # Per branch: GitHub keeps only the newest waiting run of a group, which must not drop the run of another update.
+    # Per commit: GitHub keeps only the newest waiting run of a group. A late run of an old commit must not replace
+    # the run that would merge the newest one.
     concurrency:
-      group: dependency-merge-${{ github.event.workflow_run.head_branch }}
+      group: dependency-merge-${{ github.event.workflow_run.head_sha }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write # merge
       pull-requests: write # find and merge the pull request
@@ -89,13 +91,15 @@ jobs:
           until result=$(gh api -X PUT "$api/pulls/$number/merge" -f merge_method=squash -f sha="$SHA" 2>&1); do
             echo "$result"
             case "$result" in
+              *"Head branch was modified"*"(HTTP 409)"*) stay_open "#$number has a new commit" ;;
               *"Base branch was modified"*) # another merge at the same moment
-                [ "$tries" -lt 3 ] || exit 1
-                tries=$((tries + 1))
-                sleep 10 ;;
-              *"(HTTP 405)"* | *"(HTTP 409)"*) stay_open "#$number has a conflict or a new commit" ;;
-              *) exit 1 ;;
+                [ "$tries" -lt 3 ] || exit 1 ;;
+              *"not mergeable (HTTP 405)"*) # a conflict, or GitHub still computes the state after another merge
+                [ "$tries" -lt 3 ] || stay_open "#$number has a conflict" ;;
+              *) exit 1 ;; # also a rule or a setting that refuses the merge
             esac
+            tries=$((tries + 1))
+            sleep 10
           done
           echo "Merged #$number"
 

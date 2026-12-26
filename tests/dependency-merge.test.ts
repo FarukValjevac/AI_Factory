@@ -7,10 +7,17 @@ import { parse } from "yaml";
 
 interface Workflow {
   name: string;
+  permissions?: Record<string, string>;
   on: Record<string, { workflows?: string[] } | null>;
   jobs: Record<
     string,
-    { if?: string; steps?: { uses?: string; run?: string; env?: Record<string, string> }[] }
+    {
+      if?: string;
+      concurrency?: { group: string; "cancel-in-progress": boolean };
+      permissions?: Record<string, string>;
+      "timeout-minutes"?: number;
+      steps?: { uses?: string; run?: string; env?: Record<string, string> }[];
+    }
   >;
 }
 const folder = ".github/workflows";
@@ -168,6 +175,28 @@ describe("the workflow that merges dependency updates", () => {
     ]);
   });
 
+  it("queues runs per commit, so that a run of an old commit cannot replace the one of the newest", () => {
+    expect(merge.jobs.merge?.concurrency).toEqual({
+      group: "dependency-merge-${{ github.event.workflow_run.head_sha }}",
+      "cancel-in-progress": false,
+    });
+  });
+
+  it("stops after 10 minutes when a call hangs", () => {
+    expect(merge.jobs.merge?.["timeout-minutes"]).toBe(10);
+  });
+
+  it("has only the permissions it needs", () => {
+    expect(merge.permissions).toEqual({});
+    expect(merge.jobs.merge?.permissions).toEqual({
+      contents: "write",
+      "pull-requests": "write",
+      checks: "read",
+      statuses: "read",
+      actions: "write",
+    });
+  });
+
   it("runs no code of the pull request: no action, no install, no event value inside the script", () => {
     expect(steps).toHaveLength(1);
     expect(steps[0]?.uses).toBeUndefined();
@@ -301,25 +330,38 @@ describe("merging a dependency update", () => {
     },
   );
 
-  it.each(["Pull Request is not mergeable (HTTP 405)", "Head branch was modified (HTTP 409)"])(
-    "leaves the update open when GitHub refuses the merge: %s",
-    (error) => {
-      const { status, calls } = mergeRun(undefined, { merges: [error] });
-      expect(calls).toEqual([MERGE]);
-      expect(status).toBe(0);
-    },
-  );
+  it("leaves the update open without a second try when it has a new commit", () => {
+    const { status, stdout, calls } = mergeRun(undefined, {
+      merges: ["Head branch was modified. Review and try the merge again. (HTTP 409)"],
+    });
+    expect(calls).toEqual([MERGE]);
+    expect(stdout).toContain("::notice title=Not merged::#602 has a new commit");
+    expect(status).toBe(0);
+  });
 
-  it("fails on any other error of the merge", () => {
-    const { status, calls } = mergeRun(undefined, { merges: ["Server Error (HTTP 500)"] });
+  it.each([
+    "Repository rule violations found (HTTP 405)",
+    "Squash merges are not allowed on this repository. (HTTP 405)",
+    "Conflict (HTTP 409)",
+    "Server Error (HTTP 500)",
+  ])("fails on any other refusal of the merge: %s", (error) => {
+    const { status, calls } = mergeRun(undefined, { merges: [error] });
     expect(calls).toEqual([MERGE]);
     expect(status).not.toBe(0);
   });
 
   const busy = "Base branch was modified. Review and try the merge again. (HTTP 405)";
-  it("tries again when another merge came in between", () => {
-    const { status, calls } = mergeRun(undefined, { merges: [busy, ""] });
+  const notMergeable = "Pull Request is not mergeable (HTTP 405)";
+  it.each([busy, notMergeable])("tries again after another merge: %s", (error) => {
+    const { status, calls } = mergeRun(undefined, { merges: [error, ""] });
     expect(calls).toEqual([MERGE, MERGE, ...STARTED]);
+    expect(status).toBe(0);
+  });
+
+  it("leaves the update open when it is not mergeable three times", () => {
+    const { status, stdout, calls } = mergeRun(undefined, { merges: [notMergeable] });
+    expect(calls).toEqual([MERGE, MERGE, MERGE]);
+    expect(stdout).toContain("::notice title=Not merged::#602 has a conflict");
     expect(status).toBe(0);
   });
 
