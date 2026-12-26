@@ -1,6 +1,6 @@
 # Using the AI Factory
 
-The step-by-step guide for the person who runs the factory. ✅ = works today · 🚧 = planned, with the issue that delivers it. For an overview, see the [README](../README.md).
+The step-by-step guide for the person who runs the factory. ✅ = works today · 🚧 = planned, with the issue that delivers it. Why the factory works is in the [README](../README.md), everything it can do in [features.md](features.md).
 
 > **CI:** pull requests and pushes to main run the checks, the factory gate, the title guardrail and the security scan on GitHub Actions. The jobs that use your Claude plan start only when you ask: a `factory` label on an issue starts a hands-off job, and the Coach and the Gardener start from the Actions tab. From the terminal it is `run-issue`, `coach` and `garden`.
 
@@ -286,6 +286,7 @@ What runs automatically: **hooks** while editing (format, typecheck, block commi
 
 ## Documents
 
+- [features.md](features.md): everything it can do, feature by feature
 - [PLAN.md](PLAN.md): the v1 plan
 - [v1-acceptance.md](v1-acceptance.md): is v1 proven? The showcase app, decisions, cost stability and failures
 - [orchestrator-contract.md](orchestrator-contract.md): what any orchestrator must do; [agent-runtimes.md](agent-runtimes.md): runtimes compared
