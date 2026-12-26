@@ -282,7 +282,7 @@ npm run check   # format, lint, typecheck, tests, context budgets: the same gate
 | `npm test`                           | Vitest                                                        |
 | `npm run context:check -- --verbose` | Tokens per context file against `factory/context-budgets.yml` |
 
-What runs automatically: **hooks** while editing (format, typecheck, block commits on `main`, block `.env*` and key files); **CI** on every PR (quality gates, context budgets, secret scan, dependency audit, PR guardrail, factory gate); **Dependabot** weekly. Set `ANTHROPIC_API_KEY` for exact token counts in `context:check`; otherwise it uses a conservative estimate.
+What runs automatically: **hooks** while editing (format, typecheck, block commits on `main`, block `.env*` and key files); **CI** on every PR (quality gates, context budgets, secret scan, dependency audit, PR guardrail, factory gate); **Dependabot** weekly: its minor and patch npm updates merge by themselves when all checks are green; major versions, minor updates of `0.x` packages, grouped updates and GitHub Actions updates wait for your review. Set `ANTHROPIC_API_KEY` for exact token counts in `context:check`; otherwise it uses a conservative estimate.
 
 ## Documents
 

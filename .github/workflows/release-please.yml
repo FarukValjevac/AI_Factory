@@ -4,6 +4,7 @@ name: Release pull request
 on:
   push:
     branches: [main]
+  workflow_dispatch: # dependency-merge.yml starts it after a merge
 permissions:
   contents: read
 concurrency:

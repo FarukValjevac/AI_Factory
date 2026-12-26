@@ -1,0 +1,107 @@
+# Squash-merges Dependabot's minor and patch npm updates once every check of the pull request is green. All other
+# updates stay open for a review. It checks everything itself, so it needs no branch rule and no auto-merge.
+name: Dependency merge
+
+on:
+  # Runs the copy of this file on main, with a token that may write. It starts after each workflow of a pull request;
+  # only the last one to finish finds everything green. So every workflow with a pull_request trigger is listed here.
+  workflow_run:
+    workflows: [CI, Factory gate, Install, PR guardrail, Remove Claude traces, Runner image, Security]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/')
+    # Per branch: GitHub keeps only the newest waiting run of a group, which must not drop the run of another update.
+    concurrency:
+      group: dependency-merge-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # merge
+      pull-requests: write # find and merge the pull request
+      checks: read
+      statuses: read
+      actions: write # read the workflow runs, start the ones on main
+    steps:
+      # Never check out or install anything here: the token can write to main.
+      - name: Merge a minor or patch update with green checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -eo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          stay_open() { echo "::notice title=Not merged::$1"; exit 0; }
+          # check <json> <jq condition> <reason>: only a clear "true" goes on, a jq error does not.
+          check() { jq -e "$2" <<<"$1" >/dev/null || stay_open "$3"; }
+
+          number=$(gh api "$api/pulls?state=open&base=main&per_page=100" | jq -r '.[]
+            | select(.head.sha == env.SHA and .head.repo.full_name == env.GITHUB_REPOSITORY
+              and .user.login == "dependabot[bot]") | .number')
+          [ -n "$number" ] || stay_open "$SHA is not the newest commit of an open Dependabot pull request"
+
+          # Dependabot always keeps one commit, so a second one is not its own. An author name can be set by anyone;
+          # the signature of web-flow (GitHub itself) cannot.
+          pull=$(gh api "$api/pulls/$number")
+          check "$pull" '.commits == 1' "#$number has more than one commit"
+          commit=$(gh api "$api/commits/$SHA")
+          check "$commit" '.author.login == "dependabot[bot]" and .committer.login == "web-flow"
+            and .commit.verification.verified == true' "#$number has a commit that Dependabot did not make and sign"
+          check "$commit" '.files | length > 0 and all(.status == "modified"
+            and (.filename == "package.json" or .filename == "package-lock.json"))' "#$number changes other files"
+
+          # The versions come from the signed commit message, as the title can be edited. Each updated dependency needs
+          # its update type and its "from X to Y"; a missing one, a group or a pre-release counts as unclear.
+          # In 0.x a new minor version may break, so there only a patch is small.
+          check "$commit" '[.commit.message | split("\n")[]] as $lines
+            | def matching($re): [$lines[] | select(test($re))] | length;
+              matching("^- dependency-name: ") as $count
+            | [$lines[] | capture("^(Bumps|Updates) .* from (?<from>[0-9.]+) to (?<to>[0-9.]+?)\\.?$")
+                | map_values(split(".") | map(tonumber))] as $updates
+            | $count > 0 and matching("^ +dependency-group: ") == 0
+              and matching("^ +update-type: version-update:semver-(minor|patch)$") == $count
+              and ($updates | length == $count and all((.from | length) == 3 and (.to | length) == 3
+                and .from < .to and .from[0] == .to[0] and (.from[0] > 0 or .from[1] == .to[1])))
+            ' "#$number is not clearly a minor or patch update"
+
+          # The runs show what has no check yet, or never got one (an invalid workflow file).
+          # Without a conclusion a run or check has not finished.
+          runs=$(gh api "$api/actions/runs?head_sha=$SHA&per_page=100")
+          check "$runs" '.total_count <= 100 and (.workflow_runs |
+            all(IN(.conclusion; "success", "skipped", "neutral")))' "#$number has a workflow run that is not green"
+          checks=$(gh api "$api/commits/$SHA/check-runs?per_page=100")
+          check "$checks" '.total_count <= 100 and (.check_runs |
+            all(IN(.conclusion; "success", "skipped", "neutral")))' "#$number has a check that is not green"
+          check "$checks" '["Quality gates", "Secret scan", "Dependency audit", "Agent and skill gate"]
+            - [.check_runs[] | select(.conclusion == "success") | .name] == []' "#$number misses a required check"
+          # Without any status the state is "pending".
+          statuses=$(gh api "$api/commits/$SHA/status")
+          check "$statuses" '.total_count == 0 or .state == "success"' "#$number has a status that is not green"
+
+          # GitHub refuses the merge when the newest commit is no longer the checked one.
+          tries=1
+          until result=$(gh api -X PUT "$api/pulls/$number/merge" -f merge_method=squash -f sha="$SHA" 2>&1); do
+            echo "$result"
+            case "$result" in
+              *"Base branch was modified"*) # another merge at the same moment
+                [ "$tries" -lt 3 ] || exit 1
+                tries=$((tries + 1))
+                sleep 10 ;;
+              *"(HTTP 405)"* | *"(HTTP 409)"*) stay_open "#$number has a conflict or a new commit" ;;
+              *) exit 1 ;;
+            esac
+          done
+          echo "Merged #$number"
+
+          # A merge with this token starts no push workflows.
+          failed=0
+          for workflow in ci.yml security.yml release-please.yml; do
+            gh workflow run "$workflow" -R "$GITHUB_REPOSITORY" --ref main || failed=1
+          done
+          exit "$failed"

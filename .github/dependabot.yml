@@ -1,5 +1,6 @@
 version: 2
 updates:
+  # Minor and patch updates merge by themselves when all checks are green: .github/workflows/dependency-merge.yml.
   - package-ecosystem: npm
     directory: /
     schedule:
