@@ -1,9 +1,13 @@
 version: 2
 updates:
+  # Minor and patch updates merge by themselves when all checks are green: .github/workflows/dependency-merge.yml.
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
+    # GitHub's default, made explicit because these updates merge without a review. Security updates skip it.
+    cooldown:
+      default-days: 3
     open-pull-requests-limit: 5
     commit-message:
       prefix: chore

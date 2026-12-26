@@ -17,6 +17,7 @@ gh api repos/FarukValjevac/AI_Factory/rules/branches/main
 GitHub blocks a merge only for `Quality gates`. For the other checks these stand in:
 
 - **The merge flow** (`factory merge`, `github-story-to-merge`) merges only when every check is green, and a hook refuses `gh pr merge` until then.
+- **Dependency updates** (`dependency-merge.yml`) of Dependabot merge by themselves when every check is green, but only minor and patch updates of npm packages. Major versions, minor updates of `0.x` packages, grouped updates and GitHub Actions updates stay open for a review.
 - **Local hooks** (`.claude/settings.json`) stop agents before they commit or push on `main`.
 
 A merge on the GitHub website passes neither. To make another check required, add it under Settings → Rules → `main`. For the release pull request it must then report a commit status of its own, as `Quality gates` does.
